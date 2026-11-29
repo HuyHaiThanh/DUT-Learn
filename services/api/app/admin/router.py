@@ -4,24 +4,120 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.admin import service
 from app.admin.schemas import (
     AdminUserView,
     ClassCreate,
+    ClassUpdate,
     ClassView,
     CourseCreate,
+    CourseUpdate,
     CourseView,
     MemberCreate,
+    MemberUpdate,
     MemberView,
     UserCreate,
+    UserUpdate,
 )
 from app.admin.service import audit_deleted, save_created
 from app.auth.models import User
+from app.auth.schemas import PasswordInput
 from app.auth.security import hash_password
 from app.courses.models import Class, ClassMember, Course
 from app.db import get_db
 from app.deps import require_admin
 
 router = APIRouter(prefix="/api/admin", tags=["admin"])
+
+
+@router.patch("/users/{user_id}", response_model=AdminUserView)
+def patch_user(
+    user_id: UUID,
+    payload: UserUpdate,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_admin),
+) -> User:
+    return service.update_user(db, actor, user_id, payload)
+
+
+@router.post("/users/{user_id}/password", status_code=204)
+def password_reset(
+    user_id: UUID,
+    payload: PasswordInput,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_admin),
+) -> Response:
+    service.reset_password(db, actor, user_id, payload.password)
+    return Response(status_code=204)
+
+
+def locked_course(db: Session, course_id: UUID) -> Course:
+    course = db.scalar(select(Course).where(Course.id == course_id).with_for_update())
+    if course is None:
+        raise HTTPException(404)
+    return course
+
+
+def locked_class(db: Session, class_id: UUID) -> Class:
+    classroom = db.scalar(select(Class).where(Class.id == class_id).with_for_update())
+    if classroom is None:
+        raise HTTPException(404)
+    return classroom
+
+
+@router.patch("/courses/{course_id}", response_model=CourseView)
+def patch_course(
+    course_id: UUID,
+    payload: CourseUpdate,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_admin),
+) -> Course:
+    record = locked_course(db, course_id)
+    service.patch_record(db, actor, record, payload)
+    return record
+
+
+@router.delete("/courses/{course_id}", status_code=204)
+def delete_course(
+    course_id: UUID,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_admin),
+) -> Response:
+    service.delete_record(db, actor, locked_course(db, course_id))
+    return Response(status_code=204)
+
+
+@router.patch("/classes/{class_id}", response_model=ClassView)
+def patch_class(
+    class_id: UUID,
+    payload: ClassUpdate,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_admin),
+) -> Class:
+    record = locked_class(db, class_id)
+    service.patch_record(db, actor, record, payload)
+    return record
+
+
+@router.delete("/classes/{class_id}", status_code=204)
+def delete_class(
+    class_id: UUID,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_admin),
+) -> Response:
+    service.delete_record(db, actor, locked_class(db, class_id))
+    return Response(status_code=204)
+
+
+@router.patch("/classes/{class_id}/members/{user_id}", response_model=MemberView)
+def patch_member(
+    class_id: UUID,
+    user_id: UUID,
+    payload: MemberUpdate,
+    db: Session = Depends(get_db),
+    actor: User = Depends(require_admin),
+) -> ClassMember:
+    return service.update_member(db, actor, class_id, user_id, payload)
 
 
 @router.get("/users", response_model=list[AdminUserView])

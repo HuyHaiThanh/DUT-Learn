@@ -50,6 +50,7 @@ class LecturerMaterial(BaseModel):
     license_note: str | None
     versions: list[VersionSummary] = []
     quality_report: dict[str, Any] | None = None
+    has_published_versions: bool = False
 
 
 class UploadResult(BaseModel):

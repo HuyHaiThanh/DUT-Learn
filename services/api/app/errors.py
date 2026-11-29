@@ -3,6 +3,8 @@ from typing import Any
 from fastapi import Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm.exc import StaleDataError
 from starlette.exceptions import HTTPException
 
 
@@ -57,3 +59,18 @@ async def http_error(request: Request, exc: HTTPException) -> JSONResponse:
 
 async def validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
     return error_response(request, 422, "validation_error", "Dữ liệu yêu cầu không hợp lệ.")
+
+
+async def related_data_conflict(
+    request: Request, exc: IntegrityError | StaleDataError
+) -> JSONResponse:
+    if isinstance(exc, IntegrityError):
+        # psycopg 3 exposes sqlstate; psycopg 2 uses pgcode. Other integrity
+        # failures must continue through their existing handlers / 500 fallback.
+        code = getattr(exc.orig, "sqlstate", None) or getattr(exc.orig, "pgcode", None)
+        if code != "23503":
+            raise exc
+    # get_db rolls back the failed transaction before exception handlers run.
+    return error_response(
+        request, 409, "conflict", "Dữ liệu liên quan vừa thay đổi. Vui lòng tải lại trang."
+    )

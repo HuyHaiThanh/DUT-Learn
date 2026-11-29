@@ -23,6 +23,63 @@ MCQ = {
 }
 
 
+@pytest.mark.parametrize(
+    "actor,status",
+    [
+        (None, 401),
+        ("student", 403),
+        ("other_lecturer", 404),
+        ("other_student", 404),
+        ("admin", 404),
+        ("lecturer", 204),
+    ],
+)
+def test_delete_question_permissions(db_client, practice_data, actor, status):
+    question = create(db_client, practice_data)
+    login(db_client, practice_data, actor)
+    path = f"/api/practice/{question['id']}"
+    assert db_client.delete(path).status_code == 403
+    assert db_client.delete(path, headers=CSRF).status_code == status
+
+
+@pytest.mark.parametrize(
+    "state", ["draft", "approved", "published", "retired", "attempt", "superseded"]
+)
+def test_delete_question_transitions_and_references(db_client, practice_data, state):
+    from uuid import UUID
+
+    result = create(db_client, practice_data)
+    db, classroom, _, actors, _ = practice_data
+    question = db.get(PracticeQuestion, UUID(result["id"]))
+    if state in {"approved", "published", "retired"}:
+        question.status = state
+    if state == "attempt":
+        db.add(
+            PracticeAttempt(
+                question_id=question.id,
+                student_id=actors["student"],
+                question_snapshot=MCQ,
+                response="1",
+                is_correct=True,
+            )
+        )
+    if state == "superseded":
+        db.add(
+            PracticeQuestion(
+                **MCQ,
+                class_id=classroom.id,
+                created_by=actors["lecturer"],
+                origin="lecturer",
+                supersedes_id=question.id,
+            )
+        )
+    db.commit()
+    response = db_client.delete(f"/api/practice/{question.id}", headers=CSRF)
+    assert response.status_code == (204 if state in {"draft", "approved"} else 409)
+    if response.status_code == 409:
+        assert response.json()["error"]["code"] == "invalid_transition"
+
+
 @pytest.fixture
 def practice_data(test_engine):
     with Session(test_engine) as db:

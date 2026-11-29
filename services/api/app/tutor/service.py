@@ -77,12 +77,15 @@ def ask(
 ) -> AskOutcome:
     started = perf_counter()
     require_open_class(db, user, data.class_id)
+    asker_role = class_role(db, user, data.class_id)
+    if asker_role is None:
+        raise HTTPException(404)
     if data.lesson_id is not None:
         lesson = db.get(Lesson, data.lesson_id)
         if (
             lesson is None
             or lesson.class_id != data.class_id
-            or (class_role(db, user, data.class_id) == "student" and not lesson.is_published)
+            or (asker_role == "student" and not lesson.is_published)
         ):
             raise HTTPException(404)
     if data.material_id is not None:
@@ -120,6 +123,7 @@ def ask(
         class_id=data.class_id,
         query=data.question,
         k=settings.top_k,
+        asker_role=asker_role,
         prefer_material_id=data.material_id,
         prefer_page_index=data.page_index,
     )
@@ -170,6 +174,7 @@ def ask(
             status = "error"
     metadata = dict(
         session_id=session.id,
+        asker_role=asker_role,
         mode=data.mode,
         retriever=retrieval.retriever,
         model=model,
@@ -295,6 +300,7 @@ def citation_response(db: Session, citation: Citation) -> CitationResponse:
 
 def list_messages(db: Session, user: User, session_id: UUID) -> list[MessageResponse]:
     session = owned_session(db, user, session_id)
+    student = class_role(db, user, session.class_id) == "student"
     messages = db.scalars(
         select(ChatMessage)
         .where(ChatMessage.session_id == session.id)
@@ -310,9 +316,12 @@ def list_messages(db: Session, user: User, session_id: UUID) -> list[MessageResp
         ids = {c.version_id for c in citations}
         withdrawn = (
             message.role == "assistant"
-            and class_role(db, user, session.class_id) == "student"
-            and versions_still_valid(db, user=user, class_id=session.class_id, version_ids=ids)
-            != ids
+            and student
+            and (
+                message.asker_role != "student"
+                or versions_still_valid(db, user=user, class_id=session.class_id, version_ids=ids)
+                != ids
+            )
         )
         response.append(
             MessageResponse(
@@ -339,7 +348,9 @@ def open_citation(db: Session, user: User, citation_id: UUID) -> CitationOpenRes
     assert message is not None
     session = owned_session(db, user, message.session_id)
     ids = {citation.version_id}
-    if versions_still_valid(db, user=user, class_id=session.class_id, version_ids=ids) != ids:
+    if (
+        class_role(db, user, session.class_id) == "student" and message.asker_role != "student"
+    ) or versions_still_valid(db, user=user, class_id=session.class_id, version_ids=ids) != ids:
         raise APIError(410, "source_revoked", "Nguồn học liệu đã được thay thế hoặc thu hồi.")
     chunk = db.get(Chunk, citation.chunk_id)
     version = db.get(MaterialVersion, citation.version_id)

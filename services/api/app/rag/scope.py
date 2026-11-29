@@ -10,8 +10,10 @@ from app.courses.models import Class, ClassMember
 from app.materials.models import Chunk, Material, MaterialVersion
 
 
-def scoped_chunks(db: Session, *, user: User, class_id: UUID) -> Select[Chunk]:
-    return (
+def scoped_chunks(
+    db: Session, *, user: User, class_id: UUID, asker_role: str | None = None
+) -> Select[Chunk]:
+    statement = (
         select(Chunk)
         .join(MaterialVersion, Chunk.version_id == MaterialVersion.id)
         .join(Material, MaterialVersion.material_id == Material.id)
@@ -26,6 +28,11 @@ def scoped_chunks(db: Session, *, user: User, class_id: UUID) -> Select[Chunk]:
             or_(ClassMember.role == "lecturer", Material.visibility == "students"),
         )
     )
+    # The role persisted by ask must be the one used for retrieval. If membership
+    # changes before this query, return no sources rather than widen that scope.
+    if asker_role is not None:
+        statement = statement.where(ClassMember.role == asker_role)
+    return statement
 
 
 def versions_still_valid(

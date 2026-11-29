@@ -75,9 +75,11 @@ class IngestWorker:
         try:
             with self.session_factory() as db:
                 version = db.get(MaterialVersion, version_id)
-                assert version is not None
+                if version is None:
+                    return False  # Deleted after a superseded claim.
                 material = db.get(Material, version.material_id)
-                assert material is not None
+                if material is None:
+                    return False
                 with self.storage.open(version.storage_key) as stream:
                     data = stream.read()
                 if hashlib.sha256(data).hexdigest() != version.checksum_sha256:

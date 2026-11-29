@@ -12,6 +12,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type { ClassOutletContext } from './class/ClassLayout';
 import { LecturerMaterials, MaterialError, MaterialLinks, useMaterials } from '@/features/materials';
+import { ConfirmAction } from '@/features/crud';
 
 function LessonError({ error, id }: { error: Error | null; id?: string }) {
   if (!error) return null;
@@ -83,6 +84,7 @@ export function ClassPage() {
         <div className="class-copy"><h3 className="row-title">{lesson.title}</h3>{lecturer && <StatusPill tone={lesson.is_published ? 'ok' : 'neutral'} icon={lesson.is_published ? 'check' : 'clipboard'}>{lesson.is_published ? 'Đã công bố' : 'Nháp'}</StatusPill>}{materials.isPending ? <p role="status" className="state-panel loading-state"><span className="spinner" aria-hidden="true" />Đang tải học liệu…</p> : materials.data && <MaterialLinks materials={materials.data.filter(m => m.lesson_id === lesson.id && m.active_version_id)} />}</div>
         {lecturer && <div className="lesson-actions">
           <TitleDialog classId={classId} lesson={lesson} disabled={move.isPending} /><PublishDialog classId={classId} lesson={lesson} disabled={move.isPending} />
+          <ConfirmAction label="Xóa bài học" name={lesson.title} description={`Xóa vĩnh viễn bài học “${lesson.title}”? Chỉ xóa được khi không còn học liệu, bài tập, câu luyện tập hoặc phiên trợ giảng gắn với bài học.`} disabled={move.isPending} action={() => apiFetch(`/lessons/${lesson.id}`, { method: 'DELETE' })} queryKeys={[[ 'class', classId ]]} />
           {([-1, 1] as const).map(step => <Button key={step} variant="outline" disabled={move.isPending || (step === -1 ? index === 0 : index === lessons.length - 1)} aria-label={`${step === -1 ? 'Đưa lên' : 'Đưa xuống'}: ${lesson.title}`} onClick={() => { if (!move.isPending) move.mutate({ lessons, index, step }); }}><svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d={step === -1 ? 'm6 14 6-6 6 6' : 'm6 10 6 6 6-6'} /></svg></Button>)}
         </div>}
       </li>)}</ul> : <div className="state-panel">{lecturer ? 'Chưa có bài học. Chọn “Thêm bài học” để bắt đầu.' : 'Giảng viên chưa công bố bài học nào.'}</div>}

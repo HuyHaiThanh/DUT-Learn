@@ -47,12 +47,17 @@ def receive_event(db: Session, user: User, data: EventInput) -> None:
             else None
         )
         version = db.get(MaterialVersion, citation.version_id) if citation else None
+        message = db.get(ChatMessage, citation.message_id) if citation else None
         valid = bool(
             owner
             and owner.user_id == user.id
             and owner.class_id == data.class_id
             and version
             and can_read_version(db, user, version)
+            and message
+            and (
+                class_role(db, user, data.class_id) != "student" or message.asker_role == "student"
+            )
         )
     else:
         ref_type = "grade_revision"
@@ -77,8 +82,10 @@ def receive_event(db: Session, user: User, data: EventInput) -> None:
         )
     if not valid:
         raise HTTPException(404)
-    # Serialize this user's event requests so concurrent retries also deduplicate.
-    db.execute(select(User.id).where(User.id == user.id).with_for_update())
+    # Serialize retries with FOR NO KEY UPDATE (key_share=True, read=False in
+    # SQLAlchemy). Unlike FOR UPDATE it permits the FK KEY SHARE locks taken by
+    # audit_events -> users, avoiding a lock upgrade deadlock with admin requests.
+    db.execute(select(User.id).where(User.id == user.id).with_for_update(key_share=True))
     recent = db.scalar(
         select(LearningEvent.id)
         .where(

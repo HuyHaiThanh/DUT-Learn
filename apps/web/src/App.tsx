@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { apiFetch } from '@/api/client';
@@ -22,10 +22,13 @@ import { Courses } from '@/pages/admin/Courses';
 import { AdminClasses } from '@/pages/admin/Classes';
 import { Members } from '@/pages/admin/Members';
 import { LoginRedirect, RetryError } from '@/components/feedback';
+import { PasswordDialog } from '@/features/PasswordDialog';
 
 function Shell() {
   const me = useMe();
   const [open, setOpen] = useState(false);
+  const [passwordOpen, setPasswordOpen] = useState(false);
+  const userTrigger = useRef<HTMLButtonElement>(null);
   const client = useQueryClient();
   const navigate = useNavigate();
   const reader = useLocation().pathname.startsWith('/doc/');
@@ -50,9 +53,9 @@ function Shell() {
         {lecturer && <NavLink className="nav-link" to="/giang-day" onClick={() => setOpen(false)}>Giảng dạy</NavLink>}
         {user.system_role === 'admin' && <NavLink className="nav-link" to="/quan-tri" onClick={() => setOpen(false)}>Quản trị</NavLink>}
       </nav>
-      <div className="user-menu"><DropdownMenu><DropdownMenuTrigger asChild><Button variant="outline" className="user-trigger" aria-haspopup="menu"><span className="user-initials" aria-hidden="true">{initials}</span><span className="user-name">{user.full_name}</span><Chevron down /></Button></DropdownMenuTrigger><DropdownMenuContent align="end"><p className="break-all px-3 py-2 text-sm text-muted-foreground">{user.email}</p><DropdownMenuItem disabled={logout.isPending} onSelect={() => logout.mutate()}>{logout.isPending ? 'Đang đăng xuất…' : 'Đăng xuất'}</DropdownMenuItem></DropdownMenuContent></DropdownMenu></div>
+      <div className="user-menu"><DropdownMenu><DropdownMenuTrigger asChild><Button ref={userTrigger} variant="outline" className="user-trigger" aria-haspopup="menu"><span className="user-initials" aria-hidden="true">{initials}</span><span className="user-name">{user.full_name}</span><Chevron down /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" onCloseAutoFocus={e => { if (passwordOpen) e.preventDefault(); }}><p className="break-all px-3 py-2 text-sm text-muted-foreground">{user.email}</p><DropdownMenuItem onSelect={() => setPasswordOpen(true)}>Đổi mật khẩu</DropdownMenuItem><DropdownMenuItem disabled={logout.isPending} onSelect={() => logout.mutate()}>{logout.isPending ? 'Đang đăng xuất…' : 'Đăng xuất'}</DropdownMenuItem></DropdownMenuContent></DropdownMenu></div>
     </header>}
-    <main id="main-content" tabIndex={-1} className="page-content">{logout.isError && !isUnauthorized(logout.error) && <p role="alert" className="form-error">Không thể đăng xuất. Vui lòng thử lại từ menu người dùng.</p>}<Outlet context={user} /></main>
+    <main id="main-content" tabIndex={-1} className="page-content"><PasswordDialog open={passwordOpen} onOpenChange={setPasswordOpen} returnFocus={userTrigger} />{logout.isError && !isUnauthorized(logout.error) && <p role="alert" className="form-error">Không thể đăng xuất. Vui lòng thử lại từ menu người dùng.</p>}<Outlet context={user} /></main>
   </div>;
 }
 function NotFound() {

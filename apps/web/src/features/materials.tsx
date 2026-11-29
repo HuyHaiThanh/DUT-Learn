@@ -10,11 +10,12 @@ import { Dialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Icon } from '@/components/icons';
+import { ConfirmAction } from '@/features/crud';
 
 export type VersionStatus = 'uploaded' | 'processing' | 'ready' | 'failed' | 'published' | 'superseded' | 'revoked';
 export type Version = { id: string; version_no: number; status: VersionStatus; error: string | null };
 export type Quality = { page_count: number; chunk_count: { text: number; code: number }; empty_pages: number; glued_tokens_before: number; glued_tokens_after: number };
-export type Material = { id: string; title: string; lesson_id: string | null; kind: 'pdf' | 'text'; visibility?: 'students' | 'lecturers'; active_version_id: string | null; page_count?: number | null; versions?: Version[]; quality_report?: Quality | null; source_note?: string | null; license_note?: string | null };
+export type Material = { id: string; title: string; lesson_id: string | null; kind: 'pdf' | 'text'; visibility?: 'students' | 'lecturers'; active_version_id: string | null; has_published_versions?: boolean; page_count?: number | null; versions?: Version[]; quality_report?: Quality | null; source_note?: string | null; license_note?: string | null };
 
 const statusLabels: Record<VersionStatus, string> = { uploaded: 'Đã tải lên', processing: 'Đang xử lý', ready: 'Sẵn sàng', failed: 'Xử lý lỗi', published: 'Đã công bố', superseded: 'Đã thay thế', revoked: 'Đã thu hồi' };
 
@@ -109,7 +110,9 @@ export function LecturerMaterials({ classId, lessons }: { classId: string; lesso
         <p className="metadata">Đang công bố: {active ? `phiên bản ${active.version_no}` : 'Chưa có'}</p>
         {latest && <p>Bản mới nhất: {latest.version_no} · <span className={`material-status status-${latest.status}`}><Icon name={latest.status === 'revoked' ? 'lock' : latest.status === 'failed' ? 'alert' : ['ready', 'published'].includes(latest.status) ? 'check' : 'clock'} />{statusLabels[latest.status]}</span></p>}
         {latest?.status === 'ready' && <QualityReport report={material.quality_report} />}
-        <div className="material-actions"><MaterialEditor classId={classId} lessons={lessons} material={material} /><MaterialEditor classId={classId} lessons={lessons} material={material} replace /></div>
+        <div className="material-actions"><MaterialEditor classId={classId} lessons={lessons} material={material} /><MaterialEditor classId={classId} lessons={lessons} material={material} replace />
+          {material.has_published_versions === false && <ConfirmAction label="Xóa học liệu" name={material.title} description={`Xóa vĩnh viễn “${material.title}”, mọi phiên bản, đoạn văn bản và vị trí đọc? Chỉ xóa được học liệu chưa từng công bố, không đang xử lý và chưa được tham chiếu.`} action={() => apiFetch(`/materials/${material.id}`, { method: 'DELETE' })} queryKeys={[[ 'materials', classId ]]} />}
+        </div>
         <ul className="version-list">{versions.map(version => <li key={version.id}><span>Phiên bản {version.version_no} · <span className={`material-status status-${version.status}`}><Icon name={version.status === 'revoked' ? 'lock' : version.status === 'failed' ? 'alert' : ['ready', 'published'].includes(version.status) ? 'check' : 'clock'} />{statusLabels[version.status]}</span></span>
           <div className="material-actions"><Link to={`/doc/${version.id}?page=1`}>Đọc phiên bản {version.version_no}</Link>
             {version.status === 'ready' && <VersionAction classId={classId} material={material} version={version} action="publish" />}

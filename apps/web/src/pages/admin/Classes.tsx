@@ -3,7 +3,9 @@ import { formatTerm } from '@/pages/Classes';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { adminKeys, createClass, useAdminClasses, useAdminCourses, type ClassCreate } from '@/api/admin';
+import { adminKeys, createClass, deleteClass, updateClass, useAdminClasses, useAdminCourses, type ClassCreate } from '@/api/admin';
+import { invalidateAccess } from '@/features/auth';
+import { ConfirmAction, EditAction } from '@/features/crud';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Empty, Field, MutationError, QueryState, SelectField, Table } from './shared';
@@ -36,9 +38,16 @@ export function AdminClasses() {
     <QueryState queries={[courses, classes]}><div className="admin-toolbar">
       <SelectField label="Lọc theo học kỳ" value={term} onChange={e => setTerm(e.target.value)}><option value="">Tất cả học kỳ</option>{[...new Set(classes.data?.map(c => c.term))].map(t => <option key={t} value={t}>{formatTerm(t)}</option>)}</SelectField>
       <SelectField label="Lọc theo học phần" value={courseId} onChange={e => setCourseId(e.target.value)}><option value="">Tất cả học phần</option>{courses.data?.map(c => <option key={c.id} value={c.id}>{c.code} · {c.name}</option>)}</SelectField>
-    </div>{rows.length ? <Table label="Danh sách lớp học phần" headers={['Mã lớp', 'Học phần', 'Học kỳ', 'Trạng thái', 'Thành viên']}>{rows.map(c => {
+    </div>{rows.length ? <Table label="Danh sách lớp học phần" headers={['Mã lớp', 'Học phần', 'Học kỳ', 'Trạng thái', 'Thành viên', 'Thao tác']}>{rows.map(c => {
       const course = courses.data?.find(course => course.id === c.course_id);
-      return <tr key={c.id}><td className="admin-name">{c.code}</td><td>{course ? <>{course.name}<span className="metadata">{course.code}</span></> : c.course_id}</td><td>{formatTerm(c.term)}</td><td><StatusPill tone={c.status === 'open' ? 'ok' : 'neutral'} icon={c.status === 'open' ? 'check' : 'lock'}>{c.status === 'open' ? 'Đang mở' : 'Đã đóng'}</StatusPill></td><td><Link to={`/quan-tri/lop-hoc-phan/${encodeURIComponent(c.id)}`}>Quản lý thành viên<span className="sr-only"> lớp {c.code}</span></Link></td></tr>;
+      return <tr key={c.id}><td className="admin-name">{c.code}</td><td>{course ? <>{course.name}<span className="metadata">{course.code}</span></> : c.course_id}</td><td>{formatTerm(c.term)}</td><td><StatusPill tone={c.status === 'open' ? 'ok' : 'neutral'} icon={c.status === 'open' ? 'check' : 'lock'}>{c.status === 'open' ? 'Đang mở' : 'Đã đóng'}</StatusPill></td><td><Link to={`/quan-tri/lop-hoc-phan/${encodeURIComponent(c.id)}`}>Quản lý thành viên<span className="sr-only"> lớp {c.code}</span></Link></td><td><div className="material-actions">
+        <EditAction label="Sửa lớp học phần" short="Sửa" name={c.code} queryKeys={[adminKeys.classes]} onSuccess={() => invalidateAccess(client, c.id)} action={data => updateClass(c.id, { code: String(data.get('code')), term: String(data.get('term')) })}>
+          <Field label="Mã lớp" name="code" defaultValue={c.code} required maxLength={100} /><Field label="Học kỳ" name="term" defaultValue={c.term} required maxLength={100} />
+        </EditAction>
+        <ConfirmAction label={c.status === 'open' ? 'Đóng lớp' : 'Mở lại lớp'} name={c.code} description={c.status === 'open' ? `Đóng lớp ${c.code}? Sinh viên sẽ không truy cập được nội dung của lớp đến khi mở lại.` : `Mở lại lớp ${c.code}? Sinh viên đã ghi danh sẽ truy cập được nội dung.`}
+          action={() => updateClass(c.id, { status: c.status === 'open' ? 'closed' : 'open' })} queryKeys={[adminKeys.classes]} onSuccess={() => invalidateAccess(client, c.id)} />
+        <ConfirmAction label="Xóa lớp học phần" short="Xóa" name={c.code} description={`Xóa vĩnh viễn lớp ${c.code}? Chỉ xóa được lớp không còn dữ liệu. Với lớp đã sử dụng, hãy đóng lớp.`} action={() => deleteClass(c.id)} queryKeys={[adminKeys.classes]} onSuccess={() => invalidateAccess(client, c.id)} />
+      </div></td></tr>;
     })}</Table> : <Empty>{term || courseId ? 'Không có lớp khớp bộ lọc. Chọn tất cả học kỳ và học phần để xem lại.' : <>Chưa có lớp học phần. {courses.data?.length ? 'Chọn “Thêm lớp học phần” để bắt đầu.' : <Link to="/quan-tri/hoc-phan">Tạo học phần trước</Link>}</>}</Empty>}</QueryState>
   </section>;
 }

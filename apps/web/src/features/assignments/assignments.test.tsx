@@ -30,6 +30,22 @@ function setup({ role = 'student', detail = true, assignment = item, versions = 
 }
 afterEach(() => vi.unstubAllGlobals());
 
+it.each([204, 409])('xóa bài tập nháp chưa có bài nộp qua xác nhận, kết quả %s', async status => {
+  const mock = setup({ role: 'lecturer', detail: false, assignment: { ...item, status: 'draft', submission_count: 0 }, write: async () => status === 204 ? new Response(null, { status }) : response({ error: { code: 'assignment_in_use', message: 'Bài tập đã có bài nộp.' } }, status) });
+  fireEvent.click(await screen.findByRole('button', { name: `Xóa bài nháp: ${item.title}` }));
+  expect(mock.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
+  if (status === 409) expect(await screen.findByRole('alert')).toHaveTextContent('Bài tập đã có bài nộp.');
+  else await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(mock.mock.calls.find(([, init]) => init?.method === 'DELETE')?.[0]).toBe('/api/assignments/a1');
+});
+
+it.each([{ status: 'published', submission_count: 0 }, { status: 'draft', submission_count: 1 }] as const)('ẩn xóa bài tập khi không đủ điều kiện: %j', async changes => {
+  setup({ role: 'lecturer', detail: false, assignment: { ...item, ...changes } });
+  await screen.findByRole('link', { name: item.title });
+  expect(screen.queryByRole('button', { name: `Xóa bài nháp: ${item.title}` })).not.toBeInTheDocument();
+});
+
 it('shows one criteria heading and puts draft/publish actions together without nesting the confirmation form', async () => {
   setup({ role: 'lecturer' });
   fireEvent.click(await screen.findByRole('button', { name: 'Nguyễn An' }));

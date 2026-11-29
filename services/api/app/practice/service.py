@@ -72,6 +72,23 @@ def invalid_transition() -> APIError:
     return APIError(409, "invalid_transition", "Không thể chuyển trạng thái câu hỏi.")
 
 
+def delete_question(db: Session, question: PracticeQuestion) -> None:
+    if question.status not in {"draft", "approved"} or any(
+        db.scalar(query.limit(1)) is not None
+        for query in (
+            select(PracticeAttempt.id).where(PracticeAttempt.question_id == question.id),
+            select(PracticeQuestion.id).where(PracticeQuestion.supersedes_id == question.id),
+        )
+    ):
+        raise invalid_transition()
+    db.delete(question)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise invalid_transition() from None
+
+
 def bump_content_version(db: Session, class_id: UUID) -> None:
     db.execute(
         update(Class)

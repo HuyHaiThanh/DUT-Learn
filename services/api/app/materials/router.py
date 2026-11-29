@@ -20,7 +20,7 @@ from app.ingest import queue
 from app.ingest.extract import Document, extract_pdf, extract_text
 from app.materials.models import Chunk, Material, MaterialVersion, Visibility
 from app.materials.policy import can_read_version
-from app.materials.publication import change_publication, patch_material
+from app.materials.publication import change_publication, delete_material, patch_material
 from app.materials.schemas import (
     LecturerMaterial,
     MaterialUpdate,
@@ -31,7 +31,7 @@ from app.materials.schemas import (
     VersionDetail,
     VersionSummary,
 )
-from app.materials.service import lecturer_material, save_upload, validate_file
+from app.materials.service import lecturer_material, material_view, save_upload, validate_file
 from app.materials.storage import LocalStorage, Storage
 
 router = APIRouter(prefix="/api", tags=["materials"])
@@ -127,7 +127,7 @@ def list_materials(
             .where(Material.class_id == classroom.id)
             .order_by(Material.created_at, Material.id)
         ):
-            item = LecturerMaterial.model_validate(material)
+            item = material_view(db, material)
             item.versions = [
                 VersionSummary.model_validate(version)
                 for version in db.scalars(
@@ -196,18 +196,14 @@ def find_version(db: Session, version_id: UUID) -> MaterialVersion:
 def publish_version(
     version_id: UUID, db: Session = Depends(get_db), user: User = Depends(require_user)
 ) -> VersionDetail:
-    return VersionDetail.model_validate(
-        change_publication(db, user, find_version(db, version_id), publish=True)
-    )
+    return change_publication(db, user, find_version(db, version_id), publish=True)
 
 
 @router.post("/material-versions/{version_id}/revoke")
 def revoke_version(
     version_id: UUID, db: Session = Depends(get_db), user: User = Depends(require_user)
 ) -> VersionDetail:
-    return VersionDetail.model_validate(
-        change_publication(db, user, find_version(db, version_id), publish=False)
-    )
+    return change_publication(db, user, find_version(db, version_id), publish=False)
 
 
 @router.patch("/materials/{material_id}")
@@ -217,7 +213,18 @@ def update_material(
     db: Session = Depends(get_db),
     user: User = Depends(require_user),
 ) -> LecturerMaterial:
-    return LecturerMaterial.model_validate(patch_material(db, user, material_id, data))
+    return patch_material(db, user, material_id, data)
+
+
+@router.delete("/materials/{material_id}", status_code=204)
+def remove_material(
+    material_id: UUID,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_user),
+    storage: Storage = Depends(get_storage),
+) -> Response:
+    delete_material(db, user, material_id, storage)
+    return Response(status_code=204)
 
 
 @router.get("/material-versions/{version_id}/pages/{page}/text")
@@ -285,9 +292,9 @@ def reprocess_version(
     if changed is None:
         db.rollback()
         raise APIError(409, "invalid_state", "Chỉ có thể xử lý lại học liệu bị lỗi.")
-    db.commit()
     db.refresh(version)
     result = VersionDetail.model_validate(version)
+    db.commit()
     queue.enqueue_ingest(version_id)
     return result
 

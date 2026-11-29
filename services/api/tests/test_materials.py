@@ -92,6 +92,413 @@ def publish(db, result):
 
 
 @pytest.mark.parametrize(
+    "actor,status",
+    [(None, 401), ("sv1", 403), ("gv2", 404), ("sv3", 404), ("admin", 404), ("gv1", 204)],
+)
+def test_delete_material_permission_and_csrf(db_client, material_db, actor, status):
+    result = create(db_client, material_db)
+    account(db_client, material_db, actor)
+    path = f"/api/materials/{result['material']['id']}"
+    assert db_client.delete(path).status_code == 403
+    assert db_client.delete(path, headers=CSRF).status_code == status
+
+
+@pytest.mark.parametrize(
+    "state,published",
+    [
+        ("uploaded", False),
+        ("failed", False),
+        ("ready", False),
+        ("revoked", False),
+        ("processing", False),
+        ("revoked", True),
+        ("superseded", True),
+        ("published", True),
+    ],
+)
+def test_delete_material_status_and_published_history(db_client, material_db, state, published):
+    result = create(db_client, material_db)
+    mid, vid = UUID(result["material"]["id"]), UUID(result["version"]["id"])
+    version = material_db.get(MaterialVersion, vid)
+    version.status = state
+    version.published_at = datetime.now(UTC) if published else None
+    material_db.commit()
+    items = db_client.get(f"/api/classes/{class_id(material_db)}/materials").json()
+    assert next(m for m in items if m["id"] == str(mid))["has_published_versions"] is published
+    patched = db_client.patch(f"/api/materials/{mid}", headers=CSRF, json={"title": "Edit"})
+    assert patched.json()["has_published_versions"] is published
+    response = db_client.delete(f"/api/materials/{mid}", headers=CSRF)
+    assert response.status_code == (409 if published or state == "processing" else 204)
+    if response.status_code == 409:
+        assert response.json()["error"]["code"] == "material_in_use"
+
+
+def cr_chunk(db, version_id):
+    from app.materials.models import Chunk
+
+    chunk = Chunk(
+        version_id=version_id,
+        ordinal=0,
+        page_index=0,
+        page_index_end=0,
+        char_start=0,
+        char_end=4,
+        text="Test",
+        token_count=1,
+        embedding=[1.0] + [0.0] * 383,
+    )
+    db.add(chunk)
+    db.flush()
+    return chunk
+
+
+@pytest.mark.parametrize(
+    "edge", ["chat", "citation_version", "citation_chunk", "practice_version", "practice_chunk"]
+)
+def test_delete_material_each_reference(db_client, material_db, edge):
+    from app.practice.models import PracticeQuestion
+    from app.tutor.models import ChatMessage, ChatSession, Citation
+
+    result = create(db_client, material_db)
+    # Cross-material edges prove that both version_id and chunk_id are checked independently.
+    other = create(db_client, material_db)
+    mid, vid = UUID(result["material"]["id"]), UUID(result["version"]["id"])
+    other_vid = UUID(other["version"]["id"])
+    chunk, other_chunk = cr_chunk(material_db, vid), cr_chunk(material_db, other_vid)
+    uid = material_db.scalar(select(User.id).where(User.email == "gv1@dutlearn.local"))
+    cid = class_id(material_db)
+    if edge == "chat":
+        material_db.add(ChatSession(user_id=uid, class_id=cid, material_id=mid))
+    elif edge.startswith("practice"):
+        material_db.add(
+            PracticeQuestion(
+                class_id=cid,
+                kind="short",
+                stem="Q",
+                answer_key="A",
+                explanation="E",
+                origin="lecturer",
+                created_by=uid,
+                source_version_id=vid if edge == "practice_version" else other_vid,
+                source_chunk_id=chunk.id if edge == "practice_chunk" else other_chunk.id,
+            )
+        )
+    else:
+        session = ChatSession(user_id=uid, class_id=cid)
+        material_db.add(session)
+        material_db.flush()
+        message = ChatMessage(
+            session_id=session.id,
+            role="assistant",
+            asker_role="lecturer",
+            mode="answer",
+            content="Test",
+            status="ok",
+            retriever="dense",
+            model="test",
+            prompt_version="test",
+            latency_ms=1,
+            request_id="test",
+        )
+        material_db.add(message)
+        material_db.flush()
+        material_db.add(
+            Citation(
+                message_id=message.id,
+                ordinal=1,
+                page_index=0,
+                excerpt="Test",
+                version_id=vid if edge == "citation_version" else other_vid,
+                chunk_id=chunk.id if edge == "citation_chunk" else other_chunk.id,
+            )
+        )
+    material_db.commit()
+    response = db_client.delete(f"/api/materials/{mid}", headers=CSRF)
+    assert response.status_code == 409 and response.json()["error"]["code"] == "material_in_use"
+
+
+@pytest.mark.parametrize("file_state", ["exists", "missing", "error"])
+def test_delete_material_cleans_db_before_files(
+    db_client, material_db, tmp_path, monkeypatch, test_engine, file_state
+):
+    from app.materials.models import Chunk
+    from app.progress.models import LearningEvent, ReadingPosition
+
+    result = create(db_client, material_db)
+    mid, vid = UUID(result["material"]["id"]), UUID(result["version"]["id"])
+    cr_chunk(material_db, vid)
+    material = material_db.get(Material, mid)
+    version = material_db.get(MaterialVersion, vid)
+    material.active_version_id = vid  # Exercise clearing the circular FK, even for a legacy row.
+    uid = version.created_by
+    key = version.storage_key
+    material_db.add(ReadingPosition(user_id=uid, material_id=mid, version_id=vid, page_index=0))
+    event = LearningEvent(
+        user_id=uid,
+        class_id=material.class_id,
+        type="material_opened",
+        ref_id=mid,
+        ref_type="material",
+    )
+    material_db.add(event)
+    material_db.commit()
+    before = material_db.get(Class, material.class_id).content_version
+    if file_state == "missing":
+        LocalStorage(tmp_path).delete(key)
+    calls = []
+    original = LocalStorage.delete
+
+    def cleanup(storage, file_key):
+        with Session(test_engine) as independent:
+            assert independent.get(Material, mid) is None
+            assert independent.get(MaterialVersion, vid) is None
+        calls.append(file_key)
+        if file_state == "error":
+            raise OSError("cleanup failed")
+        original(storage, file_key)
+
+    monkeypatch.setattr(LocalStorage, "delete", cleanup)
+    assert db_client.delete(f"/api/materials/{mid}", headers=CSRF).status_code == 204
+    assert calls == [key]
+    material_db.expire_all()
+    assert material_db.scalar(select(Chunk.id).where(Chunk.version_id == vid)) is None
+    assert (
+        material_db.scalar(
+            select(ReadingPosition.user_id).where(ReadingPosition.material_id == mid)
+        )
+        is None
+    )
+    assert material_db.get(LearningEvent, event.id) is not None
+    assert material_db.get(Class, class_id(material_db)).content_version == before
+    if file_state != "error":
+        assert not LocalStorage(tmp_path).exists(key)
+
+
+def test_delete_material_rollback_preserves_file(material_db, db_client, tmp_path, monkeypatch):
+    from sqlalchemy.exc import IntegrityError
+
+    from app.materials.publication import delete_material
+
+    result = create(db_client, material_db)
+    mid, vid = UUID(result["material"]["id"]), UUID(result["version"]["id"])
+    version = material_db.get(MaterialVersion, vid)
+    key = version.storage_key
+    user = material_db.get(User, version.created_by)
+
+    def reject_commit():
+        raise IntegrityError("DELETE", {}, Exception("concurrent foreign key"))
+
+    monkeypatch.setattr(material_db, "commit", reject_commit)
+    with pytest.raises(APIError) as error:
+        delete_material(material_db, user, mid, LocalStorage(tmp_path))
+    assert error.value.code == "material_in_use"
+    assert material_db.get(Material, mid) is not None
+    assert material_db.get(MaterialVersion, vid) is not None
+    assert LocalStorage(tmp_path).exists(key)
+
+
+@pytest.mark.parametrize(
+    "key", ["../outside.txt", "/outside.txt", "a/../../outside", "C:/outside", "a\\b"]
+)
+def test_storage_delete_rejects_traversal_without_db(tmp_path, key):
+    storage = LocalStorage(tmp_path)
+    with pytest.raises(ValueError):
+        storage.delete(key)
+
+
+def test_storage_delete_missing_and_existing_without_db(tmp_path):
+    storage = LocalStorage(tmp_path)
+    storage.put("materials/test.txt", b"test")
+    storage.delete("materials/test.txt")
+    storage.delete("materials/test.txt")
+    assert not storage.exists("materials/test.txt")
+
+
+def test_material_history_includes_older_revoked_versions(db_client, material_db):
+    result = create(db_client, material_db)
+    mid, vid = UUID(result["material"]["id"]), UUID(result["version"]["id"])
+    version = material_db.get(MaterialVersion, vid)
+    version.status = "revoked"
+    version.published_at = datetime.now(UTC)
+    material_db.commit()
+    added = db_client.post(
+        f"/api/materials/{mid}/versions", headers=CSRF, files={"file": ("new.pdf", PDF)}
+    )
+    assert added.status_code == 201
+    assert added.json()["material"]["has_published_versions"] is True
+    assert added.json()["version"]["status"] == "uploaded"
+    listing = db_client.get(f"/api/classes/{class_id(material_db)}/materials").json()
+    assert next(m for m in listing if m["id"] == str(mid))["has_published_versions"] is True
+    assert db_client.delete(f"/api/materials/{mid}", headers=CSRF).status_code == 409
+
+
+@pytest.mark.parametrize("edge", ["material_id", "version_id"])
+def test_delete_reading_position_edges_and_keep_polymorphic_history(db_client, material_db, edge):
+    from app.idempotency import IdempotencyKey
+    from app.progress.models import LearningEvent, ReadingPosition
+
+    target = create(db_client, material_db)
+    other = create(db_client, material_db)
+    mid, vid = UUID(target["material"]["id"]), UUID(target["version"]["id"])
+    other_mid, other_vid = UUID(other["material"]["id"]), UUID(other["version"]["id"])
+    uid = material_db.get(MaterialVersion, vid).created_by
+    position = ReadingPosition(
+        user_id=uid,
+        material_id=mid if edge == "material_id" else other_mid,
+        version_id=vid if edge == "version_id" else other_vid,
+        page_index=0,
+    )
+    event = LearningEvent(
+        user_id=uid,
+        class_id=class_id(material_db),
+        type="material_opened",
+        ref_type="material",
+        ref_id=mid,
+    )
+    stored = IdempotencyKey(
+        user_id=uid,
+        operation="practice_attempt",
+        key="cr-history-key",
+        payload_hash="0" * 64,
+        response_ref_type="material",
+        response_ref_id=mid,
+    )
+    audit_event = AuditEvent(
+        actor_id=uid, action="test", target_type="material", target_id=mid, detail={}
+    )
+    material_db.add_all([position, event, stored, audit_event])
+    material_db.commit()
+    ids = (event.id, stored.id, audit_event.id)
+    assert db_client.delete(f"/api/materials/{mid}", headers=CSRF).status_code == 204
+    material_db.expire_all()
+    assert material_db.scalar(select(ReadingPosition.user_id)) is None
+    assert material_db.get(Material, other_mid) is not None
+    assert material_db.get(MaterialVersion, other_vid) is not None
+    for model, record_id in zip((LearningEvent, IdempotencyKey, AuditEvent), ids, strict=True):
+        assert material_db.get(model, record_id) is not None
+
+
+@pytest.mark.parametrize("operation", ["publish", "version", "claim"])
+@pytest.mark.parametrize("first", ["delete", "other"])
+def test_material_delete_concurrent_operations(
+    db_client, material_db, tmp_path, test_engine, monkeypatch, operation, first
+):
+    from threading import Event
+
+    from fastapi import HTTPException
+
+    from app.ingest.worker import IngestWorker
+    from app.materials import publication, service
+    from app.materials.service import ValidatedFile
+
+    result = create(db_client, material_db)
+    mid, vid = UUID(result["material"]["id"]), UUID(result["version"]["id"])
+    version = material_db.get(MaterialVersion, vid)
+    version.status = "ready" if operation == "publish" else "uploaded"
+    uid = version.created_by
+    material_db.commit()
+    locked, release, other_started = Event(), Event(), Event()
+    original_lock = publication.lock_material
+
+    def controlled_lock(db, user, material_id):
+        material = original_lock(db, user, material_id)
+        if db.info.get("hold") and operation == "publish" and db.info.get("publishing"):
+            locked.set()
+            assert release.wait(timeout=10)
+        return material
+
+    monkeypatch.setattr(publication, "lock_material", controlled_lock)
+
+    def remove(hold):
+        with Session(test_engine) as db:
+            db.info["hold"] = hold
+            if hold:
+                original_scalars = db.scalars
+
+                def locked_versions(*args, **kwargs):
+                    result = original_scalars(*args, **kwargs)
+                    locked.set()
+                    assert release.wait(timeout=10)
+                    return result
+
+                monkeypatch.setattr(db, "scalars", locked_versions)
+            user = db.get(User, uid)
+            if not hold:
+                other_started.set()
+            try:
+                publication.delete_material(db, user, mid, LocalStorage(tmp_path))
+                return 204
+            except (APIError, HTTPException) as error:
+                return error.status_code
+
+    def other(hold):
+        with Session(test_engine) as db:
+            db.info["hold"] = hold
+            db.info["publishing"] = True
+            user, material = db.get(User, uid), db.get(Material, mid)
+            cached_version = db.get(MaterialVersion, vid)
+            if not hold:
+                other_started.set()
+            try:
+                if operation == "publish":
+                    publication.change_publication(db, user, cached_version, publish=True)
+                elif operation == "version":
+                    # Pause after obtaining the exact parent lock used for version allocation.
+                    if hold:
+                        db.scalar(select(Material).where(Material.id == mid).with_for_update())
+                        locked.set()
+                        assert release.wait(timeout=10)
+                    service.save_upload(
+                        db,
+                        user,
+                        material,
+                        ValidatedFile(
+                            "new.pdf", "pdf", "pdf", PDF, hashlib.sha256(PDF).hexdigest()
+                        ),
+                        LocalStorage(tmp_path),
+                        new_material=False,
+                    )
+                else:
+                    # Hold the version update uncommitted so DELETE must wait and reread its status.
+                    if hold:
+                        from sqlalchemy import update
+
+                        db.execute(
+                            update(MaterialVersion)
+                            .where(MaterialVersion.id == vid)
+                            .values(status="processing")
+                        )
+                        locked.set()
+                        assert release.wait(timeout=10)
+                        db.commit()
+                        return 200
+                    worker = IngestWorker(
+                        lambda: Session(test_engine), storage=LocalStorage(tmp_path)
+                    )
+                    return 200 if worker.claim(vid) is not None else 404
+                return 200
+            except (APIError, HTTPException) as error:
+                return error.status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first_job = pool.submit(remove if first == "delete" else other, True)
+        assert locked.wait(timeout=10)
+        next_job = pool.submit(other if first == "delete" else remove, False)
+        assert other_started.wait(timeout=10)
+        release.set()
+        statuses = [first_job.result(timeout=15), next_job.result(timeout=15)]
+    assert set(statuses) <= {200, 204, 404, 409}
+    material_db.expire_all()
+    survivor = material_db.get(Material, mid)
+    if first == "delete":
+        assert statuses == [204, 404] and survivor is None
+    elif operation in {"publish", "claim"}:
+        assert statuses == [200, 409] and survivor is not None
+    else:
+        assert statuses == [200, 204] and survivor is None
+
+
+@pytest.mark.parametrize(
     "filename,content",
     [("lesson.pdf", PDF), ("lesson.txt", "Nội dung".encode()), ("lesson.md", b"# Lesson")],
 )

@@ -7,6 +7,24 @@ import { LecturerMaterials, MaterialLinks, useMaterials, type Material, type Ver
 const report = { page_count: 2, chunk_count: { text: 3, code: 1 }, empty_pages: 0, glued_tokens_before: 4, glued_tokens_after: 1 };
 const material = (status: VersionStatus, id: string = status): Material => ({ id, title: `Tài liệu ${id}`, lesson_id: null, kind: 'pdf', visibility: 'students', active_version_id: status === 'published' ? `v-${id}` : null, versions: [{ id: `v-${id}`, version_no: 1, status, error: status === 'failed' ? 'PDF không có văn bản' : null }], quality_report: report });
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+
+it.each([true, false])('nút xóa dùng lịch sử công bố từ DTO: %s', async published => {
+  setup([{ ...material('revoked'), has_published_versions: published }]);
+  await screen.findByRole('heading', { name: 'Tài liệu revoked' });
+  const button = screen.queryByRole('button', { name: 'Xóa học liệu: Tài liệu revoked' });
+  if (published) expect(button).not.toBeInTheDocument();
+  else expect(button).toBeInTheDocument();
+});
+
+it.each([204, 409])('xóa học liệu qua xác nhận, kết quả %s', async status => {
+  const { mock } = setup([{ ...material('ready'), has_published_versions: false }], () => status === 204 ? new Response(null, { status }) : response({ error: { code: 'material_in_use', message: 'Học liệu đang được sử dụng. Hãy thu hồi.' } }, status));
+  fireEvent.click(await screen.findByRole('button', { name: 'Xóa học liệu: Tài liệu ready' }));
+  expect(mock.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
+  if (status === 409) expect(await screen.findByRole('alert')).toHaveTextContent('Hãy thu hồi.');
+  else await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(mock.mock.calls.find(([, init]) => init?.method === 'DELETE')?.[0]).toBe('/api/materials/ready');
+});
 function setup(items: Material[], write?: (path: string, init: RequestInit) => Response | Promise<Response>) {
   const mock = vi.fn(async (path: string, init: RequestInit = {}) => {
     if (init.method) return write?.(path, init) ?? response({});

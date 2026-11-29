@@ -1,4 +1,5 @@
 import { useId, useRef, useState } from 'react';
+import { ConfirmAction } from '@/features/crud';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, apiFetch } from '@/api/client';
 import type { Lesson } from '@/api/types';
@@ -72,6 +73,7 @@ function QuestionActions({ classId, question, lessons }: { classId: string; ques
   if (question.status === 'retired') return null;
   return <div><div className="practice-actions" aria-busy={mutation.isPending}>
     <QuestionDialog classId={classId} lessons={lessons} question={question} />
+    {['draft', 'approved'].includes(question.status) && <ConfirmAction label="Xóa câu nháp" name={question.stem} description="Xóa vĩnh viễn câu luyện tập này? Chỉ xóa được khi chưa có lượt làm và chưa có câu thay thế tham chiếu." action={() => apiFetch(`/practice/${question.id}`, { method: 'DELETE' })} queryKeys={[[ 'practice', classId ]]} />}
     {question.origin === 'ai' && question.status === 'draft' && <Button variant="outline" disabled={mutation.isPending} onClick={() => mutation.mutate('approve')}>Duyệt</Button>}
     {((question.origin === 'lecturer' && question.status === 'draft') || question.status === 'approved') && <Button disabled={mutation.isPending} onClick={() => mutation.mutate('publish')}>Công bố</Button>}
     {question.status === 'published' && <Dialog title="Ngừng dùng" description="Ngừng dùng câu luyện tập này?" open={open} onOpenChange={setOpen} pending={mutation.isPending} focusCancel trigger={<Button variant="outline" disabled={mutation.isPending}>Ngừng dùng</Button>}>

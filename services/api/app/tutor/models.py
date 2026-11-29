@@ -20,6 +20,7 @@ class ChatMessage(Record, Base):
     __tablename__ = "chat_messages"
     __table_args__ = (
         CheckConstraint("role IN ('user', 'assistant')", name="ck_chat_role"),
+        CheckConstraint("asker_role IN ('lecturer', 'student')", name="ck_chat_asker_role"),
         CheckConstraint("mode IN ('answer', 'hint')", name="ck_chat_mode"),
         CheckConstraint(
             "status IN ('ok', 'insufficient_evidence', 'error')", name="ck_chat_status"
@@ -28,6 +29,7 @@ class ChatMessage(Record, Base):
     )
     session_id: Mapped[UUID] = mapped_column(ForeignKey("chat_sessions.id"))
     role: Mapped[str] = mapped_column(Text)
+    asker_role: Mapped[str] = mapped_column(Text)
     mode: Mapped[str] = mapped_column(Text)
     content: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(Text)
