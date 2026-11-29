@@ -182,6 +182,24 @@ Chốt các điểm bảng §3/§5 chưa nói. Migration `0006_assignments_pract
 
 **Sự kiện học và tiến độ (T23).** `app/progress/events.py: record_event(db, user_id, class_id, type, ref_type, ref_id)` thêm một dòng trong transaction của người gọi, không commit. Phát sinh tại máy chủ: `question_asked` (mỗi câu hỏi trợ giảng đã trả về, gồm cả `insufficient_evidence`; không tính lỗi LLM), `submission_created`, `practice_attempted`; từ client qua `POST /events`: `material_opened` (mở trình đọc, tối đa 1 lần/học liệu/phiên trang), `citation_opened`, `feedback_viewed` — máy chủ kiểm thành viên lớp và quyền với `ref_id`. Tiến độ chỉ đếm từ sự kiện và kết quả thật; không suy ra năng lực, không xếp hạng sinh viên.
 
+### 5.3 CRUD cơ bản (đợt CR, 29/11/2026)
+
+Bổ sung thao tác sửa/xóa còn thiếu. Chi tiết và test bắt buộc ở `docs/engineering/tasks/CR.md`.
+
+| Method | Path | Vai trò | Ghi chú |
+| --- | --- | --- | --- |
+| PATCH | /admin/users/{id} | admin | `{full_name?, system_role?, is_active?}`; email bất biến. 409 `self_lockout` (tự hạ/tự khóa), 409 `last_admin`. Khóa → thu hồi mọi phiên |
+| POST | /admin/users/{id}/password | admin | `{password}` → 204; thu hồi mọi phiên của người đó |
+| POST | /auth/password | user | `{current_password, new_password}` → 204; sai → 400 `invalid_current_password`, chung bộ đếm 5 lần/15 phút với đăng nhập (429 `too_many_attempts`); thu hồi các phiên khác, giữ phiên hiện tại |
+| PATCH / DELETE | /admin/courses/{id} | admin | sửa `{code?, name?}`; xóa chỉ khi không còn lớp, nếu không 409 `course_in_use` |
+| PATCH / DELETE | /admin/classes/{id} | admin | sửa `{code?, term?, status?}` (`course_id` bất biến; đổi `status` tăng `content_version`); xóa chỉ khi lớp không còn dữ liệu nào tham chiếu, nếu không 409 `class_in_use` |
+| PATCH | /admin/classes/{id}/members/{user_id} | admin | `{role}`; hạ `lecturer → student` khi người đó đã có phiên trợ giảng trong lớp → 409 `role_change_blocked` |
+| DELETE | /lessons/{id} | lecturer | chỉ khi không có học liệu/bài tập/câu luyện tập/phiên trợ giảng gắn với bài học, nếu không 409 `lesson_in_use` |
+| DELETE | /materials/{id} | lecturer | chỉ khi chưa version nào từng công bố và không version nào `processing`, nếu không 409 `material_in_use` (dùng thu hồi); xóa cả reading_positions, versions, chunks, file (sau commit). DTO học liệu của GV thêm `has_published_versions` |
+| DELETE | /practice/{id} | lecturer | chỉ `draft`/`approved` chưa có lượt làm, không bị `supersedes_id` trỏ tới; nếu không 409 `invalid_transition` |
+
+Không xóa người dùng (giữ lịch sử học tập; dùng khóa). Mọi thao tác admin ghi `audit_events`, `detail` chỉ có tên trường đã đổi. FK vẫn không cascade (§5.2); vi phạm FK khi xóa trả 409 `*_in_use`, không bao giờ 500.
+
 ## 6 Ingest
 
 `uploaded → processing → ready|failed`. (T09, 17/11) Dòng chân trang chỉ gồm `số/số` bị loại ngay khi trích xuất (offset tính trên văn bản đã loại). Đoạn văn bản < 40 token kẹp giữa hai khối mã được ghép vào đoạn văn bản liền kề cùng trang; khi đó `char_start/char_end` là khoảng bao ngoài, có thể bao cả khối mã ở giữa — tô sáng rộng hơn là chấp nhận được. Một dòng mã đơn > 480 token làm version `failed`. Một worker thread; nhận job bằng `UPDATE … SET status='processing' WHERE id=? AND status IN ('uploaded','failed') RETURNING`. Bước: kiểm tra magic `%PDF` (PDF) hoặc giải mã UTF-8 hợp lệ (TXT/MD; mỗi "trang" = khối ~3000 ký tự, cắt ở ranh giới đoạn), lưu `data/materials/<material_id>/<version_id>.pdf` (tên do server sinh) → checksum → PyMuPDF trích theo trang, **khôi phục dấu cách theo khoảng cách ký tự** (`rawdict`: chèn khoảng trắng khi khoảng ngang giữa hai ký tự liên tiếp > 0,15 × cỡ chữ; học liệu VOER bị mất dấu cách sau một số âm tiết có dấu hỏi/ngã) → cảnh báo trang rỗng/ít chữ (quality_report: page_count, empty_pages, chars_per_page, sample, glued_tokens_before/after) → chia đoạn theo tokenizer e5: văn bản mục tiêu 350 token, chồng 50, không vượt trang. **Khối mã** (nhận diện bằng font đơn cách/thụt lề của PyMuPDF hoặc rào ``` trong TXT/MD): giữ nguyên khoảng trắng; nếu ≤ 480 token thì là một chunk `kind=code` (được phép kéo qua trang: `page_index` = trang bắt đầu, `page_index_end` = trang kết thúc); nếu dài hơn thì chia tại ranh giới dòng (ưu tiên dòng trống/dấu `}`), mỗi phần ≤ 480 token, cùng `code_block_id`, `part_no` tăng dần, lặp lại dòng khai báo hàm ở đầu mỗi phần nếu có. PDF nhiều cột: dùng thứ tự khối của PyMuPDF theo cột; ghi cảnh báo vào quality_report nếu thứ tự đọc bất thường → embedding batch `passage: ` → trong **một transaction**: xóa chunk cũ của version, ghi toàn bộ chunk mới, chuyển `ready`. Lỗi bất kỳ → `failed` + `error` (không có chunk dở vì chưa ghi). Publish chỉ bằng `UPDATE … WHERE status='ready'`. Khởi động app: version `processing` quá 30 phút → `failed`.
