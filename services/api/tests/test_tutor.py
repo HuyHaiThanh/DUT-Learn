@@ -149,6 +149,16 @@ def test_answer_citations_history_and_open(tutor, actor):
         assert opened.json()["material_id"] == citation["material_id"]
     history = tutor.messages(data["session_id"]).json()
     assert [m["role"] for m in history] == ["user", "assistant"]
+    assert (
+        list(
+            tutor.db.scalars(
+                select(ChatMessage.asker_role).where(
+                    ChatMessage.session_id == UUID(data["session_id"])
+                )
+            )
+        )
+        == ["student" if actor == 0 else "lecturer"] * 2
+    )
     assert history[0]["model"] is None
     stored_message = tutor.db.get(ChatMessage, UUID(data["message_id"]))
     assert history[1]["model"] == stored_message.model == data["model"]
@@ -156,6 +166,99 @@ def test_answer_citations_history_and_open(tutor, actor):
         "/api/tutor/sessions", params={"class_id": str(tutor.classes[0].id)}
     ).json()
     assert listed[0]["message_count"] == 2 and listed[0]["last_question"] == "needle"
+
+
+@pytest.mark.parametrize("reenroll", [False, True])
+@pytest.mark.parametrize("with_citation", [False, True])
+def test_lecturer_history_hidden_after_demotion(tutor, reenroll, with_citation):
+    tutor.actor[0] = 1
+    tutor.materials[1].visibility = "lecturers"
+    tutor.db.commit()
+    # The answer can use an unquoted lecturer-only source. Even a citation that
+    # still points at a student-visible source must not reveal this old answer.
+    tutor.fake.response = "Private answer [1]" if with_citation else "Private answer"
+    response = tutor.post(material_id=str(tutor.materials[0].id))
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert "Synthetic source 1" in tutor.fake.messages[-1][1]["content"]
+    assert tutor.messages(data["session_id"]).json()[1]["content"] == data["answer"]
+    assert all(c["version_id"] == str(tutor.versions[0].id) for c in data["citations"])
+
+    tutor.actor[0] = 4  # system admin changes the original asker's membership
+    path = f"/api/admin/classes/{tutor.classes[0].id}/members"
+    headers = {"X-DUT-CSRF": "1"}
+    if reenroll:
+        removed = tutor.client.delete(f"{path}/{tutor.users[1].id}", headers=headers)
+        assert removed.status_code == 204
+        result = tutor.client.post(
+            path,
+            headers=headers,
+            json={
+                "user_id": str(tutor.users[1].id),
+                "role": "student",
+            },
+        )
+        assert result.status_code == 201, result.text
+    else:
+        result = tutor.client.patch(
+            f"{path}/{tutor.users[1].id}", headers=headers, json={"role": "student"}
+        )
+        assert result.status_code == 200, result.text
+
+    tutor.actor[0] = 1
+    history = tutor.messages(data["session_id"]).json()
+    assert history[0]["content"] == "needle"
+    assert history[1]["content"] is None
+    assert history[1]["status"] == "source_withdrawn"
+    assert history[1]["citations"] == [] and history[1]["notice"]
+    for citation in data["citations"]:
+        opened = tutor.client.get(f"/api/citations/{citation['id']}/open")
+        assert opened.status_code == 410
+        assert opened.json()["error"]["code"] == "source_revoked"
+        event = tutor.client.post(
+            "/api/events",
+            headers=headers,
+            json={
+                "class_id": str(tutor.classes[0].id),
+                "type": "citation_opened",
+                "ref_id": citation["id"],
+            },
+        )
+        assert event.status_code == 404
+    stored = tutor.db.get(ChatMessage, UUID(data["message_id"]))
+    assert stored.content == data["answer"] and stored.asker_role == "lecturer"
+
+    # A student turn in this same session remains readable.
+    fresh = tutor.post(session_id=data["session_id"])
+    assert fresh.status_code == 200, fresh.text
+    latest = tutor.messages(data["session_id"]).json()[-1]
+    assert latest["content"] == fresh.json()["answer"] and latest["status"] == "ok"
+
+
+def test_ask_keeps_retrieval_role_when_promoted_before_retrieval(tutor, monkeypatch):
+    from app.tutor import service
+
+    original = DenseRetriever.retrieve
+    roles = []
+
+    def promote_then_retrieve(self, db, **kwargs):
+        roles.append(kwargs["asker_role"])
+        member = tutor.db.scalar(
+            select(ClassMember).where(
+                ClassMember.class_id == tutor.classes[0].id,
+                ClassMember.user_id == tutor.users[0].id,
+            )
+        )
+        member.role = "lecturer"
+        tutor.db.commit()
+        return original(self, db, **kwargs)
+
+    monkeypatch.setattr(DenseRetriever, "retrieve", promote_then_retrieve)
+    data = tutor.post().json()
+    assert roles == ["student"]
+    assert data["status"] == "insufficient_evidence" and tutor.fake.messages == []
+    stored = tutor.db.get(ChatMessage, UUID(data["message_id"]))
+    assert stored.asker_role == "student" and stored.content == service.INSUFFICIENT
 
 
 @pytest.mark.parametrize("empty", [False, True])

@@ -10,6 +10,7 @@ class Storage(Protocol):
     def put(self, key: str, data: bytes) -> None: ...
     def open(self, key: str) -> BinaryIO: ...
     def exists(self, key: str) -> bool: ...
+    def delete(self, key: str) -> None: ...
 
 
 class LocalStorage:
@@ -47,3 +48,14 @@ class LocalStorage:
 
     def exists(self, key: str) -> bool:
         return self._path(key).is_file()
+
+    def delete(self, key: str) -> None:
+        path = self._path(key)
+        path.unlink(missing_ok=True)
+        # Drop the per-material folder once its last version file is gone.
+        parent = path.parent
+        if parent != self.root:
+            try:
+                parent.rmdir()
+            except OSError:
+                pass

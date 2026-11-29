@@ -12,11 +12,11 @@ export function QueryState({ queries, children }: { queries: UseQueryResult<unkn
   if (queries.some(q => q.isPending)) return <p role="status" className="state-panel"><span className="spinner" aria-hidden="true" />Đang tải dữ liệu…</p>;
   return children;
 }
-export function MutationError({ error, conflict }: { error: Error | null; conflict: string }) {
+export function MutationError({ error, conflict }: { error: Error | null; conflict?: string }) {
   if (!error) return null;
   if (error instanceof ApiError && error.status === 401) return <LoginRedirect />;
   const message = error instanceof ApiError
-    ? error.status === 409 ? conflict : error.status === 403 ? 'Bạn không có quyền quản trị.' : error.message
+    ? error.status === 409 ? (conflict ?? error.message) : error.status === 403 ? 'Bạn không có quyền quản trị.' : error.message
     : 'Không thể kết nối máy chủ. Vui lòng thử lại.';
   return <p role="alert" className="form-error">{message}</p>;
 }
@@ -29,7 +29,7 @@ export function SelectField({ label, children, ...props }: React.SelectHTMLAttri
   return <div className="form-field"><Label htmlFor={id}>{label}</Label><select id={id} className="admin-select" {...props}>{children}</select></div>;
 }
 export function Table({ label, headers, children }: { label: string; headers: string[]; children: ReactNode }) {
-  return <div className="admin-table-scroll" role="region" aria-label={label} tabIndex={0}><table className="admin-table"><caption className="sr-only">{label}</caption><thead><tr>{headers.map(h => <th scope="col" key={h}>{h}</th>)}</tr></thead><tbody>{children}</tbody></table></div>;
+  return <div className="admin-table-scroll" role="region" aria-label={label} tabIndex={0}><table className="admin-table"><caption className="sr-only">{label}</caption>{headers.at(-1) === 'Thao tác' && <colgroup>{headers.map(h => <col key={h} className={h === 'Thao tác' ? 'col-actions' : undefined} />)}</colgroup>}<thead><tr>{headers.map(h => <th scope="col" key={h}>{h}</th>)}</tr></thead><tbody>{children}</tbody></table></div>;
 }
 export function Empty({ children }: { children: ReactNode }) { return <div className="state-panel"><p>{children}</p></div>; }
 // Client-side filtering is case-insensitive, preserves Vietnamese accents.

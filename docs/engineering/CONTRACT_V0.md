@@ -50,7 +50,7 @@ Mọi bảng có `id` (UUID v4, server sinh), `created_at`, `updated_at` (timest
 | material_versions | material_id, version_no, status `uploaded|processing|ready|failed|published|superseded|revoked`, storage_key, checksum_sha256, original_filename, size_bytes, page_count, quality_report JSONB, error, processing_started_at, published_at/by, revoked_at/by, created_by | unique(material_id, version_no); unique một bản `published` mỗi material (partial index) |
 | chunks | version_id (ON DELETE CASCADE), ordinal (unique theo version), kind `text|code`, page_index (0-based), page_index_end, page_label, char_start, char_end, code_block_id NULL, part_no NULL, text, token_count, embedding vector(384) | index (version_id); chỉ tạo khi version thuộc material |
 | chat_sessions | user_id, class_id, lesson_id NULL, material_id NULL | |
-| chat_messages | session_id, role `user|assistant`, mode `answer|hint`, content, status `ok|insufficient_evidence|error`, error_code, retriever, model, prompt_version, latency_ms, request_id | |
+| chat_messages | session_id, role `user|assistant`, mode `answer|hint`, content, status `ok|insufficient_evidence|error`, error_code, retriever, model, prompt_version, latency_ms, request_id, asker_role `lecturer|student` (CR, migration 0007: vai trò của người hỏi trong lớp **tại thời điểm hỏi**, ghi cho cả tin user và assistant) | |
 | citations | message_id, chunk_id, version_id, page_index, excerpt, ordinal | |
 | assignments | class_id, lesson_id NULL, title, instructions, criteria (text), due_at, status `draft|published|closed` | |
 | submissions | assignment_id, student_id | unique(assignment_id, student_id) |
@@ -157,7 +157,7 @@ Quy trình máy chủ: kiểm quyền → truy xuất top-k trong phạm vi (ưu
 
 **Vết truy xuất (cho đánh giá, không thuộc API).** Hàm truy xuất trả kèm danh sách `(chunk_id, version_id, page_index, rank, cosine, bm25_score|null, rrf_score|null, used_in_prompt)` và thời gian từng bước. Bộ chạy đánh giá ghi mỗi câu một dòng vào `evals/runs/<run_id>/trace.jsonl`, nối bằng `request_id`. Không thêm cột/bảng DB; response cho sinh viên không chứa điểm số. Bộ chạy đánh giá gọi truy xuất với `material_id`/`page_index` = null (không ưu tiên trang đang mở, vẫn trong phạm vi lớp); E-R gọi thẳng hàm truy xuất, không qua LLM, lấy top-10 (MRR@10) trong khi prompt dùng `DUT_TOP_K`; E-G chạy temperature 0, seed 42 và ghi vào cấu hình lượt chạy.
 
-Đọc lịch sử: `MessageResponse` có `model` (tin của trợ giảng); với người xem là sinh viên, message assistant có citation trỏ tới version không còn hiệu lực trả `content=null`, `status=source_withdrawn` và thông báo thay thế; bản gốc giữ trong DB.
+Đọc lịch sử: `MessageResponse` có `model` (tin của trợ giảng); với người xem là sinh viên, message assistant có citation trỏ tới version không còn hiệu lực **hoặc có `asker_role` khác `student`** (câu trả lời sinh ra lúc người đó còn là giảng viên, có thể dựa trên học liệu `visibility=lecturers` không được trích) trả `content=null`, `status=source_withdrawn` và thông báo thay thế, không kèm citation; bản gốc giữ trong DB.
 
 Hybrid (T16): tập tài liệu BM25 = kết quả SQL I2; cache chỉ mục theo `(class_id, content_version)`; RRF k=60; kiểm lại quyền đoạn trước khi đưa vào prompt.
 
@@ -193,7 +193,7 @@ Bổ sung thao tác sửa/xóa còn thiếu. Chi tiết và test bắt buộc �
 | POST | /auth/password | user | `{current_password, new_password}` → 204; sai → 400 `invalid_current_password`, chung bộ đếm 5 lần/15 phút với đăng nhập (429 `too_many_attempts`); thu hồi các phiên khác, giữ phiên hiện tại |
 | PATCH / DELETE | /admin/courses/{id} | admin | sửa `{code?, name?}`; xóa chỉ khi không còn lớp, nếu không 409 `course_in_use` |
 | PATCH / DELETE | /admin/classes/{id} | admin | sửa `{code?, term?, status?}` (`course_id` bất biến; đổi `status` tăng `content_version`); xóa chỉ khi lớp không còn dữ liệu nào tham chiếu, nếu không 409 `class_in_use` |
-| PATCH | /admin/classes/{id}/members/{user_id} | admin | `{role}`; hạ `lecturer → student` khi người đó đã có phiên trợ giảng trong lớp → 409 `role_change_blocked` |
+| PATCH | /admin/classes/{id}/members/{user_id} | admin | `{role}`; an toàn với lịch sử trợ giảng nhờ `chat_messages.asker_role` (§5.1 Đọc lịch sử) |
 | DELETE | /lessons/{id} | lecturer | chỉ khi không có học liệu/bài tập/câu luyện tập/phiên trợ giảng gắn với bài học, nếu không 409 `lesson_in_use` |
 | DELETE | /materials/{id} | lecturer | chỉ khi chưa version nào từng công bố và không version nào `processing`, nếu không 409 `material_in_use` (dùng thu hồi); xóa cả reading_positions, versions, chunks, file (sau commit). DTO học liệu của GV thêm `has_published_versions` |
 | DELETE | /practice/{id} | lecturer | chỉ `draft`/`approved` chưa có lượt làm, không bị `supersedes_id` trỏ tới; nếu không 409 `invalid_transition` |

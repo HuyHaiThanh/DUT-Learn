@@ -91,6 +91,14 @@ def member_question(
     return service.question_for_member(db, user, question_id)
 
 
+@router.delete("/practice/{question_id}", status_code=204)
+def delete_question(
+    question: PracticeQuestion = Depends(lecturer_question),
+    db: Session = Depends(get_db),
+) -> None:
+    service.delete_question(db, question)
+
+
 @router.patch("/practice/{question_id}", response_model=LecturerQuestion)
 def patch_question(
     data: QuestionPatch,

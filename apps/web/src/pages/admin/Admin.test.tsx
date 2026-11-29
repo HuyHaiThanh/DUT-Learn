@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from '@/App';
 import type { AdminUser, Course, AdminClass, Member } from '@/api/admin';
+import type { ClassDetail, Me } from '@/api/types';
 
 const thao: AdminUser = { id: 'u1', full_name: 'Nguyễn Thị Phương Thảo', email: 'nguyen.thi.phuong.thao.102220108@sv1.dut.udn.vn', system_role: 'user', is_active: true };
 const duc: AdminUser = { ...thao, id: 'u2', full_name: 'Trần Văn Đức', email: 'duc@example.test', is_active: false };
@@ -12,9 +13,9 @@ const classroom: AdminClass = { id: 'c1', course_id: course.id, code: '1022201.2
 const member: Member = { id: 'm1', class_id: classroom.id, user_id: duc.id, role: 'student' };
 function response(body: unknown, status = 200) { return status === 204 ? new Response(null, { status }) : new Response(JSON.stringify(body), { status }); }
 function error(status: number) { return response({ error: { code: status === 409 ? 'conflict' : 'request_failed', message: 'Yêu cầu thất bại.', request_id: 'req1' } }, status); }
-function setup(options: { role?: 'user' | 'admin'; users?: AdminUser[]; courses?: Course[]; classes?: AdminClass[]; members?: Member[]; write?: (path: string, init: RequestInit) => Response | Promise<Response>; read?: (path: string) => Response | undefined } = {}, path = '/quan-tri/nguoi-dung') {
+function setup(options: { role?: 'user' | 'admin'; me?: () => Me; users?: AdminUser[]; courses?: Course[]; classes?: AdminClass[]; members?: Member[]; write?: (path: string, init: RequestInit) => Response | Promise<Response>; read?: (path: string) => Response | undefined } = {}, path = '/quan-tri/nguoi-dung') {
   const mock = vi.fn(async (path: string, init: RequestInit = {}) => {
-    if (path === '/api/auth/me') return response({ ...thao, system_role: options.role ?? 'admin', classes: [] });
+    if (path === '/api/auth/me') return response(options.me?.() ?? { ...thao, system_role: options.role ?? 'admin', classes: [] });
     if (init.method && init.method !== 'GET') return options.write?.(path, init) ?? response({}, 201);
     const override = options.read?.(path); if (override) return override;
     if (path === '/api/admin/users') return response(options.users ?? [thao, duc]);
@@ -36,6 +37,171 @@ function writes(mock: ReturnType<typeof setup>['mock'], method: string): [string
   return mock.mock.calls.flatMap(([path, init]) => init?.method === method ? [[path, init] as [string, RequestInit]] : []);
 }
 afterEach(() => vi.unstubAllGlobals());
+
+it('sửa tên và vai trò người khác, không cho tự khóa hoặc tự hạ vai trò', async () => {
+  const { mock } = setup({ write: () => response(duc) });
+  await screen.findByText(duc.email);
+  expect(screen.queryByRole('button', { name: `Khóa tài khoản: ${thao.full_name}` })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: `Sửa người dùng: ${thao.full_name}` }));
+  expect(screen.queryByLabelText('Vai trò hệ thống')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Hủy' }));
+  fireEvent.click(screen.getByRole('button', { name: `Sửa người dùng: ${duc.full_name}` }));
+  change('Họ tên', 'Tên mới'); change('Vai trò hệ thống', 'admin');
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(writes(mock, 'PATCH')[0][0]).toBe('/api/admin/users/u2');
+  expect(JSON.parse(String(writes(mock, 'PATCH')[0][1].body))).toEqual({ full_name: 'Tên mới', system_role: 'admin' });
+});
+
+it.each(['self_lockout', 'last_admin'])('hiển thị nguyên văn lỗi sửa người dùng %s', async code => {
+  setup({ write: () => response({ error: { code, message: `Máy chủ: ${code}` } }, 409) });
+  fireEvent.click(await screen.findByRole('button', { name: `Sửa người dùng: ${duc.full_name}` }));
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(`Máy chủ: ${code}`);
+  expect(screen.getByRole('dialog')).toBeInTheDocument();
+});
+
+it('mở khóa có xác nhận và đặt lại mật khẩu', async () => {
+  const { mock } = setup({ write: path => path.endsWith('/password') ? response(null, 204) : response(duc) });
+  fireEvent.click(await screen.findByRole('button', { name: `Mở khóa tài khoản: ${duc.full_name}` }));
+  expect(writes(mock, 'PATCH')).toHaveLength(0);
+  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(JSON.parse(String(writes(mock, 'PATCH')[0][1].body))).toEqual({ is_active: true });
+  fireEvent.click(screen.getByRole('button', { name: `Đặt lại mật khẩu: ${duc.full_name}` }));
+  expect(screen.getByRole('dialog')).toHaveTextContent('Mọi phiên đăng nhập');
+  change('Mật khẩu mới', 'replacement');
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(writes(mock, 'POST')[0][0]).toBe('/api/admin/users/u2/password');
+  expect(JSON.parse(String(writes(mock, 'POST')[0][1].body))).toEqual({ password: 'replacement' });
+  expect(screen.queryByText('replacement')).not.toBeInTheDocument();
+});
+
+it.each([
+  ['/quan-tri/hoc-phan', `Sửa học phần: ${course.name}`, 'Tên học phần', 'Đã sửa', '/api/admin/courses/course1'],
+  ['/quan-tri/lop-hoc-phan', `Sửa lớp học phần: ${classroom.code}`, 'Mã lớp', 'LỚP-MỚI', '/api/admin/classes/c1'],
+])('sửa thành công ở %s', async (path, button, label, value, endpoint) => {
+  const { mock } = setup({ write: () => response(path.includes('/hoc-phan') ? course : classroom) }, path);
+  fireEvent.click(await screen.findByRole('button', { name: button })); change(label, value);
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(writes(mock, 'PATCH')[0][0]).toBe(endpoint);
+  expect(Object.values(JSON.parse(String(writes(mock, 'PATCH')[0][1].body)))).toContain(value);
+});
+
+it.each([
+  ['/quan-tri/hoc-phan', `Xóa học phần: ${course.name}`, '/api/admin/courses/course1'],
+  ['/quan-tri/lop-hoc-phan', `Xóa lớp học phần: ${classroom.code}`, '/api/admin/classes/c1'],
+])('xóa qua xác nhận ở %s', async (path, button, endpoint) => {
+  const { mock } = setup({ write: () => response(null, 204) }, path);
+  fireEvent.click(await screen.findByRole('button', { name: button }));
+  expect(writes(mock, 'DELETE')).toHaveLength(0);
+  expect(screen.getByRole('button', { name: 'Hủy' })).toHaveFocus();
+  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(writes(mock, 'DELETE')[0][0]).toBe(endpoint);
+});
+
+it.each([
+  ['/quan-tri/hoc-phan', `Sửa học phần: ${course.name}`],
+  ['/quan-tri/lop-hoc-phan', `Sửa lớp học phần: ${classroom.code}`],
+])('hiển thị lỗi trùng dữ liệu khi sửa tại %s', async (path, button) => {
+  setup({ write: () => response({ error: { code: 'conflict', message: 'Mã đã tồn tại.' } }, 409) }, path);
+  fireEvent.click(await screen.findByRole('button', { name: button }));
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Mã đã tồn tại.');
+  expect(screen.getByRole('dialog')).toBeInTheDocument();
+});
+
+it.each([
+  ['/quan-tri/hoc-phan', `Xóa học phần: ${course.name}`, 'course_in_use'],
+  ['/quan-tri/lop-hoc-phan', `Xóa lớp học phần: ${classroom.code}`, 'class_in_use'],
+])('giữ xác nhận khi xóa nhận 409 ở %s', async (path, button, code) => {
+  setup({ write: () => response({ error: { code, message: `Máy chủ: ${code}` } }, 409) }, path);
+  fireEvent.click(await screen.findByRole('button', { name: button }));
+  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(`Máy chủ: ${code}`);
+  expect(screen.getByRole('dialog')).toBeInTheDocument();
+});
+
+it('đóng lớp và làm mới dữ liệu quyền', async () => {
+  const { mock, client } = setup({ write: () => response({ ...classroom, status: 'closed' }) }, '/quan-tri/lop-hoc-phan');
+  const invalidated = vi.spyOn(client, 'invalidateQueries');
+  const toggle = await screen.findByRole('button', { name: `Đóng lớp: ${classroom.code}` });
+  fireEvent.click(toggle);
+  expect(screen.getByRole('dialog')).toHaveTextContent('Sinh viên sẽ không truy cập');
+  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(JSON.parse(String(writes(mock, 'PATCH')[0][1].body))).toEqual({ status: 'closed' });
+  for (const queryKey of [['me'], ['classes'], ['class', 'c1'], ['materials', 'c1'], ['assignments'], ['practice', 'c1']]) {
+    expect(invalidated).toHaveBeenCalledWith({ queryKey });
+  }
+});
+
+it('đổi vai trò thành viên và làm mới dữ liệu quyền', async () => {
+  const { mock, client } = setup({ write: () => response({ ...member, role: 'lecturer' }) }, '/quan-tri/lop-hoc-phan/c1');
+  const invalidated = vi.spyOn(client, 'invalidateQueries');
+  fireEvent.click(await screen.findByRole('button', { name: `Đổi vai trò: ${duc.full_name}` }));
+  fireEvent.change(within(screen.getByRole('dialog')).getByLabelText('Vai trò trong lớp'), { target: { value: 'lecturer' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(writes(mock, 'PATCH')[0][0]).toBe('/api/admin/classes/c1/members/u2');
+  expect(invalidated).toHaveBeenCalledWith({ queryKey: ['me'] });
+  expect(invalidated).toHaveBeenCalledWith({ queryKey: ['materials', 'c1'] });
+});
+
+it('admin giảng viên tự đổi thành sinh viên: refetch quyền và mất các nút quản lý lớp', async () => {
+  let role: Member['role'] = 'lecturer';
+  const self: Member = { ...member, user_id: thao.id, role };
+  const detail = (): ClassDetail => ({ ...classroom, course_code: course.code, course_name: course.name, role, lessons: [{ id: 'l1', title: 'Bài học', position: 0, is_published: true }] });
+  const { mock, client } = setup({
+    users: [{ ...thao, system_role: 'admin' }],
+    me: () => ({ ...thao, system_role: 'admin', classes: [{ class_id: 'c1', role }] }),
+    read: path => {
+      if (path === '/api/classes/c1') return response(detail());
+      if (path === '/api/classes/c1/materials') return response([]);
+      if (path === '/api/classes/c1/assignments') return response([]);
+      if (path === '/api/me/continue') return response(null);
+      if (path === '/api/classes') return response([detail()]);
+      if (path === '/api/admin/classes/c1/members') return response([{ ...self, role }]);
+    },
+    write: (path, init) => {
+      expect(path).toBe('/api/admin/classes/c1/members/u1');
+      expect(init.method).toBe('PATCH');
+      expect(JSON.parse(String(init.body))).toEqual({ role: 'student' });
+      role = 'student';
+      return response({ ...self, role });
+    },
+  }, '/lop/c1');
+  expect(await screen.findByRole('button', { name: 'Thêm bài học' })).toBeInTheDocument();
+  expect(await screen.findByRole('button', { name: 'Tải học liệu' })).toBeInTheDocument();
+  const invalidated = vi.spyOn(client, 'invalidateQueries');
+  fireEvent.click(screen.getByRole('link', { name: 'Quản trị' }));
+  fireEvent.click(await screen.findByRole('link', { name: 'Lớp học phần' }));
+  fireEvent.click(await screen.findByRole('link', { name: `Quản lý thành viên lớp ${classroom.code}` }));
+  fireEvent.click(await screen.findByRole('button', { name: `Đổi vai trò: ${thao.full_name}` }));
+  fireEvent.change(within(screen.getByRole('dialog')).getByLabelText('Vai trò trong lớp'), { target: { value: 'student' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  await waitFor(() => {
+    for (const queryKey of [['me'], ['classes'], ['class', 'c1'], ['materials', 'c1'], ['assignments'], ['practice', 'c1'], ['progress']]) {
+      expect(invalidated).toHaveBeenCalledWith({ queryKey });
+    }
+    expect(client.getQueryData<Me>(['me'])?.classes[0].role).toBe('student');
+  });
+  expect(screen.queryByRole('link', { name: 'Giảng dạy' })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('link', { name: 'Học tập' }));
+  fireEvent.click(await screen.findByRole('link', { name: new RegExp(course.name) }));
+  await waitFor(() => expect(client.getQueryData<ClassDetail>(['class', 'c1'])?.role).toBe('student'));
+  await waitFor(() => expect(client.getQueryState(['materials', 'c1'])?.isInvalidated).toBe(false));
+  expect(screen.queryByRole('button', { name: 'Thêm bài học' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Tải học liệu' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: /Đổi tên:|Xóa bài học:|Ẩn bài học:/ })).not.toBeInTheDocument();
+  for (const path of ['/api/auth/me', '/api/classes/c1', '/api/classes/c1/materials']) {
+    expect(mock.mock.calls.filter(([p, init]) => p === path && !init?.method).length).toBeGreaterThanOrEqual(2);
+  }
+});
 
 it.each(['/quan-tri/nguoi-dung', '/quan-tri/hoc-phan', '/quan-tri/lop-hoc-phan', '/quan-tri/lop-hoc-phan/c1'])('chặn người không phải admin: %s', async path => {
   const { mock } = setup({ role: 'user' }, path);

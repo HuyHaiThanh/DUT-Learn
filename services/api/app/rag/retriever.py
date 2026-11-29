@@ -65,6 +65,7 @@ class Retriever(Protocol):
         class_id: UUID,
         query: str,
         k: int,
+        asker_role: str | None = None,
         prefer_material_id: UUID | None = None,
         prefer_page_index: int | None = None,
     ) -> RetrievalResult: ...
@@ -83,6 +84,7 @@ class DenseRetriever:
         class_id: UUID,
         query: str,
         k: int,
+        asker_role: str | None = None,
         prefer_material_id: UUID | None = None,
         prefer_page_index: int | None = None,
     ) -> RetrievalResult:
@@ -94,7 +96,7 @@ class DenseRetriever:
         start = perf_counter()
         vector = self.embedder.embed_query(query)
         embedded = perf_counter()
-        scope = scoped_chunks(db, user=user, class_id=class_id)
+        scope = scoped_chunks(db, user=user, class_id=class_id, asker_role=asker_role)
         # Validate preferences through the same SQL boundary, never by fetching a material.
         preferred = (
             prefer_material_id is not None

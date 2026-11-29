@@ -39,6 +39,12 @@ def auth_db(test_engine: Engine, monkeypatch):
     get_settings.cache_clear()
 
 
+def use_cookie(client: TestClient, value: str) -> None:
+    # httpx keeps server-set cookies per domain; clear first so only this one is sent.
+    client.cookies.clear()
+    client.cookies.set("dut_session", value)
+
+
 def login(client: TestClient, account: str = "sv1", password: str = PASSWORD):
     return client.post(
         "/api/auth/login",
@@ -377,3 +383,177 @@ def test_admin_invalid_references(db_client: TestClient, auth_db: Session):
     )
     assert response.status_code == 422
     assert auth_db.scalar(select(func.count()).select_from(AuditEvent)) == 0
+
+
+def test_password_change_permissions_and_csrf(db_client, auth_db):
+    payload = {"current_password": PASSWORD, "new_password": "changed"}
+    assert db_client.post("/api/auth/password", headers=CSRF, json=payload).status_code == 401
+    login(db_client)
+    assert db_client.post("/api/auth/password", json=payload).status_code == 403
+
+
+def test_password_change_preserves_only_current_session(db_client, auth_db):
+    assert login(db_client).status_code == 200
+    first = db_client.cookies["dut_session"]
+    assert login(db_client).status_code == 200
+    current = db_client.cookies["dut_session"]
+    response = db_client.post(
+        "/api/auth/password",
+        headers=CSRF,
+        json={"current_password": PASSWORD, "new_password": "changed"},
+    )
+    assert response.status_code == 204
+    assert db_client.get("/api/auth/me").status_code == 200
+    use_cookie(db_client, first)
+    assert db_client.get("/api/auth/me").status_code == 401
+    use_cookie(db_client, current)
+    assert db_client.get("/api/auth/me").status_code == 200
+    assert login(db_client, password=PASSWORD).status_code == 401
+    assert login(db_client, password="changed").status_code == 200
+
+
+def test_password_failures_persist_and_share_login_counter(db_client, auth_db):
+    login(db_client)
+    payload = {"current_password": "wrong", "new_password": "changed"}
+    for remaining in [4, 3, 2, 1, 0]:
+        response = db_client.post("/api/auth/password", headers=CSRF, json=payload)
+        assert response.status_code == 400
+        assert response.json()["error"]["code"] == "invalid_current_password"
+        assert response.json()["error"]["details"]["attempts_remaining"] == remaining
+    for response in [
+        db_client.post("/api/auth/password", headers=CSRF, json=payload),
+        login(db_client),
+    ]:
+        assert response.status_code == 429
+        assert response.json()["error"]["code"] == "too_many_attempts"
+    assert (
+        auth_db.scalar(
+            select(func.count()).select_from(LoginAttempt).where(LoginAttempt.succeeded.is_(False))
+        )
+        == 5
+    )
+
+
+def test_login_failures_also_limit_password_change(db_client, auth_db):
+    login(db_client)
+    for _ in range(5):
+        assert login(db_client, password="wrong").status_code == 401
+    response = db_client.post(
+        "/api/auth/password",
+        headers=CSRF,
+        json={"current_password": PASSWORD, "new_password": "changed"},
+    )
+    assert response.status_code == 429
+
+
+@pytest.mark.parametrize("operation", ["reset", "lock", "change"])
+@pytest.mark.parametrize("first", ["login", "mutation"])
+def test_credentials_serialize_with_old_password_login(
+    test_engine, auth_db, monkeypatch, operation, first
+):
+    from threading import Event
+
+    from app.admin.schemas import UserUpdate
+    from app.admin.service import reset_password, update_user
+    from app.auth import service
+    from app.errors import APIError
+
+    uid = auth_db.scalar(select(User.id).where(User.email == "sv1@dutlearn.local"))
+    admin_id = auth_db.scalar(select(User.id).where(User.email == "admin@dutlearn.local"))
+    # The change request needs its own already-authenticated session.
+    raw = "concurrent-password-change"
+    token = SessionToken(
+        user_id=uid, token_hash=token_hash(raw), expires_at=datetime.now(UTC) + timedelta(hours=1)
+    )
+    auth_db.add(token)
+    auth_db.commit()
+    sid = token.id
+    acquired, release, second_started = Event(), Event(), Event()
+    original_lock = service.lock_credentials
+
+    def controlled_lock(db, email):
+        original_lock(db, email)
+        if db.info.get("hold"):
+            acquired.set()
+            assert release.wait(timeout=10)
+
+    monkeypatch.setattr(service, "lock_credentials", controlled_lock)
+    # Admin helpers import the same lock explicitly.
+    monkeypatch.setattr("app.admin.service.lock_credentials", controlled_lock)
+
+    def run_login(hold):
+        with Session(test_engine) as db:
+            db.info["hold"] = hold
+            if not hold:
+                second_started.set()
+            try:
+                _, raw_token = service.login(db, "sv1@dutlearn.local", PASSWORD, "race")
+                return raw_token
+            except APIError as error:
+                assert error.status_code == 401
+                return None
+
+    def mutate(hold):
+        with Session(test_engine) as db:
+            db.info["hold"] = hold
+            actor = db.get(User, admin_id)
+            target = db.get(User, uid)  # Deliberately cached before waiting on the lock.
+            session = db.get(SessionToken, sid)
+            if not hold:
+                second_started.set()
+            if operation == "reset":
+                reset_password(db, actor, uid, "replacement")
+            elif operation == "lock":
+                update_user(db, actor, uid, UserUpdate(is_active=False))
+            else:
+                service.change_password(db, target, session, PASSWORD, "replacement")
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first_future = pool.submit(run_login if first == "login" else mutate, True)
+        assert acquired.wait(timeout=10)
+        second_future = pool.submit(mutate if first == "login" else run_login, False)
+        assert second_started.wait(timeout=10)
+        release.set()
+        a, b = first_future.result(timeout=15), second_future.result(timeout=15)
+    raw_login = a if first == "login" else b
+    if first == "mutation":
+        assert raw_login is None
+    else:
+        auth_db.expire_all()
+        created = auth_db.scalar(
+            select(SessionToken).where(SessionToken.token_hash == token_hash(raw_login))
+        )
+        assert created.revoked_at is not None
+
+
+def test_two_password_changes_accept_old_password_once(test_engine, auth_db):
+    from threading import Barrier
+
+    from app.auth.service import change_password
+    from app.errors import APIError
+
+    uid = auth_db.scalar(select(User.id).where(User.email == "sv1@dutlearn.local"))
+    session = SessionToken(
+        user_id=uid,
+        token_hash=token_hash(uuid4().hex),
+        expires_at=datetime.now(UTC) + timedelta(hours=1),
+    )
+    auth_db.add(session)
+    auth_db.commit()
+    sid = session.id
+    barrier = Barrier(2)
+
+    def change(index):
+        with Session(test_engine) as db:
+            user, session = db.get(User, uid), db.get(SessionToken, sid)
+            barrier.wait(timeout=10)
+            try:
+                change_password(db, user, session, PASSWORD, f"changed-{index}")
+                return 204
+            except APIError as error:
+                return error.status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        statuses = list(pool.map(change, [0, 1]))
+    # Both requests keep this same session: only a fresh hash check can reject the loser.
+    assert sorted(statuses) == [204, 400]

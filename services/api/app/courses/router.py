@@ -6,7 +6,13 @@ from sqlalchemy.orm import Session
 from app.auth.models import User
 from app.courses.models import Class, Lesson
 from app.courses.schemas import ClassDetail, LessonCreate, LessonUpdate, LessonView, MyClassView
-from app.courses.service import class_detail, create_lesson, my_classes, update_lesson
+from app.courses.service import (
+    class_detail,
+    create_lesson,
+    delete_lesson,
+    my_classes,
+    update_lesson,
+)
 from app.db import get_db
 from app.deps import get_current_user, require_class_lecturer, require_class_member
 
@@ -60,3 +66,12 @@ def patch_lesson(
     user: User = Depends(get_current_user),
 ) -> Lesson:
     return update_lesson(db, user, lesson, data)
+
+
+@router.delete("/lessons/{lesson_id}", status_code=204)
+def remove_lesson(
+    lesson: Lesson = Depends(lesson_for_lecturer),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+) -> None:
+    delete_lesson(db, user, lesson)

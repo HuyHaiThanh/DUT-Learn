@@ -8,6 +8,7 @@ import { LecturerDetail } from '@/features/assignments/LecturerDetail';
 import { StudentDetail } from '@/features/assignments/StudentDetail';
 import type { ClassOutletContext } from './ClassLayout';
 import '@/features/assignments/assignments.css';
+import { ConfirmAction } from '@/features/crud';
 
 export function Assignments() {
   const { classroom } = useOutletContext<ClassOutletContext>();
@@ -22,7 +23,9 @@ function List({ classroom }: Pick<ClassOutletContext, 'classroom'>) {
     {query.isPending && <p role="status" className="state-panel loading-state"><span className="spinner" aria-hidden="true" />Đang tải…</p>}<ErrorMessage error={query.error} retry={() => void query.refetch()} />
     {query.data && (query.data.length ? <ul className="list-panel">{query.data.map(item => <li key={item.id}>
       <span className="feature-icon icon-warn"><Icon name="clipboard" /></span><h3 className="row-title"><Link to={`/lop/${classroom.id}/bai-tap/${item.id}`}>{item.title}</Link></h3><p className="metadata">Hạn nộp: {date(item.due_at)}</p><AssignmentStatus item={item} />
-      {lecturer ? <><p>Số bài đã nộp: {item.submission_count}</p><div className="assignment-actions"><Confirm label={item.status === 'draft' ? 'Công bố' : item.status === 'published' ? 'Đóng nộp bài' : 'Mở lại'} description={item.title} action={() => request(`/assignments/${item.id}`, { status: item.status === 'published' ? 'closed' : 'published' }, 'PATCH')} /><Link to={`/lop/${classroom.id}/bai-tap/${item.id}`}>Xem bài nộp</Link></div></> : <><div className="assignment-actions">{item.due_at && <StatusPill tone={new Date(item.due_at).getTime() < Date.now() ? 'bad' : 'warn'} icon="clock">{deadlineLabel(item.due_at)}</StatusPill>}<StatusPill tone={item.my_versions ? 'ok' : 'warn'} icon={item.my_versions ? 'check' : 'clock'}>{item.my_versions ? `Đã nộp ${item.my_versions} lần` : 'Chưa nộp'}</StatusPill>{item.my_grade_published && <StatusPill tone="ok" icon="check">Đã công bố điểm</StatusPill>}</div></>}
+      {lecturer ? <><p>Số bài đã nộp: {item.submission_count}</p><div className="assignment-actions"><Confirm label={item.status === 'draft' ? 'Công bố' : item.status === 'published' ? 'Đóng nộp bài' : 'Mở lại'} description={item.title} action={() => request(`/assignments/${item.id}`, { status: item.status === 'published' ? 'closed' : 'published' }, 'PATCH')} />
+        {item.status === 'draft' && item.submission_count === 0 && <ConfirmAction label="Xóa bài nháp" name={item.title} description={`Xóa vĩnh viễn bài tập “${item.title}”? Chỉ xóa được bản nháp chưa có bài nộp.`} action={() => request(`/assignments/${item.id}`, undefined, 'DELETE')} queryKeys={[[ 'assignments' ]]} />}
+        <Link to={`/lop/${classroom.id}/bai-tap/${item.id}`}>Xem bài nộp</Link></div></> : <><div className="assignment-actions">{item.due_at && <StatusPill tone={new Date(item.due_at).getTime() < Date.now() ? 'bad' : 'warn'} icon="clock">{deadlineLabel(item.due_at)}</StatusPill>}<StatusPill tone={item.my_versions ? 'ok' : 'warn'} icon={item.my_versions ? 'check' : 'clock'}>{item.my_versions ? `Đã nộp ${item.my_versions} lần` : 'Chưa nộp'}</StatusPill>{item.my_grade_published && <StatusPill tone="ok" icon="check">Đã công bố điểm</StatusPill>}</div></>}
     </li>)}</ul> : <p className="state-panel">{lecturer ? 'Chưa có bài tập. Chọn “Tạo bài tập” để bắt đầu.' : 'Giảng viên chưa giao bài tập nào.'}</p>)}
   </>;
 }

@@ -1,13 +1,14 @@
 from datetime import UTC, datetime, timedelta
 from math import ceil
 from secrets import token_urlsafe
+from uuid import UUID
 
-from sqlalchemy import select, text
+from sqlalchemy import select, text, update
 from sqlalchemy.orm import Session
 
 from app.auth.models import LoginAttempt, SessionToken, User
 from app.auth.schemas import MembershipView, MeView
-from app.auth.security import token_hash, verify_password
+from app.auth.security import hash_password, token_hash, verify_password
 from app.config import get_settings
 from app.courses.models import Class, ClassMember, Course
 from app.errors import APIError
@@ -42,9 +43,12 @@ def me(db: Session, user: User) -> MeView:
     )
 
 
-def login(db: Session, email: str, password: str, user_agent: str | None) -> tuple[User, str]:
-    # Serialize attempts even for nonexistent accounts, across API processes.
+def lock_credentials(db: Session, email: str) -> None:
+    # Shared by login, reset, account locking and password changes across API processes.
     db.execute(text("SELECT pg_advisory_xact_lock(hashtextextended(:email, 0))"), {"email": email})
+
+
+def check_attempts(db: Session, email: str) -> tuple[datetime, int]:
     now = datetime.now(UTC)
     window_start = now - LOGIN_WINDOW
     failure_times = list(
@@ -69,7 +73,52 @@ def login(db: Session, email: str, password: str, user_agent: str | None) -> tup
             "Bạn đã thử quá nhiều lần. Vui lòng thử lại sau.",
             {"retry_after_seconds": retry_after},
         )
-    user = db.scalar(select(User).where(User.email == email))
+    return now, failures
+
+
+def revoke_sessions(db: Session, user_id: UUID, keep_id: UUID | None = None) -> None:
+    query = update(SessionToken).where(
+        SessionToken.user_id == user_id, SessionToken.revoked_at.is_(None)
+    )
+    if keep_id is not None:
+        query = query.where(SessionToken.id != keep_id)
+    db.execute(query.values(revoked_at=datetime.now(UTC)))
+
+
+def change_password(
+    db: Session, user: User, session: SessionToken, current_password: str, new_password: str
+) -> None:
+    lock_credentials(db, user.email)
+    db.refresh(user)
+    db.refresh(session)
+    if (
+        not user.is_active
+        or session.revoked_at is not None
+        or session.expires_at <= datetime.now(UTC)
+    ):
+        raise APIError(401, "unauthorized", "Vui lòng đăng nhập lại.")
+    now, failures = check_attempts(db, user.email)
+    succeeded = verify_password(current_password, user.password_hash)
+    db.add(LoginAttempt(email=user.email, attempted_at=now, succeeded=succeeded))
+    if not succeeded:
+        db.commit()
+        raise APIError(
+            400,
+            "invalid_current_password",
+            "Mật khẩu hiện tại không đúng.",
+            {"attempts_remaining": MAX_FAILURES - failures - 1},
+        )
+    user.password_hash = hash_password(new_password)
+    revoke_sessions(db, user.id, session.id)
+    db.commit()
+
+
+def login(db: Session, email: str, password: str, user_agent: str | None) -> tuple[User, str]:
+    lock_credentials(db, email)
+    now, failures = check_attempts(db, email)
+    user = db.scalar(
+        select(User).where(User.email == email).execution_options(populate_existing=True)
+    )
     valid = verify_password(password, user.password_hash if user else None)
     succeeded = valid and user is not None and user.is_active
     db.add(LoginAttempt(email=email, attempted_at=now, succeeded=succeeded))

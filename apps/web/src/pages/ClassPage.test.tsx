@@ -27,6 +27,17 @@ function setup(options: { path?: string; lecturer?: boolean; lessons?: Lesson[];
 }
 afterEach(() => vi.unstubAllGlobals());
 
+it.each([204, 409])('xóa bài học qua xác nhận, kết quả %s', async status => {
+  const { mock } = setup({ lecturer: true, write: () => status === 204 ? new Response(null, { status }) : response({ error: { code: 'lesson_in_use', message: 'Bài học còn dữ liệu tham chiếu.' } }, status) });
+  fireEvent.click(await screen.findByRole('button', { name: `Xóa bài học: ${published.title}` }));
+  expect(mock.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false);
+  expect(screen.getByRole('button', { name: 'Hủy' })).toHaveFocus();
+  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
+  if (status === 409) expect(await screen.findByRole('alert')).toHaveTextContent('Bài học còn dữ liệu tham chiếu.');
+  else await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(mock.mock.calls.find(([, init]) => init?.method === 'DELETE')?.[0]).toBe('/api/lessons/l1');
+});
+
 it('SV thấy học liệu theo bài và học liệu chung, liên kết tới đúng bản công bố', async () => {
   setup({ materials: [
     { id: 'm1', title: 'Giáo trình mảng', lesson_id: 'l1', kind: 'pdf', active_version_id: 'v1', page_count: 12 },

@@ -1,10 +1,32 @@
 import { StatusPill } from '@/components/StatusPill';
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { adminKeys, createUser, useAdminUsers, type UserCreate } from '@/api/admin';
+import { adminKeys, createUser, resetPassword, updateUser, useAdminUsers, type AdminUser, type UserCreate } from '@/api/admin';
+import { useMe, invalidateAccess } from '@/features/auth';
+import { ConfirmAction, EditAction } from '@/features/crud';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Empty, Field, matches, MutationError, QueryState, SelectField, Table } from './shared';
+
+function UserActions({ user }: { user: AdminUser }) {
+  const me = useMe();
+  const client = useQueryClient();
+  const self = me.data?.id === user.id;
+  return <div className="material-actions">
+    <EditAction label="Sửa người dùng" short="Sửa" name={user.full_name} queryKeys={[adminKeys.users]} onSuccess={self ? () => invalidateAccess(client) : undefined}
+      action={data => updateUser(user.id, { full_name: String(data.get('full_name')), ...(self ? {} : { system_role: data.get('system_role') as AdminUser['system_role'] }) })}>
+      <Field label="Họ tên" name="full_name" defaultValue={user.full_name} required maxLength={200} />
+      {!self && <SelectField label="Vai trò hệ thống" name="system_role" defaultValue={user.system_role}><option value="user">Người dùng</option><option value="admin">Quản trị viên</option></SelectField>}
+    </EditAction>
+    {!self && <ConfirmAction label={user.is_active ? 'Khóa tài khoản' : 'Mở khóa tài khoản'} short={user.is_active ? 'Khóa' : 'Mở khóa'} name={user.full_name}
+      description={user.is_active ? `Khóa ${user.full_name}? Mọi phiên đăng nhập sẽ bị thu hồi; lịch sử học tập vẫn được giữ.` : `Mở khóa ${user.full_name}? Người dùng cần đăng nhập lại.`}
+      action={() => updateUser(user.id, { is_active: !user.is_active })} queryKeys={[adminKeys.users]} />}
+    <EditAction label="Đặt lại mật khẩu" name={user.full_name} description={`${user.full_name}. Mọi phiên đăng nhập của tài khoản này sẽ bị thu hồi.`}
+      queryKeys={[adminKeys.users]} onSuccess={self ? () => invalidateAccess(client) : undefined} action={data => resetPassword(user.id, String(data.get('password')))}>
+      <Field label="Mật khẩu mới" name="password" type="password" autoComplete="new-password" required maxLength={1024} />
+    </EditAction>
+  </div>;
+}
 
 export function Users() {
   const users = useAdminUsers();
@@ -35,6 +57,6 @@ export function Users() {
   return <section aria-labelledby="admin-users-heading"><div className="admin-heading"><h2 id="admin-users-heading" className="section-title">Người dùng</h2>{add}</div>
     {notice && <p role="status" className="admin-success">{notice}</p>}
     <QueryState queries={[users]}><div className="admin-toolbar"><Field label="Tìm theo tên hoặc email" type="search" value={search} onChange={e => setSearch(e.target.value)} /><p className="metadata">Lọc trong {users.data?.length ?? 0} người dùng đã tải<br />Không phân biệt hoa thường, có phân biệt dấu.</p></div>
-      {rows.length ? <Table label="Danh sách người dùng" headers={['Họ tên', 'Email', 'Vai trò hệ thống', 'Trạng thái']}>{rows.map(u => <tr key={u.id}><td className="admin-name">{u.full_name}</td><td>{u.email}</td><td>{u.system_role === 'admin' ? 'Quản trị viên' : 'Người dùng'}</td><td><StatusPill tone={u.is_active ? 'ok' : 'neutral'} icon={u.is_active ? 'check' : 'lock'}>{u.is_active ? 'Đang hoạt động' : 'Đã khóa'}</StatusPill></td></tr>)}</Table> : <Empty>{search ? 'Không có người dùng khớp bộ lọc. Thử tên hoặc email khác.' : 'Chưa có người dùng. Chọn “Thêm người dùng” để tạo tài khoản.'}</Empty>}
+      {rows.length ? <Table label="Danh sách người dùng" headers={['Họ tên', 'Email', 'Vai trò hệ thống', 'Trạng thái', 'Thao tác']}>{rows.map(u => <tr key={u.id}><td className="admin-name">{u.full_name}</td><td>{u.email}</td><td>{u.system_role === 'admin' ? 'Quản trị viên' : 'Người dùng'}</td><td><StatusPill tone={u.is_active ? 'ok' : 'neutral'} icon={u.is_active ? 'check' : 'lock'}>{u.is_active ? 'Đang hoạt động' : 'Đã khóa'}</StatusPill></td><td><UserActions user={u} /></td></tr>)}</Table> : <Empty>{search ? 'Không có người dùng khớp bộ lọc. Thử tên hoặc email khác.' : 'Chưa có người dùng. Chọn “Thêm người dùng” để tạo tài khoản.'}</Empty>}
     </QueryState></section>;
 }

@@ -34,6 +34,18 @@ function submit() {
 }
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.useRealTimers(); });
 
+it('menu người dùng mở hộp đổi mật khẩu và hỗ trợ hủy', async () => {
+  vi.stubGlobal('fetch', mockApi()); mount();
+  const trigger = await screen.findByRole('button', { name: /Nguyễn An/ });
+  fireEvent.keyDown(trigger, { key: 'Enter' });
+  fireEvent.click(await screen.findByRole('menuitem', { name: 'Đổi mật khẩu' }));
+  expect(await screen.findByRole('dialog')).toHaveTextContent('Đổi mật khẩu');
+  await waitFor(() => expect(screen.getByLabelText('Mật khẩu hiện tại')).toHaveFocus());
+  fireEvent.click(screen.getByRole('button', { name: 'Hủy' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  await waitFor(() => expect(trigger).toHaveFocus());
+});
+
 it('dashboard uses real assignment flags, hides null continuation and never fetches individual grades', async () => {
   const base = mockApi(student, [classSummary]);
   const assignment = { id: 'a1', title: 'Bài con trỏ', status: 'published', my_versions: 0, due_at: '2099-11-30T16:59:00Z', my_grade_published: false };

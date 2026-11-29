@@ -1,6 +1,7 @@
 from collections.abc import Iterator
 
 from sqlalchemy import create_engine
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from app.config import get_settings
@@ -17,4 +18,8 @@ class Base(DeclarativeBase):
 
 def get_db() -> Iterator[Session]:
     with SessionLocal() as session:
-        yield session
+        try:
+            yield session
+        except SQLAlchemyError:
+            session.rollback()
+            raise

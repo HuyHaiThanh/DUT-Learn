@@ -282,3 +282,139 @@ def test_patch_schema_without_db():
     for field in ["title", "position", "is_published"]:
         with pytest.raises(ValidationError):
             LessonUpdate(**{field: None})
+
+
+@pytest.mark.parametrize(
+    "actor,status",
+    [
+        (None, 401),
+        ("student", 403),
+        ("other_lecturer", 404),
+        ("other_student", 404),
+        ("admin", 404),
+        ("lecturer", 204),
+    ],
+)
+def test_delete_lesson_permission_and_success(db_client, lesson_data, actor, status):
+    authenticate(db_client, lesson_data, actor)
+    path = f"/api/lessons/{lesson_data[3].id}"
+    assert db_client.delete(path).status_code == 403
+    assert db_client.delete(path, headers=CSRF).status_code == status
+    if status == 204:
+        assert db_client.delete(path, headers=CSRF).status_code == 404
+
+
+@pytest.mark.parametrize("edge", ["material", "assignment", "practice", "chat"])
+def test_delete_lesson_in_use_each_reference(db_client, lesson_data, edge):
+    from app.assignments.models import Assignment
+    from app.materials.models import Material
+    from app.practice.models import PracticeQuestion
+    from app.tutor.models import ChatSession
+
+    db, classroom, _, lesson, _, _, actors = lesson_data
+    uid = actors["lecturer"]
+    refs = {
+        "material": lambda: Material(
+            class_id=classroom.id, lesson_id=lesson.id, title="M", kind="text"
+        ),
+        "assignment": lambda: Assignment(
+            class_id=classroom.id,
+            lesson_id=lesson.id,
+            title="A",
+            instructions="I",
+            criteria="C",
+            created_by=uid,
+        ),
+        "practice": lambda: PracticeQuestion(
+            class_id=classroom.id,
+            lesson_id=lesson.id,
+            kind="short",
+            stem="Q",
+            answer_key="A",
+            explanation="E",
+            origin="lecturer",
+            created_by=uid,
+        ),
+        "chat": lambda: ChatSession(class_id=classroom.id, lesson_id=lesson.id, user_id=uid),
+    }
+    db.add(refs[edge]())
+    db.commit()
+    authenticate(db_client, lesson_data, "lecturer")
+    response = db_client.delete(f"/api/lessons/{lesson.id}", headers=CSRF)
+    assert response.status_code == 409 and response.json()["error"]["code"] == "lesson_in_use"
+
+
+def test_deleted_lesson_cannot_be_reused_or_patched(db_client, lesson_data):
+    authenticate(db_client, lesson_data, "lecturer")
+    classroom, lesson = lesson_data[1], lesson_data[3]
+    path = f"/api/lessons/{lesson.id}"
+    assert db_client.delete(path, headers=CSRF).status_code == 204
+    created = db_client.post(
+        f"/api/classes/{classroom.id}/practice",
+        headers=CSRF,
+        json={
+            "lesson_id": str(lesson.id),
+            "kind": "short",
+            "stem": "Question",
+            "answer_key": "Answer",
+            "explanation": "Explanation",
+        },
+    )
+    assert created.status_code in {404, 409}, created.text
+    patched = db_client.patch(path, headers=CSRF, json={"title": "Old editor"})
+    assert patched.status_code in {404, 409}, patched.text
+
+
+@pytest.mark.parametrize("operation", ["practice", "patch"])
+def test_lesson_deleted_between_validation_and_write(
+    db_client, lesson_data, test_engine, monkeypatch, operation
+):
+    from sqlalchemy import delete
+
+    from app.courses import router as courses_router
+    from app.courses import service as courses
+    from app.practice import service as practice
+
+    authenticate(db_client, lesson_data, "lecturer")
+    classroom, lesson = lesson_data[1], lesson_data[3]
+    lesson_id = lesson.id
+
+    def delete_in_other_transaction():
+        with test_engine.begin() as connection:
+            connection.execute(delete(Lesson).where(Lesson.id == lesson_id))
+
+    if operation == "practice":
+        original = practice.validate_lesson
+
+        def validate_then_delete(db, class_id, lid):
+            original(db, class_id, lid)
+            delete_in_other_transaction()
+
+        monkeypatch.setattr(practice, "validate_lesson", validate_then_delete)
+        response = db_client.post(
+            f"/api/classes/{classroom.id}/practice",
+            headers=CSRF,
+            json={
+                "lesson_id": str(lesson_id),
+                "kind": "short",
+                "stem": "Question",
+                "answer_key": "Answer",
+                "explanation": "Explanation",
+            },
+        )
+    else:
+        original = courses.update_lesson
+
+        def delete_then_update(db, actor, record, data):
+            delete_in_other_transaction()
+            return original(db, actor, record, data)
+
+        monkeypatch.setattr(courses_router, "update_lesson", delete_then_update)
+        response = db_client.patch(
+            f"/api/lessons/{lesson_id}", headers=CSRF, json={"title": "Old editor"}
+        )
+    assert response.status_code == 409, response.text
+    assert response.json()["error"]["code"] == "conflict"
+    assert response.json()["error"]["message"] == (
+        "Dữ liệu liên quan vừa thay đổi. Vui lòng tải lại trang."
+    )

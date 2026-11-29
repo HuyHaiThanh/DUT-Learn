@@ -4,13 +4,24 @@ from fastapi import APIRouter, Depends, Request, Response
 from sqlalchemy.orm import Session
 
 from app.auth.models import SessionToken, User
-from app.auth.schemas import LoginInput, MeView
-from app.auth.service import login, me
+from app.auth.schemas import LoginInput, MeView, PasswordChange
+from app.auth.service import change_password, login, me
 from app.config import get_settings
 from app.db import get_db
 from app.deps import get_current_session, get_current_user
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
+
+
+@router.post("/password", status_code=204)
+def password_route(
+    payload: PasswordChange,
+    user: User = Depends(get_current_user),
+    session: SessionToken = Depends(get_current_session),
+    db: Session = Depends(get_db),
+) -> Response:
+    change_password(db, user, session, payload.current_password, payload.new_password)
+    return Response(status_code=204)
 
 
 @router.post("/login", response_model=MeView)

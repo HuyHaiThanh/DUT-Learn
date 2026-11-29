@@ -28,3 +28,11 @@ export const createCourse = (body: CourseCreate) => post<Course>('/admin/courses
 export const createClass = (body: ClassCreate) => post<AdminClass>('/admin/classes', body);
 export const enrollMember = (classId: string, body: MemberCreate) => post<Member>(membersPath(classId), body);
 export const removeMember = (classId: string, userId: string) => apiFetch<void>(`${membersPath(classId)}/${encodeURIComponent(userId)}`, { method: 'DELETE' });
+const patch = <T>(path: string, body: unknown) => apiFetch<T>(path, { method: 'PATCH', body: JSON.stringify(body) });
+export const updateUser = (id: string, body: Partial<Pick<AdminUser, 'full_name' | 'system_role' | 'is_active'>>) => patch<AdminUser>(`/admin/users/${encodeURIComponent(id)}`, body);
+export const resetPassword = (id: string, password: string) => post<void>(`/admin/users/${encodeURIComponent(id)}/password`, { password });
+export const updateCourse = (id: string, body: Partial<CourseCreate>) => patch<Course>(`/admin/courses/${encodeURIComponent(id)}`, body);
+export const deleteCourse = (id: string) => apiFetch<void>(`/admin/courses/${encodeURIComponent(id)}`, { method: 'DELETE' });
+export const updateClass = (id: string, body: Partial<Omit<ClassCreate, 'course_id'>>) => patch<AdminClass>(`/admin/classes/${encodeURIComponent(id)}`, body);
+export const deleteClass = (id: string) => apiFetch<void>(`/admin/classes/${encodeURIComponent(id)}`, { method: 'DELETE' });
+export const updateMember = (classId: string, userId: string, role: ClassRole) => patch<Member>(`${membersPath(classId)}/${encodeURIComponent(userId)}`, { role });

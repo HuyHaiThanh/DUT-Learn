@@ -8,8 +8,9 @@ import httpx
 from fastapi import Depends, FastAPI, Request, Response
 from fastapi.exceptions import RequestValidationError
 from sqlalchemy import text
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
+from sqlalchemy.orm.exc import StaleDataError
 from starlette.exceptions import HTTPException
 
 from app.admin.router import router as admin_router
@@ -18,7 +19,7 @@ from app.auth.router import router as auth_router
 from app.config import get_settings
 from app.courses.router import router as courses_router
 from app.db import get_db
-from app.errors import error_response, http_error, validation_error
+from app.errors import error_response, http_error, related_data_conflict, validation_error
 from app.ingest.worker import IngestWorker
 from app.materials.router import router as materials_router
 from app.practice.router import router as practice_router
@@ -42,6 +43,8 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 app = FastAPI(title="DUTLearn API", version="0.1.0", lifespan=lifespan)
 app.add_exception_handler(HTTPException, http_error)  # type: ignore[arg-type]
 app.add_exception_handler(RequestValidationError, validation_error)  # type: ignore[arg-type]
+app.add_exception_handler(IntegrityError, related_data_conflict)  # type: ignore[arg-type]
+app.add_exception_handler(StaleDataError, related_data_conflict)  # type: ignore[arg-type]
 register_llm_errors(app)
 app.include_router(auth_router)
 app.include_router(admin_router)

@@ -77,6 +77,22 @@ def lecturer_material(db: Session, user: User, material_id: UUID) -> Material:
     return material
 
 
+def material_view(db: Session, material: Material) -> LecturerMaterial:
+    item = LecturerMaterial.model_validate(material)
+    item.has_published_versions = (
+        db.scalar(
+            select(MaterialVersion.id)
+            .where(
+                MaterialVersion.material_id == material.id,
+                MaterialVersion.published_at.is_not(None),
+            )
+            .limit(1)
+        )
+        is not None
+    )
+    return item
+
+
 def save_upload(
     db: Session,
     user: User,
@@ -93,9 +109,15 @@ def save_upload(
         number = 1
     else:
         # Serialize version allocation on the parent, including when there are no versions.
-        db.execute(
-            select(Material).where(Material.id == material.id).with_for_update()
-        ).scalar_one()
+        locked = db.scalar(
+            select(Material)
+            .where(Material.id == material.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if locked is None:
+            raise HTTPException(404)
+        material = locked
         number = (
             db.scalar(
                 select(func.max(MaterialVersion.version_no)).where(
@@ -139,14 +161,14 @@ def save_upload(
                 detail={},
             )
         )
+        db.flush()
+        result = UploadResult(
+            material=material_view(db, material),
+            version=VersionDetail.model_validate(version),
+        )
         db.commit()
     except Exception:
         db.rollback()
         raise
-    db.refresh(material)
-    db.refresh(version)
     queue.enqueue_ingest(version_id)
-    return UploadResult(
-        material=LecturerMaterial.model_validate(material),
-        version=VersionDetail.model_validate(version),
-    )
+    return result

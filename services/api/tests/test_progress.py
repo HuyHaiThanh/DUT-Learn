@@ -246,3 +246,33 @@ def test_question_event_counts_answers_and_evidence_gate_refusals(tutor):
     assert tutor.post().json()["status"] == "insufficient_evidence"
     # Asking is learning activity even when the materials lack evidence.
     assert progress(tutor).json()["activity"]["questions_asked"] == 2
+
+
+def test_event_lock_is_compatible_with_audit_foreign_key(tutor, test_engine):
+    from sqlalchemy import text
+    from sqlalchemy.orm import Session
+
+    from app.auth.models import AuditEvent
+    from app.progress.schemas import EventInput
+    from app.progress.service import receive_event
+
+    uid, cid, mid = tutor.users[0].id, tutor.classes[0].id, tutor.materials[0].id
+    with Session(test_engine) as audit_db, Session(test_engine) as event_db:
+        # Flushing this FK holds KEY SHARE on users until rollback. The real
+        # event handler must finish while that independent transaction is open.
+        audit_db.add(
+            AuditEvent(actor_id=uid, action="update", target_type="user", target_id=uid, detail={})
+        )
+        audit_db.flush()
+        event_db.execute(text("SET LOCAL lock_timeout = '1s'"))
+        receive_event(
+            event_db,
+            tutor.users[0],
+            EventInput(
+                class_id=cid,
+                type="material_opened",
+                ref_id=mid,
+            ),
+        )
+        audit_db.rollback()
+    assert progress(tutor).json()["activity"]["materials_opened"] == 1

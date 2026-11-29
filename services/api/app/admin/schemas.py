@@ -1,7 +1,7 @@
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from app.auth.schemas import LoginInput, UserView
 
@@ -51,3 +51,35 @@ class MemberCreate(BaseModel):
 class MemberView(MemberCreate):
     id: UUID
     class_id: UUID
+
+
+class PatchInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def nonempty(cls, value: Any) -> Any:
+        if value is None or (isinstance(value, str) and not value.strip()):
+            raise ValueError("Giá trị không được để trống.")
+        return value.strip() if isinstance(value, str) else value
+
+
+class UserUpdate(PatchInput):
+    full_name: str | None = Field(default=None, min_length=1, max_length=200)
+    system_role: Literal["admin", "user"] | None = None
+    is_active: bool | None = None
+
+
+class CourseUpdate(PatchInput):
+    code: str | None = Field(default=None, min_length=1, max_length=100)
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+
+
+class ClassUpdate(PatchInput):
+    code: str | None = Field(default=None, min_length=1, max_length=100)
+    term: str | None = Field(default=None, min_length=1, max_length=100)
+    status: Literal["open", "closed"] | None = None
+
+
+class MemberUpdate(PatchInput):
+    role: Literal["lecturer", "student"]

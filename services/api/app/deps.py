@@ -49,6 +49,14 @@ def require_admin(user: User = Depends(get_current_user)) -> User:
     return user
 
 
+def refresh_admin(db: Session, user: User) -> User:
+    # Recheck after a transaction lock: a waiting actor may have lost admin access.
+    db.refresh(user)
+    if not user.is_active or user.system_role != "admin":
+        raise HTTPException(403)
+    return user
+
+
 def class_role(db: Session, user: User, class_id: UUID) -> ClassRole | None:
     role = db.scalar(
         select(ClassMember.role).where(

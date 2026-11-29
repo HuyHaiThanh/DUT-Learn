@@ -1,10 +1,39 @@
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.assignments.models import Assignment
 from app.auth.models import AuditEvent, User
 from app.courses.models import Class, ClassMember, Course, Lesson
 from app.courses.schemas import ClassDetail, LessonCreate, LessonUpdate, LessonView, MyClassView
 from app.deps import class_role
+from app.errors import APIError
+from app.materials.models import Material
+from app.practice.models import PracticeQuestion
+from app.tutor.models import ChatSession
+
+
+def delete_lesson(db: Session, actor: User, lesson: Lesson) -> None:
+    for model in (Material, Assignment, PracticeQuestion, ChatSession):
+        if db.scalar(select(model.id).where(model.lesson_id == lesson.id).limit(1)) is not None:
+            raise APIError(409, "lesson_in_use", "Bài học còn dữ liệu tham chiếu; không thể xóa.")
+    db.add(
+        AuditEvent(
+            actor_id=actor.id,
+            action="lesson.delete",
+            target_type="lesson",
+            target_id=lesson.id,
+            detail={},
+        )
+    )
+    db.delete(lesson)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise APIError(
+            409, "lesson_in_use", "Bài học còn dữ liệu tham chiếu; không thể xóa."
+        ) from None
 
 
 def my_classes(db: Session, user: User) -> list[MyClassView]:

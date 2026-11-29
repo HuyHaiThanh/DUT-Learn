@@ -18,6 +18,16 @@ function setup(role: 'student' | 'lecturer', items: StudentQuestion[] | Lecturer
 }
 afterEach(() => vi.unstubAllGlobals());
 
+it.each([204, 409])('xóa câu nháp qua xác nhận, kết quả %s', async status => {
+  const mock = setup('lecturer', [lecturer], () => status === 204 ? new Response(null, { status }) : response({ error: { code: 'invalid_transition', message: 'Câu hỏi đang được sử dụng.' } }, status));
+  fireEvent.click(await screen.findByRole('button', { name: `Xóa câu nháp: ${lecturer.stem}` }));
+  expect(mock.mock.calls.some(([, init]) => init?.method === 'DELETE')).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
+  if (status === 409) expect(await screen.findByRole('alert')).toHaveTextContent('Câu hỏi đang được sử dụng.');
+  else await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(mock.mock.calls.find(([, init]) => init?.method === 'DELETE')?.[0]).toBe('/api/practice/q1');
+});
+
 it('renders C options and backticks as code without revealing answers', async () => {
   setup('student', [{ ...student, stem: 'Giá trị của `p`?', options: ['int *p = &a;', 'Dùng `p` để đọc'] }]);
   const option = await screen.findByRole('radio', { name: 'int *p = &a;' });
