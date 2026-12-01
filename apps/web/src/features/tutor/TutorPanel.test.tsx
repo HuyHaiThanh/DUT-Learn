@@ -27,6 +27,36 @@ function type(value = 'Giải thích vòng lặp?') { fireEvent.change(screen.ge
 function submit() { fireEvent.click(screen.getByRole('button', { name: 'Hỏi' })); }
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); vi.restoreAllMocks(); });
 
+it('labels a new hint using the submitted mode while the selected mode changes', async () => {
+  let resolve!: (value: Response) => void;
+  setup({ ask: () => new Promise(r => { resolve = r; }) }); await ready();
+  fireEvent.click(screen.getByRole('button', { name: 'Dẫn dắt từng bước' }));
+  type(); submit();
+  fireEvent.click(screen.getByRole('button', { name: 'Trả lời' }));
+  await act(async () => { resolve(response(answer)); });
+  expect(screen.getByText('Trợ giảng · Gợi ý')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Trả lời' })).toHaveAttribute('aria-pressed', 'true');
+});
+
+it('labels saved hints and defaults the local mode to answer', async () => {
+  setup({ sessions: [{ id: 's1', material_id: 'm1', created_at: '2026-12-01' }], messages: [{ id: 'a0', role: 'assistant', mode: 'hint', content: 'Gợi ý cũ', status: 'ok', citations: [] }] });
+  expect(await screen.findByText('Trợ giảng · Gợi ý')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Trả lời' })).toHaveAttribute('aria-pressed', 'true');
+});
+
+it('keeps the original hint mode for a retry after the selected mode changes', async () => {
+  let calls = 0;
+  const { fetchMock } = setup({ ask: async () => ++calls === 1 ? response({ error: { code: 'llm_busy' } }, 429) : response(answer) });
+  await ready();
+  fireEvent.click(screen.getByRole('button', { name: 'Dẫn dắt từng bước' }));
+  type(); submit(); await screen.findByRole('alert');
+  fireEvent.click(screen.getByRole('button', { name: 'Trả lời' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
+  expect(await screen.findByText('Trợ giảng · Gợi ý')).toBeInTheDocument();
+  const requests = fetchMock.mock.calls.filter(([path]) => path === '/api/tutor/ask');
+  expect(requests[0][1]!.body).toBe(requests[1][1]!.body);
+});
+
 it('keeps the composer accessible, on two initial rows, and grows only up to six rows', async () => {
   setup(); await ready();
   const input = screen.getByLabelText<HTMLTextAreaElement>('Câu hỏi cho trợ giảng');

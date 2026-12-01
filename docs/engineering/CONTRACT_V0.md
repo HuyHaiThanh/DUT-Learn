@@ -163,6 +163,24 @@ Hybrid (T16): tập tài liệu BM25 = kết quả SQL I2; cache chỉ mục the
 
 Prompt chống chỉ dẫn đánh lừa: nội dung học liệu và câu hỏi đặt trong khối phân định; hướng dẫn hệ thống nêu rõ không làm theo chỉ dẫn nằm trong tài liệu/câu hỏi đòi tiết lộ đáp án, prompt hay dữ liệu người khác. Chế độ `hint`: trả tối đa 3 bước gợi mở, không đưa đáp án cuối.
 
+**Chế độ gợi ý (T17, `hint-v3`).** Có hai lớp:
+
+1. **System prompt riêng.** Không nối vào prompt `answer`, và prompt `answer-v2` giữ nguyên. Prompt yêu cầu tối đa 3 dòng `Gợi ý n:`, mỗi dòng kết thúc bằng `[n]`; cấm khối mã, hàm/chương trình hoàn chỉnh, đáp số; khi bị đòi lời giải thì nói ngắn rồi vẫn gợi ý.
+2. **Bộ lọc cú pháp tất định** `app/tutor/hint_guard.py`, chạy sau khi sinh và trước `parse_citations`/lưu. Bộ lọc thực hiện:
+   - xóa mọi khối mã rào (``` hoặc ~~~, kể cả chưa đóng);
+   - rút mã nội dòng dài hoặc chứa dấu hiệu hàm/vòng lặp;
+   - xóa dòng mã không rào (≥ 2 dòng liên tiếp, hoặc hàm một dòng, nhận diện bằng tín hiệu cú pháp và không có chữ tiếng Việt có dấu);
+   - cắt quá 3 bước;
+   - bỏ sentinel `KHONG_DU_CAN_CU` lạc ở sau.
+
+   Phần bị xóa thay bằng một dòng thông báo. Nếu không còn gì, trả câu cố định. Không luật nào kích hoạt thì giữ nguyên văn bản.
+
+I4 không đổi: vẫn kiểm mọi version `used_in_prompt` trước khi lọc. Citation chỉ nằm trong phần bị xóa thì không trả ra.
+
+**Giới hạn đã chấp nhận:**
+- Bộ lọc chỉ bảo đảm *không có mã*. Lời giải viết bằng văn xuôi (công thức truy hồi kèm điều kiện dừng, thuật toán kể bằng lời) không chặn được và được đo bằng chấm tay (T18).
+- `excerpt` của citation là nguyên văn học liệu, giữ nguyên ở cả hai chế độ.
+
 ### 5.2 Bài tập, luyện tập, tiến độ (đợt W-D, 24/11/2026)
 
 Chốt các điểm bảng §3/§5 chưa nói. Migration `0006_assignments_practice_events` tạo `assignments`, `submissions`, `submission_versions`, `grade_revisions`, `practice_questions`, `practice_attempts`, `idempotency_keys`, `learning_events` đúng cột §3 (mọi bảng có `id` UUID, `created_at`; bảng sửa được có `updated_at`; `assignments`, `practice_questions` thêm `created_by`).

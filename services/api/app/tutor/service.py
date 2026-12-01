@@ -22,6 +22,7 @@ from app.rag.scope import versions_still_valid
 from app.rag.threshold import passes_evidence_gate
 from app.tutor.budget import fit_prompt
 from app.tutor.citations import LIMITATION, parse_citations
+from app.tutor.hint_guard import enforce_hint
 from app.tutor.models import ChatMessage, ChatSession, Citation
 from app.tutor.prompt import PROMPT_VERSION_ANSWER, PROMPT_VERSION_HINT
 from app.tutor.schemas import (
@@ -165,7 +166,15 @@ def ask(
                     "Học liệu vừa được thay đổi hoặc thu hồi trong lúc trả lời. Hãy hỏi lại.",
                 )
             if not result.text.lstrip().startswith("KHONG_DU_CAN_CU"):
-                answer, ordinals = parse_citations(result.text, len(used))
+                generated = result.text
+                if data.mode == "hint":
+                    guarded = enforce_hint(generated)
+                    generated = guarded.text
+                    if guarded.actions:
+                        logger.info(
+                            "tutor hint_guard request_id=%s actions=%s", request_id, guarded.actions
+                        )
+                answer, ordinals = parse_citations(generated, len(used))
                 status = "ok"
                 if not ordinals:
                     limitation = LIMITATION
