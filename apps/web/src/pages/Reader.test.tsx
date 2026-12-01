@@ -78,7 +78,7 @@ it('phím trong ô trang không điều hướng; văn bản không có điều 
 
 it.each([403, 404, 410])('không còn quyền %s có thông báo rõ và không lộ văn bản', async status => {
   setup('/doc/v1?page=1', status);
-  expect(await screen.findByRole('alert')).toHaveTextContent('Tài liệu không tồn tại hoặc đã bị thu hồi.');
+  expect(await screen.findByRole('alert')).toHaveTextContent('Không mở được tài liệu này. Tài liệu có thể đã bị thu hồi, lớp đã đóng hoặc bạn không còn quyền truy cập.');
   expect(screen.queryByText('A😀 Nội dung trang')).not.toBeInTheDocument();
 });
 

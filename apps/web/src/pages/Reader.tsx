@@ -194,7 +194,7 @@ export function Reader() {
     else closeSource();
   }
   if (isUnauthorized(error) || isUnauthorized(context.error) || isUnauthorized(positionError)) return <LoginRedirect />;
-  if (error) return <div className="state-panel"><p role="alert">{error instanceof ApiError && [403, 404, 410].includes(error.status) ? 'Tài liệu không tồn tại hoặc đã bị thu hồi.' : 'Không thể tải tài liệu. Vui lòng thử lại.'}</p><Button onClick={() => { setPdfError(null); void query.refetch(); }}>Thử lại</Button><Link to={backTo}>Về lớp</Link></div>;
+  if (error) return <div className="state-panel"><p role="alert">{error instanceof ApiError && [403, 404, 410].includes(error.status) ? 'Không mở được tài liệu này. Tài liệu có thể đã bị thu hồi, lớp đã đóng hoặc bạn không còn quyền truy cập.' : 'Không thể tải tài liệu. Vui lòng thử lại.'}</p><Button onClick={() => { setPdfError(null); void query.refetch(); }}>Thử lại</Button><Link to={backTo}>Về lớp</Link></div>;
   if (query.isPending && knownCount === 0) return <p className="state-panel loading-state" role="status"><span className="spinner" aria-hidden="true" />Đang tải tài liệu…</p>;
   const data = query.data;
   const isPdf = (data?.kind ?? (knownPage.versionId === versionId ? knownPage.kind : null)) === 'pdf';
