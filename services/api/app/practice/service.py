@@ -12,14 +12,48 @@ from app.auth.models import User
 from app.courses.models import Class, Lesson
 from app.deps import class_role, require_class_lecturer, require_class_member
 from app.errors import APIError
+from app.materials.models import Chunk, Material, MaterialVersion
 from app.practice.models import PracticeAttempt, PracticeQuestion
 from app.practice.schemas import (
     AttemptCreate,
     AttemptResult,
+    LecturerQuestion,
     QuestionCreate,
     QuestionPatch,
+    QuestionSource,
 )
 from app.progress.events import record_event
+
+
+def question_source(db: Session, question: PracticeQuestion) -> QuestionSource | None:
+    if question.source_version_id is None:
+        return None
+    row = db.execute(
+        select(Material, MaterialVersion, Chunk)
+        .join(MaterialVersion, MaterialVersion.material_id == Material.id)
+        .join(Chunk, Chunk.version_id == MaterialVersion.id)
+        .where(
+            MaterialVersion.id == question.source_version_id, Chunk.id == question.source_chunk_id
+        )
+        .execution_options(populate_existing=True)
+    ).one_or_none()
+    if row is None:
+        return None
+    material, version, chunk = row
+    return QuestionSource(
+        material_id=material.id,
+        material_title=material.title,
+        version_id=version.id,
+        page_index=chunk.page_index,
+        page_label=chunk.page_label,
+        is_current=material.active_version_id == version.id and version.status == "published",
+    )
+
+
+def lecturer_view(db: Session, question: PracticeQuestion) -> LecturerQuestion:
+    return LecturerQuestion.model_validate(question).model_copy(
+        update={"source": question_source(db, question)}
+    )
 
 
 def question_for_member(db: Session, user: User, question_id: UUID) -> PracticeQuestion:
@@ -148,6 +182,14 @@ def update_question(
 def transition(
     db: Session, user: User, question: PracticeQuestion, action: str
 ) -> PracticeQuestion:
+    if action in {"approve", "publish"} and question.origin == "ai" and question.source_version_id:
+        source = question_source(db, question)
+        if source is None or not source.is_current:
+            raise APIError(
+                409,
+                "source_changed",
+                "Học liệu nguồn của câu này đã được thay hoặc thu hồi. Hãy sửa câu hoặc tạo lại.",
+            )
     if action == "approve" and question.origin == "ai" and question.status == "draft":
         question.status = "approved"
         question.approved_by = user.id
