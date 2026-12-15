@@ -12,13 +12,16 @@ from typing import Literal, Protocol, TypedDict
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, Field, ValidationError
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
 from app.auth.models import User
 from app.config import Settings, get_settings
+from app.courses.models import Class
 from app.db import SessionLocal
+from app.deps import class_role
 from app.materials.models import Chunk, Material
+from app.rag.bm25 import BM25Index, cache
 from app.rag.embedder import Embedder, get_embedder
 from app.rag.scope import scoped_chunks
 
@@ -43,9 +46,10 @@ class Hit:
     used_in_prompt: bool = False
 
 
-class Timings(TypedDict):
+class Timings(TypedDict, total=False):
     embed: float
     search: float
+    bm25: float
 
 
 @dataclass(frozen=True)
@@ -71,6 +75,41 @@ class Retriever(Protocol):
     ) -> RetrievalResult: ...
 
 
+def _validate(query: str, k: int) -> str:
+    query = query.strip()
+    if not query:
+        raise ValueError("Câu hỏi không được rỗng.")
+    if k <= 0:
+        raise ValueError("k phải lớn hơn 0.")
+    return query
+
+
+Row = tuple[Chunk, UUID, str, float]
+
+
+def _dense_rows(
+    db: Session, scope: Select[Chunk], vector: list[float], n: int | None = None
+) -> list[Row]:
+    distance = Chunk.embedding.cosine_distance(vector)
+    statement = scope.add_columns(Material.id, Material.title, distance.label("distance"))
+    statement = statement.order_by(distance, Chunk.version_id, Chunk.ordinal)
+    if n is not None:
+        statement = statement.limit(n)
+    return [(row[0], row[1], row[2], row[3]) for row in db.execute(statement)]
+
+
+def rrf_scores(dense: list[UUID], lexical: list[UUID]) -> dict[UUID, float]:
+    scores: dict[UUID, float] = {}
+    for ranking in (dense, lexical):
+        for rank, chunk_id in enumerate(ranking, 1):
+            scores[chunk_id] = scores.get(chunk_id, 0.0) + 1 / (60 + rank)
+    return scores
+
+
+def _rrf_order(scores: dict[UUID, float], ties: dict[UUID, tuple[UUID, int]]) -> list[UUID]:
+    return sorted(scores, key=lambda cid: (-scores[cid], *ties[cid]))
+
+
 class DenseRetriever:
     def __init__(self, embedder: Embedder, settings: Settings | None = None) -> None:
         self.embedder = embedder
@@ -88,11 +127,7 @@ class DenseRetriever:
         prefer_material_id: UUID | None = None,
         prefer_page_index: int | None = None,
     ) -> RetrievalResult:
-        query = query.strip()
-        if not query:
-            raise ValueError("Câu hỏi không được rỗng.")
-        if k <= 0:
-            raise ValueError("k phải lớn hơn 0.")
+        query = _validate(query, k)
         start = perf_counter()
         vector = self.embedder.embed_query(query)
         embedded = perf_counter()
@@ -105,15 +140,7 @@ class DenseRetriever:
             )
             is not None
         )
-        distance = Chunk.embedding.cosine_distance(vector)
-        fetched = db.execute(
-            scope.add_columns(Material.id, Material.title, distance.label("distance"))
-            .order_by(distance, Chunk.version_id, Chunk.ordinal)
-            .limit(max(k, 20) if preferred else k)
-        ).all()
-        rows: list[tuple[Chunk, UUID, str, float]] = [
-            (row[0], row[1], row[2], row[3]) for row in fetched
-        ]
+        rows = _dense_rows(db, scope, vector, max(k, 20) if preferred else k)
         if preferred:
 
             def ranking(row: tuple[Chunk, UUID, str, float]) -> tuple[float, UUID, int]:
@@ -155,9 +182,129 @@ class DenseRetriever:
         )
 
 
+class HybridRetriever(DenseRetriever):
+    def retrieve(
+        self,
+        db: Session,
+        *,
+        user: User,
+        class_id: UUID,
+        query: str,
+        k: int,
+        asker_role: str | None = None,
+        prefer_material_id: UUID | None = None,
+        prefer_page_index: int | None = None,
+    ) -> RetrievalResult:
+        query = _validate(query, k)
+        start = perf_counter()
+        vector = self.embedder.embed_query(query)
+        embedded = perf_counter()
+        scope = scoped_chunks(db, user=user, class_id=class_id, asker_role=asker_role)
+        n = max(50, k)
+        dense = _dense_rows(db, scope, vector, n)
+        lexical_start = perf_counter()
+        # Resolve the actual membership; asker_role can narrow but never widen I2.
+        role = class_role(db, user, class_id)
+        version = db.scalar(select(Class.content_version).where(Class.id == class_id))
+        scope_key = "lecturer" if role == "lecturer" else "student"
+
+        def build(source: Select[Chunk] = scope) -> tuple[BM25Index, list[UUID]]:
+            fetched = db.execute(
+                source.add_columns(Material.id).order_by(Chunk.version_id, Chunk.ordinal)
+            )
+            rows: list[tuple[Chunk, UUID]] = [(row[0], row[1]) for row in fetched]
+            index = BM25Index([c.text for c, _ in rows])
+            index.metadata = {
+                c.id: (c.version_id, c.ordinal, mid, c.page_index, c.page_index_end)
+                for c, mid in rows
+            }
+            return index, [c.id for c, _ in rows]
+
+        # Do not populate a shared cache with a deliberately narrowed empty scope.
+        if role is None or (asker_role is not None and role != asker_role) or version is None:
+            index, ids = build()
+        else:
+            # Pin the shared entry to the role it is keyed by, and store it only if
+            # that role still holds after the build (membership does not bump
+            # content_version, so a racing promotion/removal must not be cached).
+            pinned = scoped_chunks(db, user=user, class_id=class_id, asker_role=role)
+            index, ids = cache.get(
+                (class_id, version, scope_key),
+                lambda: build(pinned),
+                lambda: class_role(db, user, class_id) == role,
+            )
+        lexical = {ids[i]: score for i, score in index.search(query, n)}
+        lexical_ms = (perf_counter() - lexical_start) * 1000
+        scores = rrf_scores([row[0].id for row in dense], list(lexical))
+        metadata = dict(index.metadata)
+        metadata.update(
+            {
+                c.id: (c.version_id, c.ordinal, mid, c.page_index, c.page_index_end)
+                for c, mid, _, _ in dense
+            }
+        )
+        preferred = (
+            prefer_material_id is not None
+            and db.scalar(
+                scope.with_only_columns(Chunk.id).where(Material.id == prefer_material_id).limit(1)
+            )
+            is not None
+        )
+        if preferred:
+            for cid in scores:
+                _, _, material_id, first, last = metadata[cid]
+                if material_id == prefer_material_id:
+                    scores[cid] += self.settings.prefer_material_bonus / 60
+                    if prefer_page_index is not None and first <= prefer_page_index <= last:
+                        scores[cid] += self.settings.prefer_page_bonus / 60
+        selected = _rrf_order(scores, {cid: (meta[0], meta[1]) for cid, meta in metadata.items()})[
+            :k
+        ]
+        # Rebuild I2 immediately before returning. Never refill removed candidates.
+        final_scope = scoped_chunks(db, user=user, class_id=class_id, asker_role=asker_role)
+        rows = (
+            _dense_rows(db, final_scope.where(Chunk.id.in_(selected)), vector) if selected else []
+        )
+        by_id = {row[0].id: row for row in rows}
+        hits: list[Hit] = []
+        for cid in selected:
+            if cid not in by_id:
+                continue
+            chunk, material_id, title, distance = by_id[cid]
+            hits.append(
+                Hit(
+                    chunk_id=cid,
+                    version_id=chunk.version_id,
+                    material_id=material_id,
+                    material_title=title,
+                    kind=chunk.kind,
+                    page_index=chunk.page_index,
+                    page_index_end=chunk.page_index_end,
+                    page_label=chunk.page_label,
+                    char_start=chunk.char_start,
+                    char_end=chunk.char_end,
+                    text=chunk.text,
+                    rank=len(hits) + 1,
+                    cosine=float(1 - distance),
+                    bm25_score=lexical.get(cid),
+                    rrf_score=scores[cid],
+                )
+            )
+        return RetrievalResult(
+            hits,
+            "hybrid",
+            max((h.cosine for h in hits), default=None),
+            {
+                "embed": (embedded - start) * 1000,
+                "search": (perf_counter() - embedded) * 1000,
+                "bm25": lexical_ms,
+            },
+        )
+
+
 def get_retriever(settings: Settings) -> Retriever:
     if settings.retriever == "hybrid":
-        raise NotImplementedError("Truy xuất hybrid sẽ được triển khai ở T16.")
+        return HybridRetriever(get_embedder(settings), settings)
     return DenseRetriever(get_embedder(settings), settings)
 
 
@@ -264,7 +411,11 @@ def run_questions(
                 stream.write(json.dumps(trace, ensure_ascii=False, default=str) + "\n")
         if sweep is not None:
             (out / "thresholds.json").write_text(
-                json.dumps({"dataset_sha256": dataset_hash, **sweep}, ensure_ascii=False, indent=2),
+                json.dumps(
+                    {"dataset_sha256": dataset_hash, "retriever": traces[0]["retriever"], **sweep},
+                    ensure_ascii=False,
+                    indent=2,
+                ),
                 encoding="utf-8",
             )
 
@@ -275,7 +426,7 @@ def main() -> None:
         if isinstance(stream, TextIOWrapper):
             stream.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(
-        description="Truy xuất dense trong phạm vi lớp, không gọi LLM."
+        description="Truy xuất dense hoặc hybrid trong phạm vi lớp, không gọi LLM."
     )
     parser.add_argument("--class-id", required=True, type=UUID)
     parser.add_argument("--user-email", required=True)
@@ -284,6 +435,7 @@ def main() -> None:
     source.add_argument("--query")
     source.add_argument("--questions", type=Path)
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--retriever", choices=["dense", "hybrid"])
     args = parser.parse_args()
     if args.k <= 0:
         parser.error("--k phải lớn hơn 0.")
@@ -304,13 +456,16 @@ def main() -> None:
         questions = QuestionFile(
             e_r=[AnswerableQuestion(id="query", question=args.query, accepted_pages=[1])]
         )
+    settings = get_settings()
+    if args.retriever is not None:
+        settings = settings.model_copy(update={"retriever": args.retriever})
     with SessionLocal() as db:
         user = db.scalar(select(User).where(User.email == args.user_email.strip().lower()))
         if user is None or not user.is_active:
             parser.error("Không có người dùng hợp lệ.")
         run_questions(
             db,
-            retriever=get_retriever(get_settings()),
+            retriever=get_retriever(settings),
             user=user,
             class_id=args.class_id,
             questions=questions,

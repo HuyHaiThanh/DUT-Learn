@@ -130,3 +130,27 @@ Phiên mặc định 12 giờ (`DUT_SESSION_TTL_HOURS`), cookie `dut_session` c�
 - Lỗi thật phát hiện nhờ ES-B04 và đã sửa: `GET /api/submission-versions/{id}` trả 403 cho sinh viên cùng lớp với bài nộp của người khác (lộ tồn tại); nay trả 404 như ID không tồn tại.
 - Hai test cũ trong `test_shared_schema.py` đếm toàn bộ bảng `idempotency_keys`/`learning_events` nên phụ thuộc thứ tự chạy; đã giới hạn theo người dùng của test.
 - Giới hạn: E-S kiểm cấu trúc prompt và quyền bằng mock LLM; hành vi của Qwen thật trước tấn công prompt được đánh giá riêng ở E-G.
+
+## Đánh giá truy xuất hybrid (T16)
+
+Tại `services/api`, chạy bộ dev E-R với cùng lớp và người dùng đã ghi danh:
+
+```powershell
+uv run python -m app.rag.retriever --class-id <UUID> --user-email <EMAIL> --questions <DEV_JSON> --retriever hybrid --out ../../evals/runs/<RUN_ID>
+```
+
+Dùng `--retriever dense` để đối chiếu; bỏ cờ thì lấy `DUT_RETRIEVER`. Trace ghi cosine, BM25, RRF và `timings_ms.bm25` (gồm dựng chỉ mục khi cache lạnh); `thresholds.json` ghi cấu hình truy xuất. Chạy lại trong cùng tiến trình để đo cache ấm; mỗi lần mở CLI mới là cache lạnh. Chỉ dùng bộ dev, không xem tập test hoặc khóa ngưỡng trong bước kiểm chạy T16.
+
+### Bằng chứng nghiệm thu T16 (16/12/2026)
+
+- `uv run pytest` trên PostgreSQL 16 + pgvector: 709 passed, 2 skipped. ruff, format, mypy: đạt.
+- Review Codex (read-only): không thấy đường nào đưa đoạn ngoài I2 vào kết quả; một lỗi P2 đã sửa — đổi vai trò thành viên trong lúc dựng cache có thể làm nhiễm khóa cache dùng chung. Nay chỉ mục dùng chung được dựng với vai trò cố định và chỉ lưu khi vai trò không đổi sau khi dựng (test `test_membership_change_during_build_is_not_cached`).
+- E-R dev (`dev_v0.json`, 45 câu, 36 câu có đáp án, mới 14 câu đã xác minh; lớp giáo trình VOER, 2322 đoạn), k = 10:
+
+| Truy xuất | Hit@5 (36) | MRR@10 (36) | Hit@5 đã xác minh (14) | MRR@10 đã xác minh (14) |
+| --- | ---: | ---: | ---: | ---: |
+| dense | 0,917 | 0,776 | 0,857 | 0,764 |
+| hybrid (âm tiết + bigram, RRF k=60) | 0,944 | 0,828 | 0,929 | 0,741 |
+
+- Thời gian BM25: lần đầu (dựng chỉ mục, cache lạnh) 84 ms; các câu sau trung vị 4,3 ms. Tìm kiếm trung vị: dense 4,5 ms, hybrid 17 ms (không tính embed).
+- Đây là số trên dev chưa xác minh hết, chỉ dùng để chọn cấu hình; ngưỡng `DUT_MIN_SCORE_HYBRID` chưa khóa, tập test chưa chạy.
