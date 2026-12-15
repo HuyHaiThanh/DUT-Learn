@@ -11,7 +11,7 @@ from app.config import Settings
 from app.courses.models import Class, ClassMember, Course
 from app.materials.models import Chunk, Material, MaterialVersion
 from app.rag.embedder import E5Embedder, FakeEmbedder
-from app.rag.retriever import DenseRetriever, get_retriever
+from app.rag.retriever import DenseRetriever, HybridRetriever, get_retriever
 from app.rag.scope import scoped_chunks, versions_still_valid
 
 
@@ -289,8 +289,7 @@ def test_invalid_query_k_empty_scope_factory(world):
     with pytest.raises(ValueError):
         retriever.retrieve(**{**kwargs, "k": 0})
     assert isinstance(get_retriever(Settings()), DenseRetriever)
-    with pytest.raises(NotImplementedError, match="T16"):
-        get_retriever(Settings(retriever="hybrid"))
+    assert isinstance(get_retriever(Settings(retriever="hybrid")), HybridRetriever)
 
 
 @pytest.mark.model
