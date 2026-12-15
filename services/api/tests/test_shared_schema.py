@@ -221,7 +221,8 @@ def test_idempotency_replay_conflict_and_scope(shared_db):
     assert find(db, user.id, "submission", "client-key", payload) is None
     remember(db, user.id, "submission", "client-key", payload, "submission", submission.id)
     assert find(db, user.id, "submission", "client-key", payload) == ("submission", submission.id)
-    assert db.scalar(select(func.count()).select_from(IdempotencyKey)) == 1
+    count = select(func.count()).select_from(IdempotencyKey)
+    assert db.scalar(count.where(IdempotencyKey.user_id == user.id)) == 1
     assert find(db, user.id, "practice_attempt", "client-key", payload) is None
     assert find(db, uuid4(), "submission", "client-key", payload) is None
     with pytest.raises(APIError) as error:
@@ -268,9 +269,11 @@ def test_event_and_key_rollback_with_created_record(shared_db):
             db, user.id, "practice_attempt", "rollback-key", {}, "practice_attempt", attempt.id
         )
         db.flush()
-        assert db.scalar(select(func.count()).select_from(LearningEvent)) == 1
-        assert db.scalar(select(LearningEvent)).ref_id == attempt.id
+        mine = LearningEvent.user_id == user.id
+        assert db.scalar(select(func.count()).select_from(LearningEvent).where(mine)) == 1
+        assert db.scalar(select(LearningEvent).where(mine)).ref_id == attempt.id
         transaction.rollback()
     assert db.get(PracticeAttempt, attempt_id) is None
-    assert db.scalar(select(func.count()).select_from(LearningEvent)) == 0
+    events = select(func.count()).select_from(LearningEvent)
+    assert db.scalar(events.where(LearningEvent.user_id == user.id)) == 0
     assert find(db, user.id, "practice_attempt", "rollback-key", {}) is None

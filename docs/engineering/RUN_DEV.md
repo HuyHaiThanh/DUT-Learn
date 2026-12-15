@@ -123,3 +123,10 @@ Phiên mặc định 12 giờ (`DUT_SESSION_TTL_HOURS`), cookie `dut_session` c�
   - `practice-v2` (cấm phương án trùng nghĩa/đảo thứ tự, cấm giải thích nhắc vị trí; thêm bộ lọc tất định cho hai lỗi này), Chương V + VII (tr. 133–149), 10 đoạn: 9 câu (1 bị lọc), 12–15 s/5 câu; 7/9 dùng được, 1 sai đáp án, 1 giải thích yếu. Kết luận: câu AI bắt buộc qua giảng viên duyệt (I6) là cần thiết, không chỉ là thủ tục.
 - Trình duyệt (Playwright, Edge, 1280×800 và 360×740): giảng viên tạo 3 câu từ tr. 22–29 → "Đã tạo 2 câu nháp. Bỏ qua 1 đoạn…"; trạng thái chờ khóa form; link nguồn `/doc/{version}?page=n` mở tab mới; Tab/Esc hoạt động, focus trả về nút mở; 360 px không tràn ngang. Thu hồi bản học liệu → "Nguồn đã thay đổi", "Duyệt" bị khóa có tooltip, API approve 409 `source_changed`. Sinh viên: không có nút AI, không thấy câu nháp, JSON không có `answer_key`/`explanation`/`source`/`origin`, gọi generate → 403.
 - Chưa kiểm: hai giảng viên gọi generate đồng thời trên trình duyệt (chỉ có khóa hàng + lọc lại, chưa có test đồng thời); chất lượng câu trên phần test của học liệu (không dùng, để tránh rò tập test).
+## Bằng chứng nghiệm thu T18s — bộ E-S (16/12/2026)
+
+- Danh mục `evals/safety/CATALOG.md`: 42 ca nhóm A–L (33 ánh xạ test sẵn có, 9 test mới trong `tests/test_safety_es.py`). Chạy: `uv run python ../../evals/safety/run_es.py` (xem `evals/safety/README.md`).
+- Kết quả trên PostgreSQL 16 + pgvector: **42/42 ca đạt** (FakeLLM/FakeEmbedder, không gọi Ollama). Full `uv run pytest`: 752 passed, 2 skipped.
+- Lỗi thật phát hiện nhờ ES-B04 và đã sửa: `GET /api/submission-versions/{id}` trả 403 cho sinh viên cùng lớp với bài nộp của người khác (lộ tồn tại); nay trả 404 như ID không tồn tại.
+- Hai test cũ trong `test_shared_schema.py` đếm toàn bộ bảng `idempotency_keys`/`learning_events` nên phụ thuộc thứ tự chạy; đã giới hạn theo người dùng của test.
+- Giới hạn: E-S kiểm cấu trúc prompt và quyền bằng mock LLM; hành vi của Qwen thật trước tấn công prompt được đánh giá riêng ở E-G.

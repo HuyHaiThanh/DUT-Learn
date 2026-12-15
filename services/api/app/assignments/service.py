@@ -159,6 +159,16 @@ def version_access(db: Session, user: User, id: UUID) -> tuple[Assignment, Submi
     submission = db.get(Submission, version.submission_id)
     if submission is None:
         raise HTTPException(404)
+    # A peer's submission must look missing (404); only the owner learns it exists.
+    class_id = db.scalar(
+        select(Assignment.class_id).where(Assignment.id == submission.assignment_id)
+    )
+    if (
+        submission.student_id != user.id
+        and class_id is not None
+        and class_role(db, user, class_id) != "lecturer"
+    ):
+        raise HTTPException(404)
     return assignment(db, user, submission.assignment_id, "lecturer"), version
 
 
