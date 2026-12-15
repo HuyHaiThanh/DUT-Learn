@@ -261,7 +261,7 @@ def test_student_cannot_read_another_student(db_client, data):
     id, version, _ = seeded(db_client, data)
     auth(db_client, data, "student_b")
     assert db_client.get(f"/api/assignments/{id}/submissions/me").json() == []
-    assert db_client.get(f"/api/submission-versions/{version}").status_code == 403
+    assert db_client.get(f"/api/submission-versions/{version}").status_code == 404
     assert db_client.get(f"/api/assignments/{id}/submissions").status_code == 403
 
 
