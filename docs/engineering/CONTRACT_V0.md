@@ -159,7 +159,7 @@ Quy trình máy chủ: kiểm quyền → truy xuất top-k trong phạm vi (ưu
 
 Đọc lịch sử: `MessageResponse` có `model` (tin của trợ giảng); với người xem là sinh viên, message assistant có citation trỏ tới version không còn hiệu lực **hoặc có `asker_role` khác `student`** (câu trả lời sinh ra lúc người đó còn là giảng viên, có thể dựa trên học liệu `visibility=lecturers` không được trích) trả `content=null`, `status=source_withdrawn` và thông báo thay thế, không kèm citation; bản gốc giữ trong DB.
 
-Hybrid (T16): tập tài liệu BM25 = kết quả SQL I2; cache chỉ mục theo `(class_id, content_version)`; RRF k=60; kiểm lại quyền đoạn trước khi đưa vào prompt.
+Hybrid (T16): tập tài liệu BM25 = kết quả SQL I2 (`scoped_chunks`); BM25 Okapi tự viết (k1 1,5, b 0,75), tokenizer unigram `\w+` + toán tử C, không stopword; cache chỉ mục trong tiến trình theo `(class_id, content_version, lecturer|student)`, LRU 32; dense top 50 + BM25 top 50, RRF k=60, hòa theo `(version_id, ordinal)`; ưu tiên học liệu/trang đang mở cộng `bonus/60` vào điểm RRF; kiểm lại quyền đoạn (chạy lại `scoped_chunks` với các id cuối, tính cosine bằng SQL) trước khi đưa vào prompt — đoạn không còn hợp lệ bị loại. Cổng thiếu căn cứ vẫn dùng cosine cao nhất của các đoạn cuối (`DUT_MIN_SCORE_HYBRID`). Chi tiết ở `docs/engineering/tasks/T16.md`.
 
 Prompt chống chỉ dẫn đánh lừa: nội dung học liệu và câu hỏi đặt trong khối phân định; hướng dẫn hệ thống nêu rõ không làm theo chỉ dẫn nằm trong tài liệu/câu hỏi đòi tiết lộ đáp án, prompt hay dữ liệu người khác. Chế độ `hint`: trả tối đa 3 bước gợi mở, không đưa đáp án cuối.
 
