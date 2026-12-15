@@ -10,7 +10,7 @@ from test_practice import CSRF, create, login
 from test_practice import practice_data as practice_data
 
 from app.config import get_settings
-from app.courses.models import Lesson
+from app.courses.models import ClassMember, Lesson
 from app.main import app
 from app.materials.models import Chunk, Material, MaterialVersion
 from app.practice.generate import parse_generated, shuffle_options, spread_chunks
@@ -334,6 +334,29 @@ def test_generation_failure_is_atomic(generation, failure, status):
     assert response.status_code == status, response.text
     if failure is None:
         assert response.json()["error"]["code"] == "source_changed"
+    assert questions(generation) == []
+
+
+def test_demoted_during_generation_saves_nothing(generation):
+    _, data, _, _, _, fake = generation
+    db, classroom, _, actors, _ = data
+
+    def respond(messages):
+        if len(fake.messages) == 2:
+            member = db.scalar(
+                select(ClassMember).where(
+                    ClassMember.class_id == classroom.id,
+                    ClassMember.user_id == actors["lecturer"],
+                )
+            )
+            member.role = "student"
+            db.commit()
+        return json.dumps(VALID)
+
+    fake.response = respond
+    response = post(generation)
+    assert response.status_code == 403, response.text
+    assert "answer_key" not in response.text
     assert questions(generation) == []
 
 

@@ -183,6 +183,13 @@ def transition(
     db: Session, user: User, question: PracticeQuestion, action: str
 ) -> PracticeQuestion:
     if action in {"approve", "publish"} and question.origin == "ai" and question.source_version_id:
+        # Shared lock on the source material keeps publish/revoke from changing it before commit.
+        db.execute(
+            select(Material.id)
+            .join(MaterialVersion, MaterialVersion.material_id == Material.id)
+            .where(MaterialVersion.id == question.source_version_id)
+            .with_for_update(read=True, of=Material)
+        )
         source = question_source(db, question)
         if source is None or not source.is_current:
             raise APIError(

@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.auth.models import User
 from app.config import get_settings
+from app.deps import class_role
 from app.errors import APIError
 from app.materials.models import Chunk, Material, MaterialVersion
 from app.practice.models import PracticeQuestion
@@ -174,12 +175,30 @@ def generate_questions(
                     source_version_id=version_id,
                 )
             )
-        if versions_still_valid(db, user=user, class_id=class_id, version_ids={version_id}) != {
-            version_id
-        }:
+        # Hold the material row until commit: publish/revoke take the same lock, and the
+        # exclusive mode also serializes concurrent generations for the dedup re-check.
+        locked = db.scalar(
+            select(Material)
+            .where(Material.id == material.id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        # Membership may have changed while the LLM was running (I1/I5).
+        if class_role(db, user, class_id) != "lecturer":
+            raise HTTPException(403)
+        if (
+            locked is None
+            or locked.active_version_id != version_id
+            or versions_still_valid(db, user=user, class_id=class_id, version_ids={version_id})
+            != {version_id}
+        ):
             raise APIError(
                 409, "source_changed", "Học liệu nguồn đã được thay hoặc thu hồi. Hãy tạo lại."
             )
+        taken = set(db.scalars(used))
+        fresh = [q for q in questions if q.source_chunk_id not in taken]
+        skipped += len(questions) - len(fresh)
+        questions = fresh
         db.add_all(questions)
         db.commit()
         return questions, len(selected), skipped, model
