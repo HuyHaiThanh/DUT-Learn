@@ -44,7 +44,7 @@ it('AI gửi số nguyên, khóa nút chờ, nạp lại danh sách và báo s�
   const [path, init] = mock.mock.calls.find(([, init]) => init?.method)!;
   expect(path).toBe('/api/classes/c1/practice/generate');
   expect(JSON.parse(String(init?.body))).toEqual({ material_id: 'm1', page_from: 2, page_to: 8, count: 2 });
-  finish(response({ created: [lecturer, lecturer], requested: 3, skipped: 1, model: 'fake', prompt_version: 'practice-v1' }));
+  finish(response({ created: [lecturer, lecturer], requested: 3, skipped: 1, model: 'fake', prompt_version: 'practice-v2' }));
   expect(await screen.findByText('Đã tạo 2 câu nháp. Bỏ qua 1 đoạn không tạo được câu hợp lệ.')).toBeInTheDocument();
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(mock.mock.calls.filter(([path, init]) => path.includes('/practice?') && !init?.method).length).toBeGreaterThan(1);

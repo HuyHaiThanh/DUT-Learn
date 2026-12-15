@@ -92,7 +92,7 @@ class GenerateResponse(BaseModel):
     requested: int
     skipped: int
     model: str
-    prompt_version: Literal["practice-v1"]
+    prompt_version: Literal["practice-v2"]
 
 
 class StudentQuestion(QuestionView):

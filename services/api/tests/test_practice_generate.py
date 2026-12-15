@@ -1,4 +1,4 @@
-"""Pure parser tests and PostgreSQL acceptance cases for practice-v1."""
+"""Pure parser tests and PostgreSQL acceptance cases for practice-v2."""
 
 import json
 from uuid import UUID, uuid4
@@ -52,6 +52,12 @@ def test_parser_valid(answer):
         {"dap_an": "E"},
         {"dap_an": -1},
         {"cau_hoi": " "},
+        # Seen in the real Qwen run on 16/12: positional references break after shuffling.
+        {"giai_thich": "Theo đoạn, do đó phương án 2 là chính xác."},
+        {"giai_thich": "Đáp án B đúng vì đoạn nói vậy."},
+        {"giai_thich": "Chọn phương án thứ 3."},
+        # ...and two options that are the same answer in a different word order.
+        {"lua_chon": ["Phần gọi hàm và phần dừng", "Phần dừng và phần gọi hàm", "X", "Y"]},
     ],
 )
 def test_parser_invalid(changes):
@@ -70,6 +76,14 @@ def test_parser_invalid(changes):
 )
 def test_parser_rejects_missing_or_malformed(text):
     assert parse_generated(text) is None
+
+
+@pytest.mark.parametrize(
+    "explanation",
+    ["Đáp án đúng vì đoạn nêu rõ điều này.", "Câu lệnh return trả về giá trị của hàm."],
+)
+def test_parser_keeps_explanations_without_positions(explanation):
+    assert parse_generated(json.dumps({**VALID, "giai_thich": explanation})) is not None
 
 
 @pytest.mark.parametrize(
@@ -192,7 +206,7 @@ def test_generate_success_and_review_visibility(generation, monkeypatch):
         3,
         0,
         "fake",
-        "practice-v1",
+        "practice-v2",
     )
     saved = questions(generation)
     assert len(saved) == 3
