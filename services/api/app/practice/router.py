@@ -1,6 +1,6 @@
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -9,16 +9,20 @@ from app.courses.models import Class
 from app.db import get_db
 from app.deps import class_role, get_current_user, require_class_lecturer, require_class_member
 from app.practice import service
+from app.practice.generate import PROMPT_VERSION_PRACTICE, generate_questions
 from app.practice.models import PracticeAttempt, PracticeQuestion
 from app.practice.schemas import (
     AttemptCreate,
     AttemptHistory,
     AttemptResult,
+    GenerateRequest,
+    GenerateResponse,
     LecturerQuestion,
     QuestionCreate,
     QuestionPatch,
     StudentQuestion,
 )
+from app.rag.llm import LLMClient, get_llm_client
 
 router = APIRouter(prefix="/api", tags=["practice"])
 
@@ -29,8 +33,8 @@ def post_question(
     classroom: Class = Depends(require_class_lecturer),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
-) -> PracticeQuestion:
-    return service.create_question(db, user, classroom.id, data)
+) -> LecturerQuestion:
+    return service.lecturer_view(db, service.create_question(db, user, classroom.id, data))
 
 
 @router.get("/classes/{class_id}/practice")
@@ -48,7 +52,7 @@ def list_questions(
         query = query.where(PracticeQuestion.status != "retired")
     questions = db.scalars(query.order_by(PracticeQuestion.created_at, PracticeQuestion.id)).all()
     if lecturer:
-        return [LecturerQuestion.model_validate(q) for q in questions]
+        return [service.lecturer_view(db, q) for q in questions]
     attempts = db.scalars(
         select(PracticeAttempt)
         .join(PracticeQuestion)
@@ -105,8 +109,8 @@ def patch_question(
     question: PracticeQuestion = Depends(lecturer_question),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
-) -> PracticeQuestion:
-    return service.update_question(db, user, question, data)
+) -> LecturerQuestion:
+    return service.lecturer_view(db, service.update_question(db, user, question, data))
 
 
 @router.post("/practice/{question_id}/approve", response_model=LecturerQuestion)
@@ -114,8 +118,8 @@ def approve_question(
     question: PracticeQuestion = Depends(lecturer_question),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
-) -> PracticeQuestion:
-    return service.transition(db, user, question, "approve")
+) -> LecturerQuestion:
+    return service.lecturer_view(db, service.transition(db, user, question, "approve"))
 
 
 @router.post("/practice/{question_id}/publish", response_model=LecturerQuestion)
@@ -123,8 +127,8 @@ def publish_question(
     question: PracticeQuestion = Depends(lecturer_question),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
-) -> PracticeQuestion:
-    return service.transition(db, user, question, "publish")
+) -> LecturerQuestion:
+    return service.lecturer_view(db, service.transition(db, user, question, "publish"))
 
 
 @router.post("/practice/{question_id}/retire", response_model=LecturerQuestion)
@@ -132,8 +136,8 @@ def retire_question(
     question: PracticeQuestion = Depends(lecturer_question),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
-) -> PracticeQuestion:
-    return service.transition(db, user, question, "retire")
+) -> LecturerQuestion:
+    return service.lecturer_view(db, service.transition(db, user, question, "retire"))
 
 
 @router.post("/practice/{question_id}/attempts")
@@ -169,3 +173,26 @@ def own_attempts(
         )
         for a in attempts
     ]
+
+
+@router.post("/classes/{class_id}/practice/generate", response_model=GenerateResponse)
+def post_generate(
+    data: GenerateRequest,
+    request: Request,
+    classroom: Class = Depends(require_class_lecturer),
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+    llm: LLMClient = Depends(get_llm_client),
+) -> GenerateResponse:
+    if classroom.status != "open":
+        raise HTTPException(404)
+    questions, requested, skipped, model = generate_questions(
+        db, user, classroom.id, data, llm, getattr(request.state, "request_id", "")
+    )
+    return GenerateResponse(
+        created=[service.lecturer_view(db, q) for q in questions],
+        requested=requested,
+        skipped=skipped,
+        model=model,
+        prompt_version=PROMPT_VERSION_PRACTICE,
+    )

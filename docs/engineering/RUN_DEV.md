@@ -113,3 +113,13 @@ Sau migration, tại `services/api` chạy `uv run python -m app.seed`. Chạy l
 Môn `KTLT` — Kỹ thuật lập trình; học kỳ `2026-2027.1`. `KTLT-CLOSED` là lớp đóng: sinh viên không đọc được; danh sách `/api/classes` chỉ trả lớp mở.
 
 Phiên mặc định 12 giờ (`DUT_SESSION_TTL_HOURS`), cookie `dut_session` có HttpOnly/SameSite=Lax. Đặt `DUT_COOKIE_SECURE=true` khi dùng HTTPS; dev HTTP mặc định false. Mọi request ghi, kể cả đăng nhập/đăng xuất, cần `X-DUT-CSRF: 1`.
+
+## Bằng chứng nghiệm thu T21b (16/12/2026)
+
+- Backend trên PostgreSQL thật (`dut_t21b`, migration từ DB trống): `uv run pytest` → **734 passed, 2 skipped**; `ruff check`, `ruff format --check`, `mypy app` (71 file) đạt.
+- Web: `npm run lint`, `typecheck`, `npm test` **304/304**, `npm run build` đạt.
+- Chạy thật Qwen2.5-7B (Ollama, temperature 0, seed 42) trên VOER, chỉ chương thuộc phần dev, câu nháp xóa sau khi đọc:
+  - `practice-v1`, Chương V (tr. 100–112), 5 đoạn: 5 câu hợp lệ về định dạng trong 18,6 s; Tech Lead đọc: 3 dùng được, 2 có hai đáp án đúng (một cặp chỉ đảo thứ tự từ); 1 giải thích ghi "phương án 2" — sai sau khi trộn.
+  - `practice-v2` (cấm phương án trùng nghĩa/đảo thứ tự, cấm giải thích nhắc vị trí; thêm bộ lọc tất định cho hai lỗi này), Chương V + VII (tr. 133–149), 10 đoạn: 9 câu (1 bị lọc), 12–15 s/5 câu; 7/9 dùng được, 1 sai đáp án, 1 giải thích yếu. Kết luận: câu AI bắt buộc qua giảng viên duyệt (I6) là cần thiết, không chỉ là thủ tục.
+- Trình duyệt (Playwright, Edge, 1280×800 và 360×740): giảng viên tạo 3 câu từ tr. 22–29 → "Đã tạo 2 câu nháp. Bỏ qua 1 đoạn…"; trạng thái chờ khóa form; link nguồn `/doc/{version}?page=n` mở tab mới; Tab/Esc hoạt động, focus trả về nút mở; 360 px không tràn ngang. Thu hồi bản học liệu → "Nguồn đã thay đổi", "Duyệt" bị khóa có tooltip, API approve 409 `source_changed`. Sinh viên: không có nút AI, không thấy câu nháp, JSON không có `answer_key`/`explanation`/`source`/`origin`, gọi generate → 403.
+- Chưa kiểm: hai giảng viên gọi generate đồng thời trên trình duyệt (chỉ có khóa hàng + lọc lại, chưa có test đồng thời); chất lượng câu trên phần test của học liệu (không dùng, để tránh rò tập test).

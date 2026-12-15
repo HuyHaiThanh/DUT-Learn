@@ -12,6 +12,7 @@ import { isUnauthorized } from '@/features/auth';
 import { Icon } from '@/components/icons';
 import { StatusPill } from '@/components/StatusPill';
 import type { AttemptResult, LecturerQuestion, QuestionBody, StudentQuestion } from './types';
+import { GenerateDialog } from './GenerateDialog';
 import './practice.css';
 
 function PracticeError({ error }: { error: Error | null }) {
@@ -70,12 +71,14 @@ function QuestionActions({ classId, question, lessons }: { classId: string; ques
     mutationFn: (action: 'approve' | 'publish' | 'retire') => apiFetch<LecturerQuestion>(`/practice/${question.id}/${action}`, { method: 'POST' }),
     onSuccess: async () => { await client.invalidateQueries({ queryKey: ['practice', classId] }); setOpen(false); },
   });
+  const stale = question.origin === 'ai' && question.source?.is_current === false;
+  const sourceWarning = stale ? 'Học liệu nguồn của câu này đã được thay hoặc thu hồi. Hãy sửa câu hoặc tạo lại.' : undefined;
   if (question.status === 'retired') return null;
   return <div><div className="practice-actions" aria-busy={mutation.isPending}>
     <QuestionDialog classId={classId} lessons={lessons} question={question} />
     {['draft', 'approved'].includes(question.status) && <ConfirmAction label="Xóa câu nháp" name={question.stem} description="Xóa vĩnh viễn câu luyện tập này? Chỉ xóa được khi chưa có lượt làm và chưa có câu thay thế tham chiếu." action={() => apiFetch(`/practice/${question.id}`, { method: 'DELETE' })} queryKeys={[[ 'practice', classId ]]} />}
-    {question.origin === 'ai' && question.status === 'draft' && <Button variant="outline" disabled={mutation.isPending} onClick={() => mutation.mutate('approve')}>Duyệt</Button>}
-    {((question.origin === 'lecturer' && question.status === 'draft') || question.status === 'approved') && <Button disabled={mutation.isPending} onClick={() => mutation.mutate('publish')}>Công bố</Button>}
+    {question.origin === 'ai' && question.status === 'draft' && <Button variant="outline" disabled={mutation.isPending || stale} title={sourceWarning} onClick={() => mutation.mutate('approve')}>Duyệt</Button>}
+    {((question.origin === 'lecturer' && question.status === 'draft') || question.status === 'approved') && <Button disabled={mutation.isPending || stale} title={sourceWarning} onClick={() => mutation.mutate('publish')}>Công bố</Button>}
     {question.status === 'published' && <Dialog title="Ngừng dùng" description="Ngừng dùng câu luyện tập này?" open={open} onOpenChange={setOpen} pending={mutation.isPending} focusCancel trigger={<Button variant="outline" disabled={mutation.isPending}>Ngừng dùng</Button>}>
       <PracticeError error={mutation.error} /><Button disabled={mutation.isPending} onClick={() => mutation.mutate('retire')}>Xác nhận</Button>
     </Dialog>}
@@ -84,11 +87,16 @@ function QuestionActions({ classId, question, lessons }: { classId: string; ques
 
 export function LecturerPractice({ classId, userId, lessons }: { classId: string; userId: string; lessons: Lesson[] }) {
   const query = useQuery({ queryKey: ['practice', classId, userId, 'lecturer'], queryFn: () => apiFetch<LecturerQuestion[]>(`/classes/${classId}/practice?include_retired=true`), retry: false });
-  return <section className="practice-page"><div className="admin-heading"><h2 className="section-title">Luyện tập</h2><QuestionDialog classId={classId} lessons={lessons} /></div>
+  return <section className="practice-page"><div className="admin-heading"><h2 className="section-title">Luyện tập</h2><div className="practice-actions"><QuestionDialog classId={classId} lessons={lessons} /><GenerateDialog classId={classId} /></div></div>
     {query.isPending ? <p role="status" className="state-panel loading-state"><span className="spinner" aria-hidden="true" />Đang tải câu luyện tập…</p> : query.isError ? <><PracticeError error={query.error} /><RetryError retry={() => void query.refetch()} /></> : !query.data.length ? <p className="state-panel">Chưa có câu luyện tập. Chọn “Thêm câu hỏi”.</p> : (['draft', 'published', 'retired'] as const).map(status => <details key={status} open={status !== 'retired'}>
       <summary>{status === 'draft' ? 'Nháp' : status === 'published' ? 'Đang dùng' : 'Ngừng dùng'}</summary>
       {query.data.filter(q => q.status === status || (status === 'draft' && q.status === 'approved')).map(q => <article className="practice-card" key={q.id}>
         <h3 className="row-title practice-preview"><QuestionStem text={q.stem} /></h3><div className="practice-labels"><span>{q.kind === 'mcq' ? 'Trắc nghiệm' : 'Tự luận ngắn'}</span><StatusPill tone={q.origin === 'ai' ? 'ai' : 'neutral'} icon="clipboard">{q.origin === 'ai' ? 'AI đề xuất' : 'GV soạn'}</StatusPill>{q.status === 'approved' && <StatusPill tone="ok" icon="check">Đã duyệt</StatusPill>}</div>
+        {q.origin === 'ai' && <>
+          {q.source && <p className="practice-source"><a href={`/doc/${q.source.version_id}?page=${q.source.page_index + 1}`} target="_blank" rel="noopener noreferrer">Nguồn: {q.source.material_title}, trang {q.source.page_label ?? q.source.page_index + 1}</a></p>}
+          {q.source?.is_current === false && <p className="form-error">Nguồn đã thay đổi</p>}
+          {q.status === 'draft' && <p className="metadata">Kiểm tra đề, đáp án và giải thích trước khi duyệt.</p>}
+        </>}
         <QuestionActions classId={classId} question={q} lessons={lessons} />
       </article>)}
     </details>)}

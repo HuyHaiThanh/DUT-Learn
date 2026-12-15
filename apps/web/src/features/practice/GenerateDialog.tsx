@@ -1,0 +1,74 @@
+import { useId, useRef, useState } from 'react';
+import * as Dialog from '@radix-ui/react-dialog';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { ApiError, apiFetch } from '@/api/client';
+import { MaterialError, useMaterials } from '@/features/materials';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import type { LecturerQuestion } from './types';
+
+interface GenerateResult { created: LecturerQuestion[]; requested: number; skipped: number; model: string; prompt_version: string }
+
+function generationError(error: Error | null) {
+  if (error instanceof ApiError) {
+    if (error.status === 503) return 'Trợ giảng AI đang tắt. Thử lại sau.';
+    if (error.status === 504) return 'AI phản hồi quá lâu. Thử lại với ít câu hơn.';
+    if (error.status === 429) return 'AI đang bận. Thử lại sau ít phút.';
+  }
+  return error instanceof ApiError ? error.message : 'Không thể kết nối máy chủ. Vui lòng thử lại.';
+}
+
+export function GenerateDialog({ classId }: { classId: string }) {
+  const [open, setOpen] = useState(false);
+  const [materialId, setMaterialId] = useState('');
+  const [pageFrom, setPageFrom] = useState(1);
+  const [pageTo, setPageTo] = useState(10);
+  const [count, setCount] = useState(3);
+  const [notice, setNotice] = useState('');
+  const [empty, setEmpty] = useState(false);
+  const pending = useRef(false);
+  const id = useId();
+  const materials = useMaterials(classId);
+  const published = materials.data?.filter(m => m.active_version_id) ?? [];
+  const selected = published.find(m => m.id === materialId)?.id ?? published[0]?.id ?? '';
+  const client = useQueryClient();
+  const mutation = useMutation({
+    mutationFn: () => apiFetch<GenerateResult>(`/classes/${classId}/practice/generate`, {
+      method: 'POST', body: JSON.stringify({ material_id: selected, page_from: pageFrom, page_to: pageTo, count }),
+    }),
+    onSuccess: async data => {
+      await client.invalidateQueries({ queryKey: ['practice', classId] });
+      if (!data.created.length) { setEmpty(true); return; }
+      setOpen(false);
+      setNotice(`Đã tạo ${data.created.length} câu nháp.${data.skipped > 0 ? ` Bỏ qua ${data.skipped} đoạn không tạo được câu hợp lệ.` : ''}`);
+    },
+    onSettled: () => { pending.current = false; },
+  });
+  const valid = [pageFrom, pageTo, count].every(Number.isInteger) && pageFrom >= 1 && pageTo >= pageFrom && pageTo - pageFrom <= 29 && count >= 1 && count <= 5;
+  return <div className="practice-generate">
+    <Dialog.Root open={open} onOpenChange={next => { setOpen(next); if (next && !pending.current) { mutation.reset(); setEmpty(false); setNotice(''); } }}>
+      <Dialog.Trigger asChild><Button variant="outline" className="practice-ai" disabled={mutation.isPending}>AI đề xuất câu hỏi</Button></Dialog.Trigger>
+      <Dialog.Portal><Dialog.Overlay className="admin-dialog-overlay" /><Dialog.Content className="admin-dialog practice-generate-dialog" aria-busy={mutation.isPending} onInteractOutside={e => { if (mutation.isPending) e.preventDefault(); }}>
+        <Dialog.Title className="row-title">AI đề xuất câu hỏi</Dialog.Title>
+        <Dialog.Description className="metadata">Chọn học liệu, khoảng trang và số câu cần soạn.</Dialog.Description>
+        <form className="admin-form" onSubmit={e => { e.preventDefault(); if (pending.current || !selected || !valid) return; pending.current = true; setEmpty(false); mutation.mutate(); }}>
+          <fieldset disabled={mutation.isPending}>
+            <div className="form-field"><Label htmlFor={`${id}-material`}>Học liệu</Label><select id={`${id}-material`} required value={selected} onChange={e => setMaterialId(e.target.value)}>{published.map(m => <option key={m.id} value={m.id}>{m.title}</option>)}</select></div>
+            {materials.isPending ? <p role="status">Đang tải học liệu…</p> : !materials.isError && !published.length && <p>Lớp chưa có học liệu đã công bố.</p>}
+            <MaterialError error={materials.error} />
+            {materials.isError && <Button type="button" variant="outline" onClick={() => void materials.refetch()}>Thử tải lại học liệu</Button>}
+            <div className="practice-page-range">{([{ name: 'Từ trang', key: 'from', value: pageFrom, change: setPageFrom, min: 1, max: undefined }, { name: 'Đến trang', key: 'to', value: pageTo, change: setPageTo, min: pageFrom, max: pageFrom + 29 }, { name: 'Số câu', key: 'count', value: count, change: setCount, min: 1, max: 5 }]).map(field => <div className="form-field" key={field.key}><Label htmlFor={`${id}-${field.key}`}>{field.name}</Label><Input id={`${id}-${field.key}`} type="number" required step={1} min={field.min} max={field.max} value={Number.isNaN(field.value) ? '' : field.value} onChange={e => field.change(e.target.valueAsNumber)} /></div>)}</div>
+          </fieldset>
+          <p className="metadata">AI soạn câu nháp từ học liệu. Sinh viên chỉ thấy câu sau khi bạn kiểm tra, duyệt và công bố.</p>
+          {mutation.isPending && <p aria-live="polite">Đang soạn câu hỏi… có thể mất đến một phút</p>}
+          {empty && <p role="alert">AI chưa tạo được câu hợp lệ từ khoảng trang này. Hãy thử khoảng trang khác.</p>}
+          {mutation.error && <p role="alert" className="form-error">{generationError(mutation.error)}</p>}
+          <Button type="submit" disabled={mutation.isPending || !selected || !valid}>Tạo câu nháp</Button>
+        </form>
+        <Dialog.Close asChild><Button variant="outline" disabled={mutation.isPending}>Hủy</Button></Dialog.Close>
+      </Dialog.Content></Dialog.Portal>
+    </Dialog.Root>
+    {notice && <p role="status">{notice}</p>}
+  </div>;
+}

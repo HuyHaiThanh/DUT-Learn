@@ -39,3 +39,10 @@
 .result-neutral { background: var(--sky-2); }
 .practice-ai { color: var(--ai); background: var(--ai-soft); }
 @media (max-width: 760px) { .practice-card { padding: 20px 16px; } .practice-radio { gap: 8px; padding: 12px 10px; } }
+
+.practice-generate { min-width: 0; max-width: 100%; }
+.practice-generate [role="status"], .practice-source { overflow-wrap: anywhere; }
+.practice-page-range { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .75rem; }
+.practice-generate-dialog fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.practice-generate-dialog select { max-width: 100%; width: 100%; }
+@media (max-width: 480px) { .practice-page-range { grid-template-columns: 1fr; } }

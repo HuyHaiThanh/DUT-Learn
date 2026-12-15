@@ -55,12 +55,44 @@ class QuestionView(BaseModel):
     options: list[str] | None
 
 
+class QuestionSource(BaseModel):
+    material_id: UUID
+    material_title: str
+    version_id: UUID
+    page_index: int
+    page_label: str | None
+    is_current: bool
+
+
 class LecturerQuestion(QuestionView):
     answer_key: str
     explanation: str
     origin: Literal["ai", "lecturer"]
     status: Literal["draft", "approved", "published", "retired"]
     supersedes_id: UUID | None
+    source: QuestionSource | None = None
+
+
+class GenerateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    material_id: UUID
+    page_from: int = Field(ge=1, strict=True)
+    page_to: int = Field(ge=1, strict=True)
+    count: int = Field(ge=1, le=5, strict=True)
+
+    @model_validator(mode="after")
+    def validate_pages(self) -> Self:
+        if not 0 <= self.page_to - self.page_from <= 29:
+            raise ValueError("Select between one and thirty consecutive pages")
+        return self
+
+
+class GenerateResponse(BaseModel):
+    created: list[LecturerQuestion]
+    requested: int
+    skipped: int
+    model: str
+    prompt_version: Literal["practice-v2"]
 
 
 class StudentQuestion(QuestionView):

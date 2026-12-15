@@ -6,7 +6,7 @@ import { LecturerPractice, StudentPractice } from './Practice';
 import type { LecturerQuestion, StudentQuestion } from './types';
 
 const student: StudentQuestion = { id: 'q1', kind: 'mcq', stem: '1 + 1?', options: ['1', '2'], lesson_id: null, my_attempts: 0, my_last_correct: null };
-const lecturer: LecturerQuestion = { ...student, answer_key: '1', explanation: 'Một cộng một bằng hai.', origin: 'lecturer', status: 'draft', supersedes_id: null };
+const lecturer: LecturerQuestion = { ...student, answer_key: '1', explanation: 'Một cộng một bằng hai.', origin: 'lecturer', status: 'draft', supersedes_id: null, source: null };
 const result = { attempt_id: 'a1', is_correct: true, answer_key: '1', explanation: 'Một cộng một bằng hai.', submitted_at: '2026-11-24T12:00:00Z' };
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 function setup(role: 'student' | 'lecturer', items: StudentQuestion[] | LecturerQuestion[], write?: (path: string, init: RequestInit) => Response | Promise<Response>) {
@@ -17,6 +17,90 @@ function setup(role: 'student' | 'lecturer', items: StudentQuestion[] | Lecturer
   return mock;
 }
 afterEach(() => vi.unstubAllGlobals());
+
+function setupGeneration(write: () => Response | Promise<Response>, materials = [{ id: 'm1', title: 'Học liệu một', active_version_id: 'v1' }]) {
+  const mock = vi.fn(async (path: string, init: RequestInit = {}) => {
+    if (init.method) return write();
+    return response(path.endsWith('/materials') ? materials : []);
+  });
+  vi.stubGlobal('fetch', mock);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  render(<QueryClientProvider client={client}><MemoryRouter><LecturerPractice classId="c1" userId="u1" lessons={[]} /></MemoryRouter></QueryClientProvider>);
+  fireEvent.click(screen.getByRole('button', { name: 'AI đề xuất câu hỏi' }));
+  return mock;
+}
+
+it('AI gửi số nguyên, khóa nút chờ, nạp lại danh sách và báo số câu đã tạo', async () => {
+  let finish!: (value: Response) => void;
+  const mock = setupGeneration(() => new Promise<Response>(resolve => { finish = resolve; }));
+  await screen.findByRole('option', { name: 'Học liệu một' });
+  fireEvent.change(screen.getByLabelText('Từ trang'), { target: { value: '2' } });
+  fireEvent.change(screen.getByLabelText('Đến trang'), { target: { value: '8' } });
+  fireEvent.change(screen.getByLabelText('Số câu'), { target: { value: '2' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Tạo câu nháp' }));
+  expect(await screen.findByText('Đang soạn câu hỏi… có thể mất đến một phút')).toHaveAttribute('aria-live', 'polite');
+  expect(screen.getByRole('button', { name: 'Tạo câu nháp' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: 'Hủy' })).toBeDisabled();
+  const [path, init] = mock.mock.calls.find(([, init]) => init?.method)!;
+  expect(path).toBe('/api/classes/c1/practice/generate');
+  expect(JSON.parse(String(init?.body))).toEqual({ material_id: 'm1', page_from: 2, page_to: 8, count: 2 });
+  finish(response({ created: [lecturer, lecturer], requested: 3, skipped: 1, model: 'fake', prompt_version: 'practice-v2' }));
+  expect(await screen.findByText('Đã tạo 2 câu nháp. Bỏ qua 1 đoạn không tạo được câu hợp lệ.')).toBeInTheDocument();
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(mock.mock.calls.filter(([path, init]) => path.includes('/practice?') && !init?.method).length).toBeGreaterThan(1);
+});
+
+it('Esc đóng hộp thoại trong lúc chờ, request vẫn cập nhật danh sách', async () => {
+  let finish!: (value: Response) => void;
+  const mock = setupGeneration(() => new Promise<Response>(resolve => { finish = resolve; }));
+  await screen.findByRole('option', { name: 'Học liệu một' });
+  fireEvent.click(screen.getByRole('button', { name: 'Tạo câu nháp' }));
+  await screen.findByText('Đang soạn câu hỏi… có thể mất đến một phút');
+  fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape', code: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  finish(response({ created: [lecturer], requested: 1, skipped: 0 }));
+  await screen.findByText('Đã tạo 1 câu nháp.');
+  expect(mock.mock.calls.filter(([path, init]) => path.includes('/practice?') && !init?.method).length).toBeGreaterThan(1);
+});
+
+it.each([
+  [200, 'AI chưa tạo được câu hợp lệ từ khoảng trang này. Hãy thử khoảng trang khác.'],
+  [503, 'Trợ giảng AI đang tắt. Thử lại sau.'],
+  [504, 'AI phản hồi quá lâu. Thử lại với ít câu hơn.'],
+  [429, 'AI đang bận. Thử lại sau ít phút.'],
+  [409, 'Nguồn đã được thu hồi.'],
+  [422, 'Không có đoạn phù hợp.'],
+])('AI kết quả %s giữ hộp thoại và hiện thông báo', async (status, message) => {
+  setupGeneration(() => response(status === 200 ? { created: [], requested: 3, skipped: 3 } : { error: { code: status === 422 ? 'no_source_chunks' : 'source_changed', message } }, status));
+  await screen.findByRole('option', { name: 'Học liệu một' });
+  fireEvent.click(screen.getByRole('button', { name: 'Tạo câu nháp' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(message);
+  expect(screen.getByRole('dialog')).toBeInTheDocument();
+});
+
+it('không có học liệu công bố thì khóa tạo câu', async () => {
+  setupGeneration(() => response({}), []);
+  await screen.findByText('Lớp chưa có học liệu đã công bố.');
+  expect(screen.getByRole('button', { name: 'Tạo câu nháp' })).toBeDisabled();
+});
+
+it.each(['draft', 'approved'] as const)('nguồn AI đổi khóa thao tác %s, giữ sửa/xóa và link trang', async status => {
+  setup('lecturer', [{ ...lecturer, origin: 'ai', status, source: { material_id: 'm1', material_title: 'Học liệu một', version_id: 'v1', page_index: 2, page_label: 'iii', is_current: false } }]);
+  const link = await screen.findByRole('link', { name: 'Nguồn: Học liệu một, trang iii' });
+  expect(link).toHaveAttribute('href', '/doc/v1?page=3');
+  expect(link).toHaveAttribute('target', '_blank');
+  expect(screen.getByText('Nguồn đã thay đổi')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: status === 'draft' ? 'Duyệt' : 'Công bố' })).toBeDisabled();
+  expect(screen.getByRole('button', { name: status === 'draft' ? 'Duyệt' : 'Công bố' })).toHaveAttribute('title');
+  expect(screen.getByRole('button', { name: 'Sửa' })).toBeEnabled();
+  expect(screen.getByRole('button', { name: `Xóa câu nháp: ${lecturer.stem}` })).toBeEnabled();
+});
+
+it('SV không có nút AI đề xuất câu hỏi', async () => {
+  setup('student', [student]);
+  await screen.findByText(student.stem);
+  expect(screen.queryByRole('button', { name: 'AI đề xuất câu hỏi' })).not.toBeInTheDocument();
+});
 
 it.each([204, 409])('xóa câu nháp qua xác nhận, kết quả %s', async status => {
   const mock = setup('lecturer', [lecturer], () => status === 204 ? new Response(null, { status }) : response({ error: { code: 'invalid_transition', message: 'Câu hỏi đang được sử dụng.' } }, status));
