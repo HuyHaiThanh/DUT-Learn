@@ -1,6 +1,6 @@
 # DUTLearn — Hợp đồng kỹ thuật v0
 
-Trạng thái: v0.4 (16/11/2026: ngân sách ngữ cảnh prompt, kiểm lại mọi nguồn đã vào prompt, trợ giảng không đưa lượt trước vào prompt, ngưỡng hiệu chỉnh trên bộ dev E-R, chế độ truy xuất của bộ chạy đánh giá; v0.3 09/11/2026: quy tắc chọn ngưỡng có mục tiêu, không streaming, khôi phục dấu cách khi trích xuất, vết truy xuất cho đánh giá; v0.2 01/11: quy tắc khối mã và ngưỡng thiếu căn cứ), chủ sở hữu: Tech Lead. Mọi agent đọc file này trước khi sửa code. Thay đổi hợp đồng phải đề xuất trong báo cáo task, không tự sửa.
+Trạng thái: v0.5 (15/12/2026: §5.4 AI đề xuất câu luyện tập; v0.4 16/11/2026: ngân sách ngữ cảnh prompt, kiểm lại mọi nguồn đã vào prompt, trợ giảng không đưa lượt trước vào prompt, ngưỡng hiệu chỉnh trên bộ dev E-R, chế độ truy xuất của bộ chạy đánh giá; v0.3 09/11/2026: quy tắc chọn ngưỡng có mục tiêu, không streaming, khôi phục dấu cách khi trích xuất, vết truy xuất cho đánh giá; v0.2 01/11: quy tắc khối mã và ngưỡng thiếu căn cứ), chủ sở hữu: Tech Lead. Mọi agent đọc file này trước khi sửa code. Thay đổi hợp đồng phải đề xuất trong báo cáo task, không tự sửa.
 
 ## 1 Ngăn xếp và phiên bản
 
@@ -217,6 +217,12 @@ Bổ sung thao tác sửa/xóa còn thiếu. Chi tiết và test bắt buộc �
 | DELETE | /practice/{id} | lecturer | chỉ `draft`/`approved` chưa có lượt làm, không bị `supersedes_id` trỏ tới; nếu không 409 `invalid_transition` |
 
 Không xóa người dùng (giữ lịch sử học tập; dùng khóa). Mọi thao tác admin ghi `audit_events`, `detail` chỉ có tên trường đã đổi. FK vẫn không cascade (§5.2); vi phạm FK khi xóa trả 409 `*_in_use`, không bao giờ 500.
+
+### 5.4 AI đề xuất câu luyện tập (T21b, 15/12/2026)
+
+`POST /classes/{id}/practice/generate` (lecturer) `{material_id, page_from, page_to, count}`: trang **1-based**, bao gồm hai đầu, tối đa 30 trang; `count` 1–5. Đoạn nguồn lấy qua `scoped_chunks` (I2) thuộc `active_version` của học liệu, `kind=text`, `token_count ≥ 60`, bỏ đoạn đã làm nguồn cho câu AI chưa `retired`; rải đều theo `ordinal`. Mỗi đoạn một lần gọi LLM (prompt `practice-v1`, JSON một câu trắc nghiệm 4 phương án), phân tích tất định, câu không hợp lệ bị bỏ (`skipped`), không gọi lại. Phương án được trộn tất định theo `chunk.id`. Sau khi sinh kiểm lại version nguồn (409 `source_changed`); lỗi LLM hoặc nguồn đổi → không lưu câu nào. Câu lưu `origin=ai`, `status=draft`, `source_chunk_id`, `source_version_id`, `lesson_id` của học liệu. Response `{created, requested, skipped, model, prompt_version}`. Lỗi riêng: 409 `material_not_published`, 422 `no_source_chunks`.
+
+`LecturerQuestion` thêm `source {material_id, material_title, version_id, page_index, page_label, is_current} | null`; SV không có trường này. `approve`/`publish` câu AI có nguồn không còn hiệu lực → 409 `source_changed`; câu đã công bố không tự gỡ. Chi tiết ở `docs/engineering/tasks/T21b.md`.
 
 ## 6 Ingest
 
