@@ -342,3 +342,17 @@ Bằng chứng (project riêng `dut_rv2`, cổng DB 5441, API 8141, web 8181; đ
 - Kiểm thật (project `dut_rv3o`, đã `down -v`): build đạt, image 1,89 GB, ba dịch vụ healthy, `torch 2.15.0+cpu`. Sửa một ký tự hash → uv từ chối cài vì hash không khớp; phiên bản ghim khác lock → bước kiểm phiên bản thất bại.
 - Nginx: `/api/classes/*/practice/generate` chờ 5 × (timeout + hàng đợi) + 30 s = 631 s mặc định; các API khác 151 s (đọc từ `default.conf` trong container).
 - `AppQueryClient` chỉ hủy các query sắp được refetch, và không hủy khi `refetchType: 'none'` hoặc `cancelRefetch: false`. Có 3 test mới; cả 3 thất bại với bản cũ.
+
+## Nghiệm thu RV3b + RV3f (16/12/2026)
+
+Đợt sửa sau khi Codex review lại RV1 và RV2 (chỉ đọc). Brief: `docs/engineering/tasks/RV3b.md`, `RV3f.md`. Không hoãn mục nào. Một ý không sửa: `--force` của khôi phục vẫn cho phép ghi đè DB đang chạy, vì đó là chủ đích đã ghi ở trên.
+
+- **RV3b (máy chủ):** tạo, sửa, xóa câu luyện tập và `/reprocess` nay khóa theo đúng thứ tự §5.1 rồi kiểm lại vai trò sau khi chờ khóa. Bộ lọc gợi ý chặn hàm C với mọi thứ tự từ khóa khai báo, kể cả `int* f(...)` viết liền. Codex bỏ sót ca này; Tech Lead phát hiện khi thử ca biên và đã sửa.
+- **RV3f (web/vận hành):** đổi trang khi đang xem nguồn vẫn giữ phiên trợ giảng gốc và đích "Quay lại". `build_space.ps1` kiểm mọi cây nguồn trước khi chép; gặp junction hoặc symlink thì từ chối, và robocopy có thêm `/XJ`.
+- **Kiểm thật trên nhánh tích hợp `int/RV3` (= RV3b + RV3f + RV3o):**
+  - pytest trên PostgreSQL: 944 passed, 3 skipped. ruff và mypy đạt.
+  - `test_rv1_races.py` đạt 80/80 trong 7 lượt liên tiếp. 15 test đồng thời mới đều thất bại trên mã cũ.
+  - E-S 45/45.
+  - Vitest 319/319; lint, typecheck và build đạt. 3 test Reader mới và 3 test `AppQueryClient` mới đều thất bại trên mã cũ.
+  - `test_build_space.ps1`: 9 ca cũ đạt. Junction trong nguồn bị từ chối, đích rỗng và đích đã có dữ liệu đều giữ nguyên. Ca file symlink bị bỏ qua vì cần quyền Administrator.
+  - E2E 20/20, ba lượt liên tiếp.
