@@ -72,3 +72,35 @@ def test_student_cannot_open_lecturer_message_citation(monkeypatch):
     with pytest.raises(APIError) as error:
         service.open_citation(db, user, citation.id)
     assert error.value.status_code == 410 and error.value.code == "source_revoked"
+
+
+@pytest.mark.parametrize("has_citation", [False, True])
+def test_uncited_prompt_version_is_revalidated_without_db(monkeypatch, has_citation):
+    db = Mock(spec=Session)
+    user = User(id=uuid4())
+    session = ChatSession(id=uuid4(), user_id=user.id, class_id=uuid4())
+    cited, uncited = uuid4(), uuid4()
+    message = ChatMessage(
+        id=uuid4(),
+        session_id=session.id,
+        role="assistant",
+        asker_role="student",
+        mode="answer",
+        model="fake",
+        content="Original",
+        status="ok",
+        created_at=datetime.now(UTC),
+        source_version_ids=[uncited],
+    )
+    citation = Citation(id=uuid4(), message_id=message.id, version_id=cited)
+    db.scalars.side_effect = [[message], [citation] if has_citation else []]
+    monkeypatch.setattr(service, "owned_session", lambda *args: session)
+    monkeypatch.setattr(service, "class_role", lambda *args: "student")
+    valid = Mock(return_value={cited} if has_citation else set())
+    monkeypatch.setattr(service, "versions_still_valid", valid)
+    response = service.list_messages(db, user, session.id)[0]
+    assert valid.call_args.kwargs["version_ids"] == (
+        {cited, uncited} if has_citation else {uncited}
+    )
+    assert response.status == "source_withdrawn" and response.content is None
+    assert response.citations == [] and message.content == "Original"

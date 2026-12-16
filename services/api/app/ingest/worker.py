@@ -20,7 +20,7 @@ from app.materials.storage import LocalStorage, Storage
 from app.rag.embedder import E5Embedder, Embedder
 
 logger = logging.getLogger(__name__)
-INTERRUPTED = "Xử lý bị gián đoạn, hãy xử lý lại."
+INTERRUPTED = "Xử lý quá 30 phút hoặc bị gián đoạn, hãy xử lý lại."
 
 
 class IngestWorker:
@@ -41,19 +41,29 @@ class IngestWorker:
 
     def recover_stale(self) -> int:
         with self.session_factory() as db, db.begin():
-            ids = db.scalars(
-                update(MaterialVersion)
-                .where(
+            claims = db.execute(
+                select(MaterialVersion.id, MaterialVersion.processing_started_at).where(
                     MaterialVersion.status == "processing",
                     MaterialVersion.processing_started_at
                     < datetime.now(UTC) - timedelta(minutes=30),
                 )
-                .values(status="failed", error=INTERRUPTED)
-                .returning(MaterialVersion.id)
             ).all()
-            for version_id in ids:
-                db.execute(delete(Chunk).where(Chunk.version_id == version_id))
-        return len(ids)
+            recovered = 0
+            for version_id, claimed_at in claims:
+                changed = db.scalar(
+                    update(MaterialVersion)
+                    .where(
+                        MaterialVersion.id == version_id,
+                        MaterialVersion.status == "processing",
+                        MaterialVersion.processing_started_at == claimed_at,
+                    )
+                    .values(status="failed", error=INTERRUPTED)
+                    .returning(MaterialVersion.id)
+                )
+                if changed is not None:
+                    db.execute(delete(Chunk).where(Chunk.version_id == version_id))
+                    recovered += 1
+        return recovered
 
     def claim(self, version_id: UUID) -> datetime | None:
         with self.session_factory() as db, db.begin():
@@ -160,6 +170,7 @@ class IngestWorker:
             return False
 
     def scan_once(self) -> None:
+        self.recover_stale()
         with self.session_factory() as db:
             ids = db.scalars(
                 select(MaterialVersion.id)

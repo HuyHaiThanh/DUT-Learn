@@ -274,6 +274,7 @@ def test_evidence_gate_does_not_call_llm(tutor, empty):
     assert response.json()["status"] == "insufficient_evidence"
     assert response.json()["answer"] == INSUFFICIENT
     assert response.json()["citations"] == [] and tutor.fake.messages == []
+    assert tutor.db.get(ChatMessage, UUID(response.json()["message_id"])).source_version_ids == []
 
 
 @pytest.mark.parametrize(
@@ -618,6 +619,49 @@ def test_migration_roundtrip(test_engine):
             for c in inspector.get_columns("chat_messages", schema=schema)
             if c["name"] == "content"
         )["nullable"]
+        sources = next(
+            c
+            for c in inspect(connection).get_columns("chat_messages", schema=schema)
+            if c["name"] == "source_version_ids"
+        )
+        assert not sources["nullable"] and "{}" in sources["default"]
+        command.downgrade(config, "-1")
+        assert "source_version_ids" not in {
+            c["name"] for c in inspect(connection).get_columns("chat_messages", schema=schema)
+        }
+        uid, cid, class_id, sid = [uuid4() for _ in range(4)]
+        connection.execute(
+            text(
+                "INSERT INTO users (id, email, full_name, password_hash) "
+                "VALUES (:id, 'sources@example.test', 'Synthetic', 'unused')"
+            ),
+            {"id": uid},
+        )
+        connection.execute(
+            text("INSERT INTO courses (id, code, name) VALUES (:id, 'SOURCES', 'Synthetic')"),
+            {"id": cid},
+        )
+        connection.execute(
+            text(
+                "INSERT INTO classes (id, course_id, code, term) VALUES (:id, :course, 'A', 'test')"
+            ),
+            {"id": class_id, "course": cid},
+        )
+        connection.execute(
+            text("INSERT INTO chat_sessions (id, user_id, class_id) VALUES (:id, :user, :class)"),
+            {"id": sid, "user": uid, "class": class_id},
+        )
+        connection.execute(
+            text(
+                "INSERT INTO chat_messages (session_id, role, asker_role, mode, content, status, "
+                "retriever, model, prompt_version, latency_ms, request_id) VALUES "
+                "(:sid, 'assistant', 'student', 'answer', 'Legacy', 'ok', "
+                "'dense', 'fake', 'v1', 0, 'rv1')"
+            ),
+            {"sid": sid},
+        )
+        command.upgrade(config, "head")
+        assert connection.scalar(text("SELECT source_version_ids FROM chat_messages")) == []
         command.downgrade(config, "0003_lessons_materials")
         assert "chat_sessions" not in inspect(connection).get_table_names(schema=schema)
         command.upgrade(config, "head")
@@ -729,6 +773,76 @@ def test_hint_emptied_has_limitation(tutor):
     data = tutor.post(mode="hint").json()
     assert data["answer"] == EMPTIED and data["limitation"] == LIMITATION
     assert data["citations"] == []
+
+
+@pytest.mark.parametrize("citation", [False, True])
+@pytest.mark.parametrize("change", ["revoke", "visibility"])
+def test_uncited_prompt_source_withdraws_history(tutor, citation, change):
+    tutor.fake.response = "Nội dung tổng hợp" + (" [1]" if citation else "")
+    data = tutor.post(material_id=str(tutor.materials[0].id)).json()
+    stored = tutor.db.get(ChatMessage, UUID(data["message_id"]))
+    assert set(stored.source_version_ids) == {v.id for v in tutor.versions}
+    assert all(c["version_id"] != str(tutor.versions[1].id) for c in data["citations"])
+    tutor.actor[0] = 1
+    if change == "revoke":
+        result = tutor.client.post(
+            f"/api/material-versions/{tutor.versions[1].id}/revoke", headers={"X-DUT-CSRF": "1"}
+        )
+    else:
+        result = tutor.client.patch(
+            f"/api/materials/{tutor.materials[1].id}",
+            headers={"X-DUT-CSRF": "1"},
+            json={"visibility": "lecturers"},
+        )
+    assert result.status_code == 200, result.text
+    tutor.actor[0] = 0
+    hidden = tutor.messages(data["session_id"]).json()[1]
+    assert hidden["status"] == "source_withdrawn" and hidden["content"] is None
+    assert hidden["citations"] == []
+    # Pre-0008 rows have no record of uncited sources: retain the known limitation.
+    stored.source_version_ids = []
+    tutor.db.commit()
+    legacy = tutor.messages(data["session_id"]).json()[1]
+    assert legacy["status"] == "ok" and legacy["content"] == data["answer"]
+
+
+def test_prompt_versions_are_distinct_and_not_exposed_in_response(tutor):
+    first = tutor.chunks[0]
+    tutor.db.add(
+        Chunk(
+            version_id=first.version_id,
+            ordinal=1,
+            kind="text",
+            page_index=0,
+            page_index_end=0,
+            char_start=0,
+            char_end=10,
+            text="Extra source",
+            token_count=3,
+            embedding=first.embedding,
+        )
+    )
+    tutor.db.commit()
+    data = tutor.post().json()
+    assert tutor.fake.messages[-1][1]["content"].count('<nguon so="') == 3
+    stored = tutor.db.get(ChatMessage, UUID(data["message_id"]))
+    assert len(stored.source_version_ids) == 2
+    assert set(stored.source_version_ids) == {v.id for v in tutor.versions}
+    assert "source_version_ids" not in data
+
+
+def test_qualified_hint_function_is_filtered_before_storage(tutor):
+    tutor.fake.response = (
+        "Gợi ý 1: Hãy tìm điều kiện dừng [1].\n"
+        "static inline unsigned long f(int n)\n{\nif (n) { ++n; }\nreturn n;\n}"
+    )
+    response = tutor.post(mode="hint")
+    assert response.status_code == 200, response.text
+    data = response.json()
+    stored = tutor.db.get(ChatMessage, UUID(data["message_id"]))
+    assert stored.content == data["answer"]
+    assert tutor.messages(data["session_id"]).json()[1]["content"] == stored.content
+    assert not any(token in stored.content for token in ("return", "++n", "{", "static"))
 
 
 def test_answer_prompt_snapshot_and_hint_rules():

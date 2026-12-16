@@ -11,8 +11,8 @@ from app.assignments.models import Assignment
 from app.auth.models import AuditEvent, User
 from app.auth.security import hash_password
 from app.auth.service import lock_credentials, revoke_sessions
+from app.courses.locking import recheck_admin
 from app.courses.models import Class, ClassMember, Course, Lesson
-from app.deps import refresh_admin
 from app.errors import APIError
 from app.materials.models import Material
 from app.practice.models import PracticeQuestion
@@ -52,16 +52,22 @@ def commit_change(db: Session, code: str = "conflict", message: str | None = Non
 
 def update_user(db: Session, actor: User, user_id: UUID, data: UserUpdate) -> User:
     changes = data.model_dump(exclude_unset=True)
-    if {"system_role", "is_active"} & changes.keys():
-        db.execute(text(ADMIN_SET_LOCK))
-    refresh_admin(db, actor)
+    db.execute(text(ADMIN_SET_LOCK))
     target = db.get(User, user_id, populate_existing=True)
     if target is None:
         raise HTTPException(404)
     if "is_active" in changes:
         lock_credentials(db, target.email)
-        refresh_admin(db, actor)
         db.refresh(target)
+    target = db.scalar(
+        select(User)
+        .where(User.id == user_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    )
+    if target is None:
+        raise HTTPException(404)
+    recheck_admin(db, actor)
     loses_admin = changes.get("system_role", target.system_role) != "admin" or not changes.get(
         "is_active", target.is_active
     )
@@ -87,12 +93,13 @@ def update_user(db: Session, actor: User, user_id: UUID, data: UserUpdate) -> Us
 
 
 def reset_password(db: Session, actor: User, user_id: UUID, password: str) -> None:
+    db.execute(text(ADMIN_SET_LOCK))
     target = db.get(User, user_id)
     if target is None:
         raise HTTPException(404)
     lock_credentials(db, target.email)
-    refresh_admin(db, actor)
-    db.refresh(target)
+    db.refresh(target, with_for_update=True)
+    recheck_admin(db, actor)
     target.password_hash = hash_password(password)
     revoke_sessions(db, target.id)
     audit_change(db, actor, target.id, "user", "reset_password", ["password"])
@@ -102,6 +109,8 @@ def reset_password(db: Session, actor: User, user_id: UUID, password: str) -> No
 def patch_record(
     db: Session, actor: User, record: Course | Class, data: CourseUpdate | ClassUpdate
 ) -> None:
+    db.refresh(record, with_for_update=True)
+    recheck_admin(db, actor)
     changes = {
         name: value
         for name, value in data.model_dump(exclude_unset=True).items()
@@ -128,6 +137,8 @@ def patch_record(
 
 
 def delete_record(db: Session, actor: User, record: Course | Class) -> None:
+    db.refresh(record, with_for_update=True)
+    recheck_admin(db, actor)
     if isinstance(record, Course):
         references: list[Any] = [Class.course_id == record.id]
         kind, message = "course", "Học phần còn lớp học phần; không thể xóa."
@@ -164,6 +175,7 @@ def update_member(
     )
     if member is None:
         raise HTTPException(404)
+    recheck_admin(db, actor)
     changed = member.role != data.role
     member.role = data.role
     audit_change(db, actor, member.id, "class_member", "change_role", ["role"] if changed else [])
@@ -178,6 +190,7 @@ def save_created(
     try:
         db.add(record)
         db.flush()
+        recheck_admin(db, actor)
         db.add(
             AuditEvent(
                 actor_id=actor.id,
@@ -197,6 +210,11 @@ def save_created(
 
 
 def audit_deleted(db: Session, actor: User, target_id: UUID, target_type: str) -> None:
+    if target_type == "class_member":
+        member = db.scalar(select(ClassMember).where(ClassMember.id == target_id).with_for_update())
+        if member is None:
+            raise HTTPException(404)
+    recheck_admin(db, actor)
     db.add(
         AuditEvent(
             actor_id=actor.id,

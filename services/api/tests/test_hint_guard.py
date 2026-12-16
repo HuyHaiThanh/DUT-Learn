@@ -184,3 +184,43 @@ def test_removed_citations_are_not_parsed():
     result = enforce_hint("Gợi ý 1: Hãy tự thử [1].\n```c\nreturn 1; [2]\n```")
     assert parse_citations(result.text, 2)[1] == [1]
     assert parse_citations(enforce_hint("```[2]```").text, 2)[1] == []
+
+
+@pytest.mark.parametrize(
+    "signature",
+    [
+        "static int f(int n)",
+        "inline int f(int n)",
+        "extern int f(int n)",
+        "const unsigned long f(int n)",
+        "signed short f(int n)",
+        "struct Node *f(int n)",
+        "int *f(int n)",
+        "char **g(int n)",
+        "static\ninline\nunsigned long long\nf(\nint n\n)",
+    ],
+)
+@pytest.mark.parametrize("multiline", [False, True])
+def test_qualified_c_functions_are_removed(signature, multiline):
+    body = (
+        "{\n  if (n) { ++n; }\n  /* dấu } không kết thúc hàm */\n  return n;\n}"
+        if multiline
+        else "{ if (n) { ++n; } return n; }"
+    )
+    result = enforce_hint("Gợi ý 1: Hãy tìm điều kiện dừng [1].\n" + signature + " " + body)
+    assert "unfenced_code" in result.actions and REMOVED in result.text
+    assert not any(token in result.text for token in ("return", "++n", "{", "}", "static"))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Gợi ý 1: Xem phần tử `a[i]` [1].",
+        "Gợi ý 1: Kiểm tra liên kết `p->next` [1].",
+        "Consider the unsigned integer and the long function name.",
+        "Gợi ý 1: Hàm static có phạm vi trong tệp; hãy tự xét điều kiện dừng [1].",
+    ],
+)
+def test_qualified_function_guard_keeps_prose_and_short_inline(text):
+    result = enforce_hint(text)
+    assert result.text == text and result.actions == []

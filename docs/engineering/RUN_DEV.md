@@ -294,3 +294,13 @@ Kiểm tra tĩnh: `npm run lint`, `npm run typecheck`, `npm test`,
 - `--profile full up -d --build` trên project riêng (cổng DB 5439, API 8120, web 8090): build 16 phút lần đầu. Ba dịch vụ healthy; web 200; `/api` qua nginx hoạt động. Lần hỏi đầu tải E5 vào volume `hf_cache` (58 s), các lần sau dùng cache. Container gọi được Ollama native qua `host.docker.internal` (`llm: true`), trong khi Ollama vẫn chỉ nghe ở 127.0.0.1. `docker restart` API: healthy lại sau khoảng 9 s.
 - Image API không chứa `.env`, `tests/`, `/data` hay trọng số model. Image web chỉ chứa file tĩnh.
 - Hạn chế: image API 9,4 GB vì torch kèm CUDA (embedding chỉ cần CPU). Có thể giảm bằng torch bản CPU nếu cần chép image sang máy khác. Bản demo chính vẫn chạy native.
+
+## Bằng chứng nghiệm thu RV1b (16/12/2026)
+
+Sửa sau review sâu phía máy chủ (hợp đồng v0.6). Chạy ngoài sandbox trên PostgreSQL 16 thật:
+
+- `uv run pytest` toàn bộ (DB test riêng): 903 ca; 4 ca `test_lecturer_history_hidden_after_demotion` lộ lỗi `recheck_admin` gọi `db.refresh()` trên đối tượng người dùng thuộc session khác → sửa để kiểm hàng `users` vừa đọc dưới khóa chia sẻ; chạy lại `test_tutor.py`, `test_rv1_races.py`, `test_admin_crud.py`: 174 đạt.
+- `tests/test_rv1_races.py` (hai session, barrier, `lock_timeout`) chạy lặp 5 lần: 65/65 đạt mỗi lần, không treo, không deadlock.
+- E-S: `uv run python ../../evals/safety/run_es.py` → **45/45 đạt** (thêm ES-E05, ES-F04, ES-C06); `test_run_es.py` 35 đạt.
+- Migration `0008_chat_message_sources`: `upgrade head` → `downgrade -1` (về 0007) → `upgrade head`; cột `source_version_ids uuid[] NOT NULL DEFAULT '{}'`.
+- `ruff check`, `ruff format --check` (116 tệp), `mypy app` (75 tệp): đạt.

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.auth.models import User
 from app.config import Settings
-from app.courses.models import Lesson
+from app.courses.models import Class, ClassMember, Lesson
 from app.deps import class_role, require_class_member
 from app.errors import APIError
 from app.materials.models import Chunk, Material, MaterialVersion
@@ -66,6 +66,39 @@ def owned_session(db: Session, user: User, session_id: UUID) -> ChatSession:
     return session
 
 
+def lock_answer_sources(
+    db: Session, user: User, class_id: UUID, asker_role: str, version_ids: set[UUID]
+) -> None:
+    # Writers use the same order: class, membership, then sorted materials. Hold
+    # these locks through persistence, never during the model call.
+    status = db.scalar(select(Class.status).where(Class.id == class_id).with_for_update(read=True))
+    role = db.scalar(
+        select(ClassMember.role)
+        .where(ClassMember.class_id == class_id, ClassMember.user_id == user.id)
+        .with_for_update(read=True)
+    )
+    list(
+        db.scalars(
+            select(Material.id)
+            .join(MaterialVersion, MaterialVersion.material_id == Material.id)
+            .where(MaterialVersion.id.in_(version_ids))
+            .order_by(Material.id)
+            .with_for_update(read=True, of=Material)
+        )
+    )
+    if (
+        status != "open"
+        or role != asker_role
+        or versions_still_valid(db, user=user, class_id=class_id, version_ids=version_ids)
+        != version_ids
+    ):
+        raise APIError(
+            409,
+            "source_changed",
+            "Học liệu hoặc quyền truy cập vừa thay đổi trong lúc trả lời. Hãy hỏi lại.",
+        )
+
+
 def ask(
     db: Session,
     *,
@@ -114,8 +147,6 @@ def ask(
             lesson_id=data.lesson_id,
             material_id=data.material_id,
         )
-        db.add(session)
-        db.flush()
     user_created = datetime.now(UTC)
     retrieved_at = perf_counter()
     retrieval = retriever.retrieve(
@@ -138,12 +169,14 @@ def ask(
     ordinals: list[int] = []
     model = settings.llm_model
     limitation = None
+    source_version_ids: set[UUID] = set()
     threshold = (
         settings.min_score_dense if retrieval.retriever == "dense" else settings.min_score_hybrid
     )
     if passes_evidence_gate(retrieval, threshold):
         try:
             retrieval, messages, tokens = fit_prompt(retrieval, data.question, data.mode, settings)
+            source_version_ids = {h.version_id for h in retrieval.hits if h.used_in_prompt}
             llm_started = perf_counter()
             try:
                 result = llm.generate(
@@ -155,16 +188,6 @@ def ask(
             prompt_eval_count = result.prompt_tokens
             logger.info("tutor request_id=%s prompt_eval_count=%s", request_id, prompt_eval_count)
             used = [h for h in retrieval.hits if h.used_in_prompt]
-            version_ids = {h.version_id for h in used}
-            if (
-                versions_still_valid(db, user=user, class_id=data.class_id, version_ids=version_ids)
-                != version_ids
-            ):
-                raise APIError(
-                    409,
-                    "source_changed",
-                    "Học liệu vừa được thay đổi hoặc thu hồi trong lúc trả lời. Hãy hỏi lại.",
-                )
             if not result.text.lstrip().startswith("KHONG_DU_CAN_CU"):
                 generated = result.text
                 if data.mode == "hint":
@@ -178,9 +201,13 @@ def ask(
                 status = "ok"
                 if not ordinals:
                     limitation = LIMITATION
+            lock_answer_sources(db, user, data.class_id, asker_role, source_version_ids)
         except (APIError, LLMError) as exc:
             error = exc
             status = "error"
+    # Delaying the insert also avoids holding FK row locks throughout generation.
+    db.add(session)
+    db.flush()
     metadata = dict(
         session_id=session.id,
         asker_role=asker_role,
@@ -201,6 +228,7 @@ def ask(
         content=None if error else answer,
         status=status,
         error_code=error.code if error else None,
+        source_version_ids=sorted(source_version_ids),
         created_at=datetime.now(UTC),
     )
     db.add(assistant)
@@ -322,7 +350,7 @@ def list_messages(db: Session, user: User, session_id: UUID) -> list[MessageResp
                 select(Citation).where(Citation.message_id == message.id).order_by(Citation.ordinal)
             )
         )
-        ids = {c.version_id for c in citations}
+        ids = {c.version_id for c in citations} | set(message.source_version_ids or [])
         withdrawn = (
             message.role == "assistant"
             and student

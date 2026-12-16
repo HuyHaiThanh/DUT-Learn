@@ -245,10 +245,78 @@ def test_startup_recovers_stale_processing_only(job, material_db):
     version = material_db.get(MaterialVersion, version_id)
     assert version.status == "failed" and version.error == INTERRUPTED
     assert worker.recover_stale() == 0
+
     version.status = "processing"
     version.processing_started_at = datetime.now(UTC)
     material_db.commit()
     assert worker.recover_stale() == 0
+
+
+def test_periodic_scan_recovers_claim_after_restart_window(
+    job, material_db, db_client, monkeypatch
+):
+    import app.ingest.worker as module
+
+    worker, version_id = job
+    started = datetime.now(UTC)
+    version = material_db.get(MaterialVersion, version_id)
+    version.status = "processing"
+    version.processing_started_at = started
+    material_db.commit()
+
+    class Clock:
+        current = started + timedelta(minutes=10)
+
+        @classmethod
+        def now(cls, tz):
+            return cls.current
+
+    monkeypatch.setattr(module, "datetime", Clock)
+    assert worker.recover_stale() == 0  # API restarted before the expiry window.
+    worker.scan_once()
+    material_db.refresh(version)
+    assert version.status == "processing"
+    assert (
+        db_client.post(f"/api/material-versions/{version_id}/reprocess", headers=CSRF).status_code
+        == 409
+    )
+    Clock.current = started + timedelta(minutes=31)
+    worker.scan_once()
+    material_db.refresh(version)
+    assert version.status == "failed" and version.error == INTERRUPTED
+    response = db_client.post(f"/api/material-versions/{version_id}/reprocess", headers=CSRF)
+    assert response.status_code == 200 and response.json()["status"] == "uploaded"
+
+
+def test_stale_recovery_does_not_overwrite_replaced_claim(job, material_db, test_engine):
+    from sqlalchemy import Select, update
+
+    worker, version_id = job
+    version = material_db.get(MaterialVersion, version_id)
+    version.status = "processing"
+    version.processing_started_at = datetime.now(UTC) - timedelta(minutes=31)
+    material_db.commit()
+    chunk_id = stale_chunk(material_db, version_id)
+    fresh_claim = datetime.now(UTC)
+
+    class RecoverySession(Session):
+        def execute(self, statement, *args, **kwargs):
+            result = super().execute(statement, *args, **kwargs)
+            if isinstance(statement, Select):
+                with Session(test_engine) as concurrent:
+                    concurrent.execute(
+                        update(MaterialVersion)
+                        .where(MaterialVersion.id == version_id)
+                        .values(processing_started_at=fresh_claim)
+                    )
+                    concurrent.commit()
+            return result
+
+    worker.session_factory = lambda: RecoverySession(test_engine)
+    assert worker.recover_stale() == 0
+    material_db.refresh(version)
+    assert version.status == "processing" and version.processing_started_at == fresh_claim
+    assert [c.id for c in chunks_for(material_db, version_id)] == [chunk_id]
 
 
 def test_two_workers_only_one_can_claim(job, test_engine):

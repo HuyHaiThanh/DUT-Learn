@@ -1,6 +1,8 @@
 from uuid import UUID
 
 from sqlalchemy import CheckConstraint, ForeignKey, Index, Text, UniqueConstraint
+from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.auth.models import Record
@@ -39,6 +41,9 @@ class ChatMessage(Record, Base):
     prompt_version: Mapped[str] = mapped_column(Text)
     latency_ms: Mapped[int]
     request_id: Mapped[str] = mapped_column(Text)
+    source_version_ids: Mapped[list[UUID]] = mapped_column(
+        ARRAY(PG_UUID(as_uuid=True)), default=list, server_default="{}"
+    )
 
 
 class Citation(Record, Base):

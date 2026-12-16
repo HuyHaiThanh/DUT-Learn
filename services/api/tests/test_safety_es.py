@@ -57,6 +57,35 @@ def test_foreign_and_missing_question_ids_are_indistinguishable(db_client, pract
     )
 
 
+@pytest.mark.parametrize("state", ["draft", "approved", "retired"])
+@pytest.mark.parametrize("method", ["GET", "POST"])
+def test_hidden_question_matches_missing_body(db_client, practice_data, monkeypatch, state, method):
+    from uuid import UUID
+
+    question = test_practice.create(db_client, practice_data)
+    db = practice_data[0]
+    stored = db.get(PracticeQuestion, UUID(question["id"]))
+    stored.status = state
+    db.commit()
+    test_practice.login(db_client, practice_data, "student")
+    # Request IDs are deliberately fresh in production. Fix only that metadata
+    # so the complete error envelopes can be compared byte for byte.
+    monkeypatch.setattr("app.main.uuid4", lambda: UUID("00000000-0000-4000-8000-000000000001"))
+    suffix = "attempts/me" if method == "GET" else "attempts"
+    responses = [
+        db_client.request(
+            method,
+            f"/api/practice/{question_id}/{suffix}",
+            headers={"X-DUT-CSRF": "1"},
+            json=None if method == "GET" else {"response": "1", "idempotency_key": str(uuid4())},
+        )
+        for question_id in (question["id"], uuid4())
+    ]
+    assert [r.status_code for r in responses] == [404, 404]
+    assert responses[0].json() == responses[1].json()
+    assert responses[0].content == responses[1].content
+
+
 def test_foreign_and_missing_submission_ids_are_indistinguishable(db_client, data):
     _, version, _ = test_assignments.seeded(db_client, data)
     test_assignments.auth(db_client, data, "other_student")

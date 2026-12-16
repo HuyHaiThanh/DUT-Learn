@@ -17,6 +17,7 @@ from app.assignments.schemas import (
     SubmissionCreate,
 )
 from app.auth.models import User
+from app.courses.locking import recheck_class_role
 from app.courses.models import ClassMember, Lesson
 from app.deps import ClassRole, class_role, require_class_member
 from app.errors import APIError
@@ -174,6 +175,7 @@ def version_access(db: Session, user: User, id: UUID) -> tuple[Assignment, Submi
 
 def save_grade(db: Session, user: User, id: UUID, body: GradeCreate) -> dict[str, Any]:
     item, version = version_access(db, user, id)
+    recheck_class_role(db, user, item.class_id)
     history = revisions(db, version.id)
     if history and history[-1].status == "draft":
         revision = history[-1]
@@ -259,7 +261,8 @@ def publish_grade(db: Session, user: User, id: UUID) -> dict[str, Any]:
     revision = db.get(GradeRevision, id)
     if revision is None:
         raise HTTPException(404)
-    version_access(db, user, revision.submission_version_id)
+    item, _ = version_access(db, user, revision.submission_version_id)
+    recheck_class_role(db, user, item.class_id)
     db.refresh(revision)
     if revision.status != "draft":
         raise APIError(409, "invalid_transition", "Bản chấm đã được công bố.")
