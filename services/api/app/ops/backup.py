@@ -336,6 +336,37 @@ def restore(
         engine = create_engine(url)
         try:
             with engine.connect() as connection:
+                if container:
+                    identity_sql = (
+                        "SELECT system_identifier::text, current_database() "
+                        "FROM pg_control_system()"
+                    )
+                    expected = tuple(connection.execute(text(identity_sql)).one())
+                    argv, env = pg_command("psql", url, container)
+                    observed_identity = (
+                        run(
+                            [
+                                *argv,
+                                "-X",
+                                "-A",
+                                "-t",
+                                "-F",
+                                "\t",
+                                "-v",
+                                "ON_ERROR_STOP=1",
+                                "-c",
+                                identity_sql,
+                            ],
+                            env=env,
+                        )
+                        .decode("utf-8")
+                        .strip()
+                        .split("\t")
+                    )
+                    if len(observed_identity) != 2 or tuple(observed_identity) != expected:
+                        raise BackupError(
+                            "DB trong container không trùng instance và database của URL đích."
+                        )
                 occupied: bool = connection.execute(
                     text("""
                     SELECT EXISTS (

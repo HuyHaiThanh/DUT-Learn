@@ -23,6 +23,8 @@ def completion(messages):
 class Handler(BaseHTTPRequestHandler):
     mode = "ok"
     lock = threading.Lock()
+    release = threading.Event()
+    waiting = threading.Event()
 
     def log_message(self, *_args):
         pass
@@ -39,7 +41,9 @@ class Handler(BaseHTTPRequestHandler):
             pass  # The API deliberately timed out in the slow scenario.
 
     def do_GET(self):
-        if self.path == "/v1/models":
+        if self.path == "/__control":
+            self.reply(200, {"waiting": self.waiting.is_set()})
+        elif self.path == "/v1/models":
             self.reply(200, {"object": "list", "data": [{"id": "e2e-fake", "object": "model"}]})
         else:
             self.reply(404, {"error": "unknown path"})
@@ -51,11 +55,16 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(400, {"error": "invalid JSON"})
             return
         if self.path == "/__control":
-            if data.get("mode") not in {"ok", "down", "slow"}:
+            if data.get("mode") not in {"ok", "down", "slow", "hold"}:
                 self.reply(400, {"error": "invalid mode"})
                 return
             with self.lock:
                 Handler.mode = data["mode"]
+                if Handler.mode == "hold":
+                    Handler.waiting.clear()
+                    Handler.release.clear()
+                else:
+                    Handler.release.set()
             self.reply(200, {"mode": data["mode"]})
             return
         if self.path != "/v1/chat/completions":
@@ -66,6 +75,10 @@ class Handler(BaseHTTPRequestHandler):
         if mode == "down":
             self.reply(503, {"error": {"message": "e2e unavailable"}})
             return
+        if mode == "hold":
+            Handler.waiting.set()
+            Handler.release.wait()
+            Handler.waiting.clear()
         if mode == "slow":
             time.sleep(7)  # E2E sets DUT_LLM_TIMEOUT_S=5.
         self.reply(200, {"id": "e2e", "object": "chat.completion", "model": "e2e-fake",

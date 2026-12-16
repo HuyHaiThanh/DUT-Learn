@@ -15,7 +15,7 @@ function setup({ role = 'student', detail = true, assignment = item, versions = 
   const mock = vi.fn(async (path: string, init: RequestInit = {}) => {
     if (init?.method) return write(path, init);
     if (path === '/api/classes/c1/assignments') return response([assignment]);
-    if (path === '/api/assignments/a1') return response(assignment);
+    if (path === '/api/assignments/a1') return response({ class_id: 'c1', ...assignment });
     if (path === '/api/assignments/a1/submissions/me') return response(versions);
     if (path === '/api/assignments/a1/submissions') return response([{ student: { id: 's1', full_name: 'Nguyễn An', email: 'an@example.test' }, versions: [version], latest_grade: grade }]);
     if (path === '/api/submission-versions/v1') return response({ ...version, revisions: revisions() });
@@ -187,3 +187,11 @@ it('assignment status pills include an icon and visible words', async () => {
   expect(screen.getByText('Hạn nộp: 23:59, 30/11/2099')).toBeInTheDocument();
 });
 
+
+it.each(['student', 'lecturer'] as const)('rejects an assignment from another class for %s', async role => {
+  const mock = setup({ role, assignment: { ...item, class_id: 'c2' } as Assignment });
+  expect(await screen.findByRole('alert')).toHaveTextContent('Không tìm thấy bài tập.');
+  expect(screen.queryByText(item.title)).not.toBeInTheDocument();
+  expect(screen.queryByLabelText('Bài làm')).not.toBeInTheDocument();
+  expect(mock.mock.calls.some(([path]) => path.includes('/submissions'))).toBe(false);
+});

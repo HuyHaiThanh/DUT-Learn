@@ -129,7 +129,13 @@ it('401 khi tải danh sách lớp chuyển về login', async () => {
   expect(await screen.findByRole('button', { name: 'Đăng nhập' })).toBeInTheDocument();
 });
 it('đăng xuất xóa cache và chuyển login', async () => {
-  const fetchMock = mockApi(); vi.stubGlobal('fetch', fetchMock); const client = mount();
+  const base = mockApi(); let loggedOut = false;
+  const fetchMock = vi.fn(async (...args: [string, RequestInit?]) => { const [path] = args;
+    if (path === '/api/auth/logout') loggedOut = true;
+    if (path === '/api/auth/me' && loggedOut) return new Response(JSON.stringify({ code: 'unauthorized' }), { status: 401, headers: { 'Content-Type': 'application/json' } });
+    return base(path);
+  });
+  vi.stubGlobal('fetch', fetchMock); const client = mount();
   const trigger = await screen.findByRole('button', { name: 'Nguyễn An' });
   fireEvent.keyDown(trigger, { key: 'Enter' });
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Đăng xuất' }));

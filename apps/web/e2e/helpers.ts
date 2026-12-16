@@ -80,7 +80,7 @@ export async function cited(page: Page) {
   return sources;
 }
 
-export async function mode(request: APIRequestContext, value: 'ok' | 'down' | 'slow') {
+export async function mode(request: APIRequestContext, value: 'ok' | 'down' | 'slow' | 'hold') {
   const response = await request.post('http://127.0.0.1:11500/__control', { data: { mode: value } });
   expect(response.ok()).toBeTruthy();
 }

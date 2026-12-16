@@ -111,6 +111,17 @@ export function TutorPanel({ context, pageIndex, readingMode = 'pdf' }: { contex
     return () => window.clearInterval(timer);
   }, [pending]);
 
+  function refreshWithdrawn() {
+    request.current?.abort(); request.current = null; setPending(false);
+    historyRequest.current?.abort(); historyLoading.current = true;
+    // Hide all answers conservatively: uncited prompt sources are not in the DTO.
+    setMessages(rows => rows.map(message => message.role === 'assistant'
+      ? { ...message, content: null, citations: [], limitation: null, status: 'source_withdrawn' }
+      : message));
+    setHistory('loading');
+    setHistoryAttempt(n => n + 1);
+  }
+
   async function send(payload: Question, retry = false) {
     if (request.current || historyLoading.current || history !== 'ready' || !payload.question.trim() || Array.from(payload.question).length > 2000) return;
     const controller = new AbortController();
@@ -125,7 +136,10 @@ export function TutorPanel({ context, pageIndex, readingMode = 'pdf' }: { contex
       if (result.status === 'ok') setQuestion(current => current === payload.question ? '' : current);
       setNotice('Trợ giảng đã trả lời.');
     } catch (error) {
-      if (!controller.signal.aborted) { setUnauthorized(isUnauthorized(error)); setFailure({ text: errorText(error), request: payload }); }
+      if (!controller.signal.aborted) {
+        setUnauthorized(isUnauthorized(error)); setFailure({ text: errorText(error), request: payload });
+        if (error instanceof ApiError && [404, 409].includes(error.status)) refreshWithdrawn();
+      }
     } finally {
       if (request.current === controller) { request.current = null; setPending(false); }
     }
@@ -140,11 +154,13 @@ export function TutorPanel({ context, pageIndex, readingMode = 'pdf' }: { contex
       const source = await apiFetch<{ version_id: string; page_index: number; char_start: number; char_end: number }>(`/citations/${citation.id}/open`, { signal: controller.signal, cache: 'no-store' });
       if (!controller.signal.aborted && currentGeneration === generation.current) {
         void sendEvent(context.class_id, 'citation_opened', citation.id); setNotice('');
-        const previous = (location.state as { source?: { returnTo: string; returnMode: 'pdf' | 'text' } } | null)?.source;
-        navigate(`/doc/${source.version_id}?page=${source.page_index + 1}&hl=${source.char_start}-${source.char_end}`, { state: { source: { ordinal: citation.ordinal, returnTo: previous?.returnTo ?? location.pathname + location.search, returnMode: previous?.returnMode ?? readingMode } } });
+        const previous = (location.state as { source?: { returnTo: string; returnMode: 'pdf' | 'text'; tutorVersionId?: string } } | null)?.source;
+        navigate(`/doc/${source.version_id}?page=${source.page_index + 1}&hl=${source.char_start}-${source.char_end}`, { state: { source: { ordinal: citation.ordinal, returnTo: previous?.returnTo ?? location.pathname + location.search, returnMode: previous?.returnMode ?? readingMode, tutorPageIndex: pageIndex, tutorVersionId: previous?.tutorVersionId ?? (location.state as { tutorVersionId?: string } | null)?.tutorVersionId ?? location.pathname.split('/').at(-1) } } });
       }
     } catch (error) {
-      if (!controller.signal.aborted) { setUnauthorized(isUnauthorized(error)); setNotice(error instanceof ApiError && error.status === 410 ? 'Nguồn này đã bị thu hồi hoặc thay thế.' : 'Không kết nối được máy chủ.'); }
+      if (!controller.signal.aborted) {
+        if (error instanceof ApiError && error.status === 410) refreshWithdrawn();
+        setUnauthorized(isUnauthorized(error)); setNotice(error instanceof ApiError && error.status === 410 ? 'Nguồn này đã bị thu hồi hoặc thay thế.' : 'Không kết nối được máy chủ.'); }
     }
   }
 
