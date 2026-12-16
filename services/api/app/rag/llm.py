@@ -4,6 +4,7 @@ import argparse
 import logging
 import math
 import re
+import sys
 import threading
 from collections import deque
 from collections.abc import Iterator
@@ -12,6 +13,7 @@ from concurrent.futures import TimeoutError as FutureTimeout
 from contextlib import contextmanager
 from dataclasses import dataclass
 from functools import lru_cache
+from io import TextIOWrapper
 from time import perf_counter, sleep
 from typing import Any, Literal, Protocol, TypedDict
 from uuid import uuid4
@@ -446,6 +448,10 @@ def get_llm_client() -> OllamaClient:
 
 
 def main() -> int:
+    # Windows redirected streams can default to cp1252, which cannot print Vietnamese.
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, TextIOWrapper):
+            stream.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description="Check or warm the configured Ollama model")
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument("--ping", action="store_true")

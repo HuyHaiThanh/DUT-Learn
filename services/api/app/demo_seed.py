@@ -2,8 +2,10 @@
 
 import argparse
 import os
+import sys
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from io import TextIOWrapper
 from pathlib import Path
 from uuid import UUID
 
@@ -469,6 +471,10 @@ def print_summary(db: Session, classroom: Class, users: dict[str, User]) -> None
 
 
 def main() -> None:
+    # Windows redirected streams can default to cp1252, which cannot print Vietnamese.
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, TextIOWrapper):
+            stream.reconfigure(encoding="utf-8")
     parser = argparse.ArgumentParser(description="Tạo dữ liệu minh họa DUTLearn, chạy lại được.")
     parser.add_argument("--pdf", type=Path, help="Giáo trình PDF có lớp văn bản")
     args = parser.parse_args()
