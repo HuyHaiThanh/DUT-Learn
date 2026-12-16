@@ -188,10 +188,10 @@ export function TutorPanel({ context, pageIndex, readingMode = 'pdf' }: { contex
           {message.citations.length > 0 && <ol className="tutor-sources" aria-label="Nguồn trích dẫn">{message.citations.map(citation => <li key={citation.id}><CitationButton citation={citation} open={open} /> <span>{citation.material_title} · tr. {citation.page_label ?? citation.page_index + 1}</span><p>{citation.excerpt}</p><button className="source-open-button" onClick={() => void open(citation)}>Mở đoạn này</button></li>)}</ol>}
         </>}
       </article>)}
-      {pending && <div className="tutor-waiting" aria-live="polite"><span className="spinner" aria-hidden="true" /><strong>Đang tìm trong học liệu và soạn câu trả lời…</strong><p>Đã chờ {seconds} giây</p><Button variant="outline" onClick={() => { request.current?.abort(); request.current = null; setPending(false); setNotice('Đã hủy chờ kết quả.'); }}>Hủy chờ</Button></div>}
+      {pending && <div className="tutor-waiting"><span className="spinner" aria-hidden="true" /><strong>Đang tìm trong học liệu và soạn câu trả lời…</strong><p>Đã chờ {seconds} giây</p><Button variant="outline" onClick={() => { request.current?.abort(); request.current = null; setPending(false); setNotice('Đã hủy chờ kết quả.'); }}>Hủy chờ</Button></div>}
       <div ref={scrollSpace} className="tutor-scroll-space" aria-hidden="true" />
     </div>
-    <div className={notice === 'Trợ giảng đã trả lời.' ? 'sr-only' : 'tutor-status'} aria-live="polite" aria-atomic="true">{notice}</div>
+    <div className={pending || notice === 'Trợ giảng đã trả lời.' ? 'sr-only' : 'tutor-status'} aria-live="polite" aria-atomic="true">{pending ? 'Đang tìm trong học liệu và soạn câu trả lời…' : notice}</div>
     {failure && <div role="alert" className="tutor-error"><strong><Icon name="alert" />Chưa thể trả lời</strong><p>{failure.text}</p><p>Giữ câu hỏi này và thử gửi lại.</p><Button variant="outline" disabled={pending} onClick={() => void send(failure.request, true)}>Thử lại</Button></div>}
     <form onSubmit={e => { e.preventDefault(); void send({ question, mode, page_index: pageIndex }); }}>
       <Label className="sr-only" htmlFor={`${id}-question`}>Câu hỏi cho trợ giảng</Label>

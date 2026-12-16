@@ -402,3 +402,12 @@ Sau rà soát bảo mật (Codex chỉ đọc). Brief: `docs/engineering/tasks/R
 - Demo seed cần ba mật khẩu khác nhau cho quản trị, giảng viên, sinh viên (`DEMO_LOCAL.md`).
 - Header `nosniff`, `Referrer-Policy: same-origin`, `X-Frame-Options: DENY`, CSP `frame-ancestors 'none'; base-uri 'self'; object-src 'none'` trên nginx và `serve.py` (kể cả 404).
 - Kiểm thật: pytest 1067 passed, 3 skipped; ruff, mypy đạt; Vitest 330/330, lint, typecheck, build đạt; E2E 20/20 trong 3 lượt, thêm 1 lượt sau khi sửa middleware. Compose `--profile full` thật: header có trên `/`, `/api/health`, 404, 403; upload 3 MB không đăng nhập qua nginx trả 401 với cả ID hợp lệ và ID sai. Các test chỉ chạy được với DB đều thất bại trên mã cũ.
+
+## Nghiệm thu RV7 — truy cập và trải nghiệm web (17/12/2026)
+
+Sau rà soát giao diện (Codex chỉ đọc). Brief: `docs/engineering/tasks/RV7.md`. Mục D (chuyển focus sau điều hướng SPA) ghi giới hạn, không sửa.
+
+- Đăng nhập: 429 `auth_busy` (RV6) hiện "Hệ thống đang bận…" và chỉ khóa nút theo `Retry-After` (mặc định 5 s), không còn bị hiểu là khóa 15 phút. 429 không rõ mã hiện thông báo chung và không khóa form.
+- Trình đọc: lỗi tải trang chỉ hiện trong khung tài liệu; trợ giảng và câu hỏi đang soạn được giữ. Lỗi quyền/thu hồi (403/404/410) từ văn bản hoặc PDF vẫn chặn toàn trang (Codex review lại chỉ ra thứ tự ưu tiên; đã sửa, có test bảo vệ — trong jsdom không tái hiện được lỗi trên bản trước).
+- Dialog AI đề xuất câu: đóng bằng Esc vẫn giữ trạng thái chờ/lỗi/0 câu ngoài dialog. Bộ đếm chờ của trợ giảng ra khỏi live region. Đổi mật khẩu: lỗi nối `aria-describedby`, focus trường sai. Luyện tập: lỗi `source_changed`/`invalid_transition` làm mới danh sách. Phương án có khối mã dài không tràn ngang.
+- Kiểm thật: Vitest 345/345 (14 test mới thất bại trên mã cũ); lint, typecheck, build đạt; E2E 20/20 trong 3 lượt, thêm 1 lượt sau sửa review.

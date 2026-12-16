@@ -199,7 +199,9 @@ export function Reader() {
     else closeSource();
   }
   if (isUnauthorized(error) || isUnauthorized(context.error) || isUnauthorized(positionError)) return <LoginRedirect />;
-  if (error) return <div className="state-panel"><p role="alert">{error instanceof ApiError && [403, 404, 410].includes(error.status) ? 'Không mở được tài liệu này. Tài liệu có thể đã bị thu hồi, lớp đã đóng hoặc bạn không còn quyền truy cập.' : 'Không thể tải tài liệu. Vui lòng thử lại.'}</p><Button onClick={() => { setPdfError(null); void query.refetch(); }}>Thử lại</Button><Link to={backTo}>Về lớp</Link></div>;
+  // An access error from either source wins over a transient error from the other one.
+  const accessError = [query.error, mode === 'pdf' ? pdfError : null].find(e => e instanceof ApiError && [403, 404, 410].includes(e.status));
+  if (accessError) return <div className="state-panel"><p role="alert">Không mở được tài liệu này. Tài liệu có thể đã bị thu hồi, lớp đã đóng hoặc bạn không còn quyền truy cập.</p><Button onClick={() => { setPdfError(null); void query.refetch(); }}>Thử lại</Button><Link to={backTo}>Về lớp</Link></div>;
   if (query.isPending && knownCount === 0 && !tutorContext.data) return <p className="state-panel loading-state" role="status"><span className="spinner" aria-hidden="true" />Đang tải tài liệu…</p>;
   const data = query.data;
   const isPdf = (data?.kind ?? (knownPage.versionId === versionId ? knownPage.kind : null)) === 'pdf';
@@ -221,8 +223,9 @@ export function Reader() {
     {positionError != null && !isUnauthorized(positionError) && <p role="status" className="reader-notice">Chưa lưu được vị trí đọc gần nhất.</p>}
     <ReaderLayout tab={tab} setTab={setTab} assistant={tutorContext.data ? <TutorPanel key={tutorContext.data.material_id} context={tutorContext.data} pageIndex={tutorPageIndex} readingMode={viewMode} /> : undefined}>
       {(highlight || source) && <div ref={sourceBar} tabIndex={-1} className="reader-source-bar" role="region" aria-label="Đang xem nguồn"><strong><Icon name="book" />Đang xem nguồn{source?.ordinal ? ` ${source.ordinal}` : ''} · trang {page}</strong><div><button onClick={returnToReading}><Icon name="history" />Về chỗ đang đọc</button><button className="source-answer-back" onClick={() => { setTab('assistant'); requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.tutor-panel textarea')?.focus({ preventScroll: true })); }}>Về câu trả lời</button><button aria-label="Đóng nguồn" onClick={closeSource}><Icon name="close" /></button></div></div>}
-      {viewMode === 'pdf' && <PdfPage key={versionId} versionId={versionId} page={page} zoom={zoom} onError={setPdfError} />}
-      {viewMode === 'text' && (!data ? <p className="state-panel loading-state" role="status"><span className="spinner" aria-hidden="true" />Đang tải tài liệu…</p> : <section ref={textPanel} key={`${location.key}-${highlight}`} className={`reader-text-panel${highlight ? ' source-open' : ''}`} aria-label="Văn bản trang"><p className="metadata">Trang {data.page_label}</p><div className="reader-text"><HighlightedText text={reflowPageText(data.text)} highlight={highlight} /></div></section>)}
+      {error && <div className="state-panel"><p role="alert">Không thể tải tài liệu. Vui lòng thử lại.</p><Button onClick={() => { setPdfError(null); void query.refetch(); }}>Thử lại</Button></div>}
+      {!error && viewMode === 'pdf' && <PdfPage key={versionId} versionId={versionId} page={page} zoom={zoom} onError={setPdfError} />}
+      {!error && viewMode === 'text' && (!data ? <p className="state-panel loading-state" role="status"><span className="spinner" aria-hidden="true" />Đang tải tài liệu…</p> : <section ref={textPanel} key={`${location.key}-${highlight}`} className={`reader-text-panel${highlight ? ' source-open' : ''}`} aria-label="Văn bản trang"><p className="metadata">Trang {data.page_label}</p><div className="reader-text"><HighlightedText text={reflowPageText(data.text)} highlight={highlight} /></div></section>)}
     </ReaderLayout>
   </div>;
 }

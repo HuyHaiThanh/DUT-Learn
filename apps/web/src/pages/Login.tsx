@@ -29,9 +29,12 @@ export function Login() {
       navigate(safePath ? from : homePath(me), { replace: true });
     },
     onError: error => {
-      if (error instanceof ApiError && error.status === 429) {
+      if (error instanceof ApiError && error.status === 429 && ['auth_busy', 'too_many_attempts'].includes(error.code)) {
         const seconds = error.details?.retry_after_seconds;
-        const retrySeconds = typeof seconds === 'number' && Number.isFinite(seconds) && seconds >= 0 ? seconds : 900;
+        const headerSeconds = error.retryAfter?.trim() ? Number(error.retryAfter) : NaN;
+        const retrySeconds = error.code === 'auth_busy'
+          ? Number.isFinite(headerSeconds) && headerSeconds >= 0 ? headerSeconds : 5
+          : typeof seconds === 'number' && Number.isFinite(seconds) && seconds >= 0 ? seconds : 900;
         setLockedUntil(Date.now() + retrySeconds * 1000);
         setRemainingMinutes(Math.ceil(retrySeconds / 60));
       }
@@ -51,8 +54,12 @@ export function Login() {
       if (typeof attempts === 'number' && Number.isInteger(attempts) && attempts >= 0 && attempts <= 3) {
         message += attempts === 0 ? ' Lần sai tiếp theo sẽ tạm khóa đăng nhập 15 phút.' : ` Bạn còn ${attempts} lần thử trước khi bị tạm khóa 15 phút.`;
       }
-    } else if (login.error.status === 429) {
+    } else if (login.error.code === 'auth_busy') {
+      message = login.error.message;
+    } else if (login.error.status === 429 && login.error.code === 'too_many_attempts') {
       message = remainingMinutes > 0 ? `Bạn đã thử quá nhiều lần. Thử lại sau ${remainingMinutes} phút.` : 'Bạn có thể thử đăng nhập lại.';
+    } else if (login.error.status === 429) {
+      message = 'Có quá nhiều yêu cầu. Vui lòng thử lại sau ít phút.';
     }
   }
   const invalidCredentials = login.error instanceof ApiError && login.error.status === 401;

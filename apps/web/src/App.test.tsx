@@ -320,3 +320,24 @@ it('nút phụ dẫn tới mục cách hoạt động', () => {
   expect(document.getElementById('cach-hoat-dong')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Xem một câu trả lời mẫu' })).not.toBeInTheDocument();
 });
+
+it.each([undefined, '3', 'invalid'])('auth_busy preserves the server message and uses a short retry delay: %s', async retryAfter => {
+  vi.useFakeTimers();
+  vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: { code: 'auth_busy', message: 'Hệ thống đang bận, vui lòng thử lại sau ít phút.' } }), { status: 429, headers: retryAfter === undefined ? {} : { 'Retry-After': retryAfter } })));
+  mount('/login'); submit();
+  await act(async () => { await vi.advanceTimersByTimeAsync(50); });
+  expect(screen.getByRole('alert')).toHaveTextContent('Hệ thống đang bận, vui lòng thử lại sau ít phút.');
+  const button = screen.getByRole('button', { name: 'Đăng nhập' });
+  expect(button).toBeDisabled();
+  await act(async () => { await vi.advanceTimersByTimeAsync(retryAfter === '3' ? 2000 : 4000); });
+  expect(button).toBeDisabled();
+  await act(async () => { await vi.advanceTimersByTimeAsync(1000); });
+  expect(button).toBeEnabled();
+});
+
+it('a 429 without a known code shows a generic rate-limit message and does not lock the form', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 429 })));
+  mount('/login'); submit();
+  expect(await screen.findByText('Có quá nhiều yêu cầu. Vui lòng thử lại sau ít phút.')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Đăng nhập' })).toBeEnabled();
+});

@@ -161,3 +161,24 @@ it.each(['next', 'input', 'ArrowRight'] as const)('keeps A session and return af
   await waitFor(() => expect(screen.getByLabelText('Trang')).toHaveValue(2));
   expect(screen.getByText('Lịch sử B')).toBeInTheDocument();
 });
+
+it('keeps the tutor draft after a page failure and retries that page', async () => {
+  const { mock } = setup('/doc/v1?page=1', undefined, true);
+  await screen.findByText('A😀 Nội dung trang');
+  const input = await screen.findByLabelText('Câu hỏi cho trợ giảng');
+  fireEvent.change(input, { target: { value: 'Câu hỏi đang soạn' } });
+  const original = mock.getMockImplementation()!;
+  let pageCalls = 0;
+  mock.mockImplementation(async path => {
+    if (path.endsWith('/pages/1/text') && ++pageCalls === 1) return new Response('{}', { status: 500 });
+    return original(path);
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Trang sau' }));
+  await screen.findByRole('alert');
+  expect(screen.getByLabelText('Câu hỏi cho trợ giảng')).toBe(input);
+  expect(input).toHaveValue('Câu hỏi đang soạn');
+  fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
+  await waitFor(() => expect(pageCalls).toBe(2));
+  await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+  expect(input).toHaveValue('Câu hỏi đang soạn');
+});

@@ -124,7 +124,8 @@ it('khóa gửi trùng, hiện câu hỏi ngay, chờ 3 giây và hủy abort b�
   await ready(); vi.useFakeTimers(); type(); submit();
   expect(within(screen.getByLabelText('Luồng hỏi đáp')).getByText('Giải thích vòng lặp?')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Hỏi' })).toBeDisabled();
-  expect(screen.getByText('Đang tìm trong học liệu và soạn câu trả lời…').closest('[aria-live]')).toHaveAttribute('aria-live', 'polite');
+  // Announced once through the polite status region; the visible waiting text is not live.
+  expect(screen.getAllByText('Đang tìm trong học liệu và soạn câu trả lời…').map(e => e.closest('[aria-live]')?.getAttribute('aria-live'))).toEqual([undefined, 'polite']);
   fireEvent.keyDown(screen.getByLabelText('Câu hỏi cho trợ giảng'), { key: 'Enter', ctrlKey: true });
   expect(fetchMock.mock.calls.filter(([path]) => path === '/api/tutor/ask')).toHaveLength(1);
   await act(async () => { vi.advanceTimersByTime(3000); });
@@ -297,4 +298,16 @@ it('shows embedding unavailable and retries the original question', async () => 
   const requests = fetchMock.mock.calls.filter(([path]) => path === '/api/tutor/ask');
   expect(requests).toHaveLength(2);
   expect(requests[1][1]?.body).toBe(requests[0][1]?.body);
+});
+
+it('keeps live region text stable while the waiting counter advances', async () => {
+  setup({ ask: () => new Promise<Response>(() => {}) }); await ready();
+  vi.useFakeTimers(); type(); submit();
+  await act(async () => { await vi.advanceTimersByTimeAsync(10); });
+  const regions = Array.from(document.querySelectorAll('[aria-live]'));
+  const text = regions.map(region => region.textContent);
+  expect(text.join(' ')).toContain('Đang tìm trong học liệu và soạn câu trả lời…');
+  await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
+  expect(screen.getByText('Đã chờ 3 giây')).toBeInTheDocument();
+  expect(regions.map(region => region.textContent)).toEqual(text);
 });

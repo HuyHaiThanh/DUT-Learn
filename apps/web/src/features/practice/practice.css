@@ -29,7 +29,9 @@
 .practice-radio:has(input:checked) { border-color: var(--brand); background: var(--sky-2); }
 .practice-radio:has(input:focus-visible) { outline: 3px solid var(--hl); outline-offset: 3px; }
 .practice-radio input { accent-color: var(--brand); width: 18px; height: 18px; flex-shrink: 0; }
-.practice-radio .practice-stem { display: inline; }
+.practice-radio .practice-stem { display: block; min-width: 0; }
+.practice-option-content { min-width: 0; flex: 1; }
+.practice-option-content pre { box-sizing: border-box; max-width: 100%; overflow-x: auto; }
 .option-letter { width: 32px; height: 32px; border-radius: 50%; background: var(--sky-2); color: var(--brand); display: grid; place-items: center; font-weight: 800; flex-shrink: 0; }
 .practice-result { padding: 20px; border: 0; border-radius: var(--r-md); }
 .practice-result > p { margin-block: 14px 4px; }

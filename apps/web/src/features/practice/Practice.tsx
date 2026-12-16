@@ -69,6 +69,11 @@ function QuestionActions({ classId, question, lessons }: { classId: string; ques
   const client = useQueryClient();
   const mutation = useMutation({
     mutationFn: (action: 'approve' | 'publish' | 'retire') => apiFetch<LecturerQuestion>(`/practice/${question.id}/${action}`, { method: 'POST' }),
+    onError: async error => {
+      if (error instanceof ApiError && ['source_changed', 'invalid_transition'].includes(error.code)) {
+        await client.invalidateQueries({ queryKey: ['practice', classId] });
+      }
+    },
     onSuccess: async () => { await client.invalidateQueries({ queryKey: ['practice', classId] }); setOpen(false); },
   });
   const stale = question.origin === 'ai' && question.source?.is_current === false;
@@ -136,7 +141,7 @@ function StudentCard({ question }: { question: StudentQuestion }) {
   return <article className="practice-card">
     <div className="practice-labels"><StatusPill tone="sky" icon="clipboard">{question.kind === 'mcq' ? 'Trắc nghiệm' : 'Tự luận ngắn'}</StatusPill><p className="metadata" aria-live="polite">Đã làm {Math.max(count, question.my_attempts)} lần</p></div>{question.kind === 'short' && <div className="practice-prompt"><QuestionStem text={question.stem} /></div>}
     <form onSubmit={e => { e.preventDefault(); submit(); }} aria-label="Trả lời câu luyện tập">
-      {question.kind === 'mcq' ? <fieldset disabled={locked || mutation.isPending}><legend><QuestionStem text={question.stem} /></legend>{question.options?.map((option, i) => <label className="practice-radio" key={i}><input type="radio" name={id} checked={response === String(i)} onChange={() => setResponse(String(i))} /><span className="option-letter" aria-hidden="true">{String.fromCharCode(65 + i)}</span><span><OptionText text={option} /></span></label>)}</fieldset> : <div className="form-field"><Label htmlFor={id}>Câu trả lời</Label><textarea id={id} required maxLength={5000} disabled={locked || mutation.isPending} value={response} onChange={e => setResponse(e.target.value)} /></div>}
+      {question.kind === 'mcq' ? <fieldset disabled={locked || mutation.isPending}><legend><QuestionStem text={question.stem} /></legend>{question.options?.map((option, i) => <label className="practice-radio" key={i}><input type="radio" name={id} checked={response === String(i)} onChange={() => setResponse(String(i))} /><span className="option-letter" aria-hidden="true">{String.fromCharCode(65 + i)}</span><span className="practice-option-content"><OptionText text={option} /></span></label>)}</fieldset> : <div className="form-field"><Label htmlFor={id}>Câu trả lời</Label><textarea id={id} required maxLength={5000} disabled={locked || mutation.isPending} value={response} onChange={e => setResponse(e.target.value)} /></div>}
       {!result && <Button type="submit" disabled={mutation.isPending || !response.trim()}>{mutation.isPending ? 'Đang nộp…' : 'Nộp'}</Button>}
     </form>
     <PracticeError error={mutation.error} />

@@ -22,3 +22,8 @@ it('lỗi proxy không có JSON vẫn thành ApiError', async () => {
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('Bad gateway', { status: 502, headers: { 'X-Request-ID': 'proxy1' } })));
   await expect(apiFetch('/classes')).rejects.toMatchObject({ status: 502, code: 'request_failed', request_id: 'proxy1' });
 });
+
+it('preserves Retry-After on API errors', async () => {
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('{}', { status: 429, headers: { 'Retry-After': '3' } })));
+  await expect(apiFetch('/auth/login')).rejects.toMatchObject({ retryAfter: '3' });
+});

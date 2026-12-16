@@ -48,12 +48,12 @@ export function GenerateDialog({ classId }: { classId: string }) {
   });
   const valid = [pageFrom, pageTo, count].every(Number.isInteger) && pageFrom >= 1 && pageTo >= pageFrom && pageTo - pageFrom <= 29 && count >= 1 && count <= 5;
   return <div className="practice-generate">
-    <Dialog.Root open={open} onOpenChange={next => { setOpen(next); if (next && !pending.current) { mutation.reset(); setEmpty(false); setNotice(''); } }}>
-      <Dialog.Trigger asChild><Button variant="outline" className="practice-ai" disabled={mutation.isPending}>AI đề xuất câu hỏi</Button></Dialog.Trigger>
+    <Dialog.Root open={open} onOpenChange={setOpen}>
+      <Dialog.Trigger asChild><Button variant="outline" className="practice-ai">AI đề xuất câu hỏi</Button></Dialog.Trigger>
       <Dialog.Portal><Dialog.Overlay className="admin-dialog-overlay" /><Dialog.Content className="admin-dialog practice-generate-dialog" aria-busy={mutation.isPending} onInteractOutside={e => { if (mutation.isPending) e.preventDefault(); }}>
         <Dialog.Title className="row-title">AI đề xuất câu hỏi</Dialog.Title>
         <Dialog.Description className="metadata">Chọn học liệu, khoảng trang và số câu cần soạn.</Dialog.Description>
-        <form className="admin-form" onSubmit={e => { e.preventDefault(); if (pending.current || !selected || !valid) return; pending.current = true; setEmpty(false); mutation.mutate(); }}>
+        <form className="admin-form" onSubmit={e => { e.preventDefault(); if (pending.current || !selected || !valid) return; pending.current = true; setEmpty(false); setNotice(''); mutation.mutate(); }}>
           <fieldset disabled={mutation.isPending}>
             <div className="form-field"><Label htmlFor={`${id}-material`}>Học liệu</Label><select id={`${id}-material`} required value={selected} onChange={e => setMaterialId(e.target.value)}>{published.map(m => <option key={m.id} value={m.id}>{m.title}</option>)}</select></div>
             {materials.isPending ? <p role="status">Đang tải học liệu…</p> : !materials.isError && !published.length && <p>Lớp chưa có học liệu đã công bố.</p>}
@@ -70,6 +70,12 @@ export function GenerateDialog({ classId }: { classId: string }) {
         <Dialog.Close asChild><Button variant="outline" disabled={mutation.isPending}>Hủy</Button></Dialog.Close>
       </Dialog.Content></Dialog.Portal>
     </Dialog.Root>
+    {!open && (mutation.isPending || empty || mutation.error) && <div>
+      {mutation.isPending && <p role="status" aria-live="polite">Đang soạn câu hỏi… có thể mất đến một phút</p>}
+      {empty && <p role="alert">AI chưa tạo được câu hợp lệ từ khoảng trang này. Hãy thử khoảng trang khác.</p>}
+      {mutation.error && <p role="alert" className="form-error">{generationError(mutation.error)}</p>}
+      <Button variant="outline" onClick={() => setOpen(true)}>Mở lại đề xuất câu hỏi</Button>
+    </div>}
     {notice && <p role="status">{notice}</p>}
   </div>;
 }

@@ -63,3 +63,17 @@ it.each(['short', '          '])('blocks invalid new passwords: %s', password =>
   fireEvent.submit(screen.getByRole('form', { name: 'Đổi mật khẩu' }));
   expect(fetch).not.toHaveBeenCalled();
 });
+
+it.each(['short', 'mismatch', 'current'])('focuses and describes the invalid password field: %s', async scenario => {
+  setup(scenario === 'current' ? 400 : 204);
+  fireEvent.change(screen.getByLabelText('Mật khẩu hiện tại'), { target: { value: 'old' } });
+  fireEvent.change(screen.getByLabelText('Mật khẩu mới'), { target: { value: scenario === 'short' ? 'short' : 'new-password' } });
+  fireEvent.change(screen.getByLabelText('Nhập lại mật khẩu mới'), { target: { value: scenario === 'mismatch' ? 'different-password' : 'new-password' } });
+  fireEvent.submit(screen.getByRole('form', { name: 'Đổi mật khẩu' }));
+  const alert = await screen.findByRole('alert');
+  const input = screen.getByLabelText(scenario === 'short' ? 'Mật khẩu mới' : scenario === 'mismatch' ? 'Nhập lại mật khẩu mới' : 'Mật khẩu hiện tại');
+  await waitFor(() => expect(input).toHaveFocus());
+  expect(alert.id).not.toBe('');
+  expect(input).toHaveAttribute('aria-describedby', alert.id);
+  expect(input).toHaveAttribute('aria-invalid', 'true');
+});

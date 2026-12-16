@@ -220,3 +220,32 @@ it('tự luận hiển thị đáp án mẫu và ghi chú không chấm tự đ�
   expect(screen.getByText('Đáp án mẫu của GV')).toBeInTheDocument();
   expect(screen.getByText('Câu tự luận không chấm tự động; hãy tự đối chiếu với đáp án mẫu.')).toBeInTheDocument();
 });
+
+it.each([500, 200])('keeps generation result outside the dialog after Escape: %s', async status => {
+  let finish!: (value: Response) => void;
+  setupGeneration(() => new Promise<Response>(resolve => { finish = resolve; }));
+  await screen.findByRole('option', { name: 'Học liệu một' });
+  fireEvent.click(screen.getByRole('button', { name: 'Tạo câu nháp' }));
+  await screen.findByText('Đang soạn câu hỏi… có thể mất đến một phút');
+  fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape', code: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(screen.getByText('Đang soạn câu hỏi… có thể mất đến một phút')).toBeInTheDocument();
+  finish(response(status === 200 ? { created: [], requested: 3, skipped: 3 } : { error: { code: 'request_failed', message: 'Không thể tạo câu hỏi.' } }, status));
+  const message = status === 200 ? 'AI chưa tạo được câu hợp lệ từ khoảng trang này. Hãy thử khoảng trang khác.' : 'Không thể tạo câu hỏi.';
+  expect(await screen.findByRole('alert')).toHaveTextContent(message);
+  fireEvent.click(screen.getByRole('button', { name: 'Mở lại đề xuất câu hỏi' }));
+  expect(screen.getByRole('alert')).toHaveTextContent(message);
+});
+
+it.each(['source_changed', 'invalid_transition'])('refreshes source warnings after a rejected transition: %s', async code => {
+  const source = { material_id: 'm1', material_title: 'Học liệu một', version_id: 'v1', page_index: 0, page_label: '1', is_current: true };
+  const items = [{ ...lecturer, origin: 'ai' as const, source }];
+  const mock = setup('lecturer', items, () => {
+    items[0] = { ...items[0], source: { ...source, is_current: false } };
+    return response({ error: { code, message: 'Nguồn đã thay đổi.' } }, 409);
+  });
+  fireEvent.click(await screen.findByRole('button', { name: 'Duyệt' }));
+  expect(await screen.findByText('Nguồn đã thay đổi')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Duyệt' })).toBeDisabled();
+  expect(mock.mock.calls.filter(([path, init]) => path.includes('/practice?') && !init?.method).length).toBeGreaterThan(1);
+});

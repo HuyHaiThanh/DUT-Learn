@@ -141,3 +141,26 @@ it.each(['PDF', 'Văn bản'])('citation switches to text, focuses and scrolls t
     expect(screen.queryByRole('region', { name: 'Đang xem nguồn' })).not.toBeInTheDocument();
   } finally { Element.prototype.scrollIntoView = originalScroll; }
 });
+
+it('a PDF access error wins over a later transient page-text error', async () => {
+  vi.stubGlobal('innerWidth', 1280);
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  let textStatus = 200;
+  const fetchMock = vi.fn(async (path: string) => {
+    if (path === '/api/auth/me') return new Response(JSON.stringify({ id: 'u1', system_role: 'user', classes: [] }));
+    if (path === '/api/classes') return new Response('[]');
+    if (path.endsWith('/file')) return new Response('', { status: 410 });
+    if (path.includes('/pages/')) return textStatus === 200
+      ? new Response(JSON.stringify({ page_index: 0, page_label: '1', text: 'PDF text', chunks: [] }), { headers: { 'X-Page-Count': '3', 'X-Material-Kind': 'pdf' } })
+      : new Response('{}', { status: textStatus });
+    return new Response('{}', { status: 404 });
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/doc/v1']}><Routes><Route path="/doc/:versionId" element={<Reader />} /></Routes></MemoryRouter></QueryClientProvider>);
+  expect(await screen.findByText(/Không mở được tài liệu này/)).toBeInTheDocument();
+  textStatus = 500;
+  await act(async () => { await client.refetchQueries({ queryKey: ['reader', 'v1'] }); });
+  expect(screen.getByText(/Không mở được tài liệu này/)).toBeInTheDocument();
+  expect(screen.queryByText('Không thể tải tài liệu. Vui lòng thử lại.')).not.toBeInTheDocument();
+});
