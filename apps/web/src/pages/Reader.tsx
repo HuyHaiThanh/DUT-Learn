@@ -161,7 +161,7 @@ export function Reader() {
     if (next < 1 || next > count || next === page) return;
     const search = new URLSearchParams(params);
     search.set('page', String(next)); search.delete('hl');
-    setPdfError(null); setParams(search);
+    setPdfError(null); setParams(search, { state: location.state });
   }
   useEffect(() => {
     function keydown(e: KeyboardEvent) {
@@ -171,12 +171,12 @@ export function Reader() {
         const next = page + (e.key === 'ArrowLeft' ? -1 : 1);
         if (next < 1 || next > count) return;
         e.preventDefault();
-        const search = new URLSearchParams(params); search.set('page', String(next)); search.delete('hl'); setParams(search);
+        const search = new URLSearchParams(params); search.set('page', String(next)); search.delete('hl'); setParams(search, { state: location.state });
       }
     }
     window.addEventListener('keydown', keydown);
     return () => window.removeEventListener('keydown', keydown);
-  }, [count, page, params, setParams, error]);
+  }, [count, page, params, setParams, error, location.state]);
   const highlight = params.get('hl');
   useEffect(() => {
     if (highlight) { setMode('text'); setTab('document'); }
@@ -220,7 +220,7 @@ export function Reader() {
     {data && context.isError && <p role="alert" className="reader-notice">Không tải được ngữ cảnh trợ giảng. <Button variant="outline" onClick={() => void context.refetch()}>Thử lại trợ giảng</Button></p>}
     {positionError != null && !isUnauthorized(positionError) && <p role="status" className="reader-notice">Chưa lưu được vị trí đọc gần nhất.</p>}
     <ReaderLayout tab={tab} setTab={setTab} assistant={tutorContext.data ? <TutorPanel key={tutorContext.data.material_id} context={tutorContext.data} pageIndex={tutorPageIndex} readingMode={viewMode} /> : undefined}>
-      {highlight && <div ref={sourceBar} tabIndex={-1} className="reader-source-bar" role="region" aria-label="Đang xem nguồn"><strong><Icon name="book" />Đang xem nguồn{source?.ordinal ? ` ${source.ordinal}` : ''} · trang {page}</strong><div><button onClick={returnToReading}><Icon name="history" />Về chỗ đang đọc</button><button className="source-answer-back" onClick={() => { setTab('assistant'); requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.tutor-panel textarea')?.focus({ preventScroll: true })); }}>Về câu trả lời</button><button aria-label="Đóng nguồn" onClick={closeSource}><Icon name="close" /></button></div></div>}
+      {(highlight || source) && <div ref={sourceBar} tabIndex={-1} className="reader-source-bar" role="region" aria-label="Đang xem nguồn"><strong><Icon name="book" />Đang xem nguồn{source?.ordinal ? ` ${source.ordinal}` : ''} · trang {page}</strong><div><button onClick={returnToReading}><Icon name="history" />Về chỗ đang đọc</button><button className="source-answer-back" onClick={() => { setTab('assistant'); requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.tutor-panel textarea')?.focus({ preventScroll: true })); }}>Về câu trả lời</button><button aria-label="Đóng nguồn" onClick={closeSource}><Icon name="close" /></button></div></div>}
       {viewMode === 'pdf' && <PdfPage key={versionId} versionId={versionId} page={page} zoom={zoom} onError={setPdfError} />}
       {viewMode === 'text' && (!data ? <p className="state-panel loading-state" role="status"><span className="spinner" aria-hidden="true" />Đang tải tài liệu…</p> : <section ref={textPanel} key={`${location.key}-${highlight}`} className={`reader-text-panel${highlight ? ' source-open' : ''}`} aria-label="Văn bản trang"><p className="metadata">Trang {data.page_label}</p><div className="reader-text"><HighlightedText text={reflowPageText(data.text)} highlight={highlight} /></div></section>)}
     </ReaderLayout>

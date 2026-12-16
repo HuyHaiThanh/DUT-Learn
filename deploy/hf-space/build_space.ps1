@@ -29,6 +29,29 @@ if ($target -eq [IO.Path]::GetPathRoot($Out).TrimEnd('\') -or $target -eq $homeP
 $marker = Join-Path $Out '.dutlearn-space'
 $markerValue = 'DUTLearn Space build output v1'
 
+# Validate every source before creating or clearing the output folder.
+function Assert-SourceTree($path, [string[]]$excludeDirs) {
+    $item = Get-Item -LiteralPath $path -Force
+    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        throw "Từ chối: nguồn chứa liên kết hoặc junction: $($item.FullName)"
+    }
+    foreach ($child in Get-ChildItem -LiteralPath $path -Force) {
+        # Robocopy /XD excludes these directory names at every depth.
+        if ($child.PSIsContainer -and $child.Name -in $excludeDirs) { continue }
+        if ($child.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            throw "Từ chối: nguồn chứa liên kết hoặc junction: $($child.FullName)"
+        }
+        if ($child.PSIsContainer) { Assert-SourceTree $child.FullName $excludeDirs }
+    }
+}
+$copyPlan = @(
+    @{ From = "$repo\services\api"; To = "$Out\services\api"; Dirs = @('.venv', '__pycache__', '.pytest_cache', '.mypy_cache', '.ruff_cache', 'tests', '.codex-build'); Files = @('.env', '.env.*') }
+    @{ From = "$repo\apps\web"; To = "$Out\apps\web"; Dirs = @('node_modules', 'dist', '.codex-build', 'e2e', 'playwright-report', 'test-results', 'coverage', '__pycache__'); Files = @('.env', '.env.*', '*.test.ts', '*.test.tsx', 'playwright.config.ts') }
+    @{ From = "$repo\deploy\hf-space"; To = "$Out\deploy\hf-space"; Dirs = @('__pycache__'); Files = @('test_*.ps1', 'test_*.py') }
+)
+foreach ($tree in $copyPlan) { Assert-SourceTree $tree.From $tree.Dirs }
+
+# Output mutation starts only after all source trees pass preflight.
 if (Test-Path -LiteralPath $Out) {
     if (-not (Test-Path -LiteralPath $Out -PathType Container)) { throw 'Đích không phải thư mục.' }
     $children = @(Get-ChildItem -LiteralPath $Out -Force)
@@ -55,16 +78,14 @@ if (Test-Path -LiteralPath $Out) {
 Set-Content -LiteralPath $marker -Value $markerValue -Encoding UTF8
 
 function Copy-Tree($from, $to, [string[]]$excludeDirs, [string[]]$excludeFiles) {
-    $args = @($from, $to, '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/NP')
+    $args = @($from, $to, '/E', '/XJ', '/NFL', '/NDL', '/NJH', '/NJS', '/NP')
     if ($excludeDirs) { $args += '/XD'; $args += $excludeDirs }
     if ($excludeFiles) { $args += '/XF'; $args += $excludeFiles }
     & robocopy @args | Out-Null
     if ($LASTEXITCODE -ge 8) { throw "Sao chép thất bại: $from" }
 }
 
-Copy-Tree "$repo\services\api" "$Out\services\api" @('.venv', '__pycache__', '.pytest_cache', '.mypy_cache', '.ruff_cache', 'tests', '.codex-build') @('.env', '.env.*')
-Copy-Tree "$repo\apps\web" "$Out\apps\web" @('node_modules', 'dist', '.codex-build', 'e2e', 'playwright-report', 'test-results', 'coverage', '__pycache__') @('.env', '.env.*', '*.test.ts', '*.test.tsx', 'playwright.config.ts')
-Copy-Tree "$repo\deploy\hf-space" "$Out\deploy\hf-space" @('__pycache__') @('test_*.ps1', 'test_*.py')
+foreach ($tree in $copyPlan) { Copy-Tree $tree.From $tree.To $tree.Dirs $tree.Files }
 Push-Location "$repo\services\api"
 try {
     $exportArgs = @('run', 'python', "$PSScriptRoot\export_materials.py", '--out', "$Out\data")
