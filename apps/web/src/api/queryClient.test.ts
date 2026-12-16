@@ -40,3 +40,42 @@ it('AppQueryClient refetches after the write when the first fetch is in flight',
   expect(calls).toBe(2);
   expect(data).toEqual(['old', 'new']);
 });
+
+async function inFlight(client: QueryClient, enabledObserver: boolean) {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  let calls = 0;
+  const queryFn = async () => { calls += 1; await gate; return calls; };
+  const observer = new QueryObserver(client, { queryKey: ['k'], queryFn, enabled: enabledObserver });
+  const unsubscribe = observer.subscribe(() => {});
+  if (!enabledObserver) void client.prefetchQuery({ queryKey: ['k'], queryFn });
+  await Promise.resolve();
+  const fetching = () => client.getQueryState(['k'])?.fetchStatus;
+  return { release, unsubscribe, fetching, calls: () => calls };
+}
+
+it('does not cancel when refetchType is none', async () => {
+  const client = new AppQueryClient({ defaultOptions: { queries: { retry: false } } });
+  const run = await inFlight(client, true);
+  await client.invalidateQueries({ queryKey: ['k'], refetchType: 'none' });
+  expect(run.fetching()).toBe('fetching');
+  run.release(); run.unsubscribe();
+});
+
+it('does not cancel when cancelRefetch is false', async () => {
+  const client = new AppQueryClient({ defaultOptions: { queries: { retry: false } } });
+  const run = await inFlight(client, true);
+  const done = client.invalidateQueries({ queryKey: ['k'] }, { cancelRefetch: false });
+  run.release();
+  await done;
+  expect(run.calls()).toBe(1);
+  run.unsubscribe();
+});
+
+it('does not cancel an inactive fetch it will not refetch', async () => {
+  const client = new AppQueryClient({ defaultOptions: { queries: { retry: false } } });
+  const run = await inFlight(client, false);
+  await client.invalidateQueries({ queryKey: ['k'] });
+  expect(run.fetching()).toBe('fetching');
+  run.release(); run.unsubscribe();
+});

@@ -82,7 +82,7 @@ Container API đọc cấu hình `DUT_*` (cookie, model, ngưỡng, timeout) t�
 
 Healthcheck API bằng Python chỉ yêu cầu `db == true`; Ollama tắt vẫn healthy. Web chờ API healthy. Khi Ollama tắt, các trang vẫn dùng được; trợ giảng báo “mô hình chưa sẵn sàng” (503 `llm_unavailable`); quá hạn trả 504 `llm_timeout`, bận trả 429 `llm_busy`. Ba dịch vụ dùng `restart: unless-stopped`. Cache e5 nằm trong volume `hf_cache` tại `/hf-cache`; lần đầu cần mạng để tải model, các lần sau dùng lại cache.
 
-Nginx cho phép body 60 MB. Riêng `/api/classes/*/practice/generate` chờ ít nhất 5 × `DUT_LLM_TIMEOUT_S` + `DUT_LLM_QUEUE_WAIT_S` + 30 giây (mặc định 511 giây). Các API khác tự tính thời gian chờ từ `DUT_LLM_TIMEOUT_S` + `DUT_LLM_QUEUE_WAIT_S` + ít nhất 30 giây (mặc định 151 giây), giữ `X-Request-ID`. Các timeout dùng định dạng số thập phân dương thông thường. Xem trạng thái và log tại gốc repo:
+Nginx cho phép body 60 MB. Riêng `/api/classes/*/practice/generate` chờ ít nhất 5 × (`DUT_LLM_TIMEOUT_S` + `DUT_LLM_QUEUE_WAIT_S`) + 30 giây (mặc định 631 giây), vì mỗi câu là một lần gọi LLM và mỗi lần đều xếp hàng lại. Các API khác tự tính thời gian chờ từ `DUT_LLM_TIMEOUT_S` + `DUT_LLM_QUEUE_WAIT_S` + ít nhất 30 giây (mặc định 151 giây), giữ `X-Request-ID`. Các timeout dùng định dạng số thập phân dương thông thường. Xem trạng thái và log tại gốc repo:
 
 ```powershell
 docker compose -f infra/docker-compose.yml --profile full ps
@@ -335,3 +335,10 @@ Bằng chứng (project riêng `dut_rv2`, cổng DB 5441, API 8141, web 8181; đ
 - Luồng thật qua nginx với Ollama native: giảng viên tải PDF tự soạn → xử lý `ready` sau 20 s → công bố; sinh viên hỏi → 200, câu trả lời có trích dẫn [1] đúng trang và mở được. Thu hồi → hỏi lại bị từ chối vì thiếu căn cứ, mở trích dẫn cũ trả 410.
 - Lưu ý: profile `full` gắn `../data` của repo vào `/data`, nên file tải lên khi thử sẽ nằm trong `data/` của máy dev. Đã xóa file thử sau khi kiểm.
 
+
+## Nghiệm thu RV3o (16/12/2026)
+
+- Image API và image Space cài torch CPU theo `services/api/docker/torch-cpu.txt` (đúng phiên bản trong lock, kèm sha256 của wheel x86_64 và aarch64), các gói khác cài với hash trong lock (`--require-hashes --no-deps`), sau đó `uv pip check`. Khi nâng torch trong `uv.lock` phải sửa file này; build dừng nếu hai phiên bản khác nhau.
+- Kiểm thật (project `dut_rv3o`, đã `down -v`): build đạt, image 1,89 GB, ba dịch vụ healthy, `torch 2.15.0+cpu`. Sửa một ký tự hash → uv từ chối cài vì hash không khớp; phiên bản ghim khác lock → bước kiểm phiên bản thất bại.
+- Nginx: `/api/classes/*/practice/generate` chờ 5 × (timeout + hàng đợi) + 30 s = 631 s mặc định; các API khác 151 s (đọc từ `default.conf` trong container).
+- `AppQueryClient` chỉ hủy các query sắp được refetch, và không hủy khi `refetchType: 'none'` hoặc `cancelRefetch: false`. Có 3 test mới; cả 3 thất bại với bản cũ.
