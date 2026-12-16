@@ -379,4 +379,4 @@ Sửa sau đợt rà soát quyền và khóa (9 ý xác nhận, 2 ý có thể x
 - Câu hỏi dài: embedding truy vấn bị cắt ở 512 token thay vì lỗi; đoạn học liệu vẫn kiểm chặt. Kiểm với E5 thật: câu 2000 ký tự (1205 token) cho vector 384 chiều; đoạn cùng độ dài bị từ chối.
 - Văn bản trang của phiên bản xử lý lỗi hoặc không đọc được trả 409 `invalid_state`. Ký tự NUL ở trường đăng nhập và `DataError` của DB trả 422 `validation_error`.
 - Kiểm thật trên `int/RV4` (= RV4b + T29): pytest 1001 passed, 3 skipped; ruff và mypy đạt; test đồng thời (`test_rv1_races`, `test_rv4_races`, bài học, bài tập, luyện tập) đạt 288/288 trong 5 lượt; E-S 45/45; Vitest 319/319; lint, typecheck và build đạt.
-- Chưa kiểm: E2E trên nhánh này (Docker Desktop treo khi chạy, đang chờ khởi động lại).
+- E2E 20/20 trong 3 lượt. Hai lượt đầu, test đều đạt nhưng Docker Desktop treo khi dừng container `dut_e2e-db-1` (log VM báo lỗi unmount sau lần khởi động lại trước đó). Đã khởi động lại Docker, xóa container và volume E2E (dữ liệu dùng một lần), lượt thứ ba chạy và dừng sạch.
