@@ -17,6 +17,16 @@ export type Version = { id: string; version_no: number; status: VersionStatus; e
 export type Quality = { page_count: number; chunk_count: { text: number; code: number }; empty_pages: number; glued_tokens_before: number; glued_tokens_after: number };
 export type Material = { id: string; title: string; lesson_id: string | null; kind: 'pdf' | 'text'; visibility?: 'students' | 'lecturers'; active_version_id: string | null; has_published_versions?: boolean; page_count?: number | null; versions?: Version[]; quality_report?: Quality | null; source_note?: string | null; license_note?: string | null };
 
+const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+
+export function uploadFileError(file: File | null, allowed: string[]) {
+  if (!file || !file.name) return 'Chọn tệp học liệu.';
+  const ext = file.name.includes('.') ? file.name.slice(file.name.lastIndexOf('.')).toLowerCase() : '';
+  if (!allowed.includes(ext)) return `Chỉ nhận tệp ${allowed.map(e => e.slice(1).toUpperCase()).join(', ')}.`;
+  if (file.size > MAX_UPLOAD_BYTES) return 'Tệp vượt quá 50 MB.';
+  return null;
+}
+
 const statusLabels: Record<VersionStatus, string> = { uploaded: 'Đã tải lên', processing: 'Đang xử lý', ready: 'Sẵn sàng', failed: 'Xử lý lỗi', published: 'Đã công bố', superseded: 'Đã thay thế', revoked: 'Đã thu hồi' };
 
 export function reconcileMaterialRole(client: QueryClient, classId: string, role: ClassRole) {
@@ -48,21 +58,34 @@ function MaterialEditor({ classId, lessons, material, replace = false }: { class
   const [title, setTitle] = useState('');
   const [lesson, setLesson] = useState('');
   const [visibility, setVisibility] = useState('students');
+  const [fileError, setFileError] = useState<string | null>(null);
   const id = useId();
   const client = useQueryClient();
   const edit = !!material && !replace;
   const label = replace ? 'Tải phiên bản mới' : edit ? 'Sửa học liệu' : 'Tải học liệu';
+  const allowed = replace ? material?.kind === 'pdf' ? ['.pdf'] : ['.txt', '.md'] : ['.pdf', '.txt', '.md'];
   const mutation = useMutation({
     mutationFn: (form: FormData) => edit ? apiFetch(`/materials/${material.id}`, { method: 'PATCH', body: JSON.stringify({ title: title.trim(), lesson_id: lesson || null, visibility }) })
       : apiFetch(replace ? `/materials/${material!.id}/versions` : `/classes/${classId}/materials`, { method: 'POST', body: form }),
     onSuccess: async () => { await client.invalidateQueries({ queryKey: ['materials', classId] }); setOpen(false); },
   });
   return <Dialog title={label} description={material ? material.title : 'PDF, TXT hoặc MD mã hóa UTF-8, tối đa 50 MB.'} open={open} pending={mutation.isPending}
-    onOpenChange={next => { setOpen(next); if (next) { mutation.reset(); setTitle(material?.title ?? ''); setLesson(material?.lesson_id ?? ''); setVisibility(material?.visibility ?? 'students'); } }}
+    onOpenChange={next => { setOpen(next); if (next) { mutation.reset(); setFileError(null); setTitle(material?.title ?? ''); setLesson(material?.lesson_id ?? ''); setVisibility(material?.visibility ?? 'students'); } }}
     trigger={<Button variant={material ? 'outline' : 'default'} aria-label={material ? `${label}: ${material.title}` : undefined}>{label}</Button>}>
-    <form className="admin-form" aria-label={label} onSubmit={e => { e.preventDefault(); if (!mutation.isPending) mutation.mutate(new FormData(e.currentTarget)); }}>
+    <form className="admin-form" aria-label={label} onSubmit={e => {
+      e.preventDefault();
+      if (mutation.isPending) return;
+      const form = new FormData(e.currentTarget);
+      if (!edit) {
+        const input = e.currentTarget.elements.namedItem('file');
+        const problem = uploadFileError(input instanceof HTMLInputElement ? input.files?.[0] ?? null : null, allowed);
+        setFileError(problem);
+        if (problem) return;
+      }
+      mutation.mutate(form);
+    }}>
       <fieldset disabled={mutation.isPending} className="material-fields">
-        {!edit && <div className="form-field"><Label htmlFor={`${id}-file`}>Tệp học liệu</Label><Input id={`${id}-file`} name="file" type="file" accept={replace ? material?.kind === 'pdf' ? '.pdf' : '.txt,.md' : '.pdf,.txt,.md'} required /></div>}
+        {!edit && <div className="form-field"><Label htmlFor={`${id}-file`}>Tệp học liệu</Label><Input id={`${id}-file`} name="file" type="file" accept={allowed.join(',')} required aria-invalid={fileError ? true : undefined} aria-describedby={fileError ? `${id}-file-error` : undefined} onChange={() => setFileError(null)} />{fileError && <p id={`${id}-file-error`} role="alert" className="form-error">{fileError}</p>}</div>}
         {!replace && <>
           <div className="form-field"><Label htmlFor={`${id}-title`}>Tiêu đề</Label><Input id={`${id}-title`} name="title" value={title} onChange={e => setTitle(e.target.value)} maxLength={200} required /></div>
           <div className="form-field"><Label htmlFor={`${id}-lesson`}>Bài học</Label><select id={`${id}-lesson`} name="lesson_id" value={lesson} onChange={e => setLesson(e.target.value)}><option value="">Học liệu chung của lớp</option>{lessons.map(l => <option key={l.id} value={l.id}>{l.title}</option>)}</select></div>
@@ -103,11 +126,17 @@ function VersionAction({ classId, material, version, action }: { classId: string
 
 export function LecturerMaterials({ classId, lessons }: { classId: string; lessons: Lesson[] }) {
   const query = useMaterials(classId, 'lecturer');
+  // A transient refetch error keeps the last list (and any open editor); losing access hides it.
+  const deniedNow = query.error instanceof ApiError && [403, 404].includes(query.error.status);
+  // Stay hidden after a 403/404 until a later successful response, even if a 5xx follows.
+  const [deniedAt, setDeniedAt] = useState(0);
+  useEffect(() => { if (deniedNow) setDeniedAt(query.errorUpdatedAt); }, [deniedNow, query.errorUpdatedAt]);
+  const lostAccess = deniedNow || deniedAt > query.dataUpdatedAt;
   return <section aria-labelledby="materials-heading" className="materials-section" aria-busy={query.isFetching}>
     <div className="admin-heading"><h2 id="materials-heading" className="section-title">Học liệu</h2><MaterialEditor classId={classId} lessons={lessons} /></div>
     {query.isPending && <p role="status" className="state-panel loading-state"><span className="spinner" aria-hidden="true" />Đang tải học liệu…</p>}
     <MaterialError error={query.error} />{query.isError && <Button variant="outline" onClick={() => void query.refetch()}>Thử tải lại học liệu</Button>}
-    {!query.isError && query.data && (query.data.length ? <ul className="list-panel material-list">{query.data.map(material => {
+    {!lostAccess && query.data && (query.data.length ? <ul className="list-panel material-list">{query.data.map(material => {
       const versions = material.versions ?? [];
       const latest = versions.reduce<Version | undefined>((current, v) => !current || v.version_no > current.version_no ? v : current, undefined);
       const active = versions.find(v => v.id === material.active_version_id);

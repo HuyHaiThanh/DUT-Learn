@@ -4,6 +4,7 @@ import { apiFetch } from '@/api/client';
 import { isUnauthorized } from '@/features/auth';
 import { LoginRedirect } from '@/components/feedback';
 import { ContinueReading } from '@/components/ContinueReading';
+import { formatDateTime } from '@/lib/datetime';
 import type { Context, Position } from './api';
 
 export function useReadingPosition(context: Context | null | undefined, versionId: string, pageIndex: number, readable: boolean) {
@@ -28,5 +29,5 @@ export function ContinueReadingSection({ userId }: { userId: string }) {
   if (position.isError) return <p role="status">Không tải được vị trí đọc gần nhất. <button onClick={() => void position.refetch()}>Thử lại vị trí đọc</button></p>;
   if (!position.data) return null;
   const data = position.data;
-  return <ContinueReading to={`/doc/${data.version_id}?page=${data.page_index + 1}`} title={data.material_title} courseName={data.course_name} pageLabel={data.page_label} lastOpenedLabel={new Date(data.updated_at).toLocaleString('vi-VN')} />;
+  return <ContinueReading to={`/doc/${data.version_id}?page=${data.page_index + 1}`} title={data.material_title} courseName={data.course_name} pageLabel={data.page_label} lastOpenedLabel={formatDateTime(data.updated_at)} />;
 }

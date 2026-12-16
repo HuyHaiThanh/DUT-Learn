@@ -259,3 +259,38 @@ it.each(['source_changed', 'invalid_transition'])('refreshes source warnings aft
   expect(screen.getByRole('button', { name: 'Duyệt' })).toBeDisabled();
   expect(mock.mock.calls.filter(([path, init]) => path.includes('/practice?') && !init?.method).length).toBeGreaterThan(1);
 });
+
+it('bớt phương án đang là đáp án đúng thì bắt chọn lại, không tự gán', async () => {
+  const mock = setup('lecturer', []);
+  await screen.findByText('Chưa có câu luyện tập. Chọn “Thêm câu hỏi”.');
+  fireEvent.click(screen.getByRole('button', { name: 'Thêm câu hỏi' }));
+  fireEvent.change(screen.getByLabelText('Đề bài'), { target: { value: 'Chọn số chẵn' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Thêm phương án' }));
+  ['1', '2', '3'].forEach((v, i) => fireEvent.change(screen.getByLabelText(`Phương án ${i + 1}`), { target: { value: v } }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Đáp án đúng 2' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Bớt phương án 2' }));
+  expect(screen.getAllByRole('radio').every(r => !(r as HTMLInputElement).checked)).toBe(true);
+  expect(screen.getByText('Chọn lại đáp án đúng trước khi lưu.')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Lưu câu hỏi' })).toBeDisabled();
+  fireEvent.click(screen.getByRole('radio', { name: 'Đáp án đúng 2' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu câu hỏi' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  const [, init] = mock.mock.calls.find(([, init]) => init?.method)!;
+  expect(JSON.parse(String(init?.body))).toMatchObject({ options: ['1', '3'], answer_key: '1' });
+});
+
+it('bớt phương án đứng trước đáp án đúng thì dời chỉ số', async () => {
+  const mock = setup('lecturer', []);
+  await screen.findByText('Chưa có câu luyện tập. Chọn “Thêm câu hỏi”.');
+  fireEvent.click(screen.getByRole('button', { name: 'Thêm câu hỏi' }));
+  fireEvent.change(screen.getByLabelText('Đề bài'), { target: { value: 'Chọn 3' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Thêm phương án' }));
+  ['1', '2', '3'].forEach((v, i) => fireEvent.change(screen.getByLabelText(`Phương án ${i + 1}`), { target: { value: v } }));
+  fireEvent.click(screen.getByRole('radio', { name: 'Đáp án đúng 3' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Bớt phương án 1' }));
+  expect(screen.getByRole('radio', { name: 'Đáp án đúng 2' })).toBeChecked();
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu câu hỏi' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  const [, init] = mock.mock.calls.find(([, init]) => init?.method)!;
+  expect(JSON.parse(String(init?.body))).toMatchObject({ options: ['2', '3'], answer_key: '1' });
+});

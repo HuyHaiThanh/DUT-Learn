@@ -52,14 +52,14 @@ function QuestionDialog({ classId, lessons, question }: { classId: string; lesso
         <div className="form-field"><Label htmlFor={`${id}-kind`}>Loại</Label><select id={`${id}-kind`} value={kind} onChange={e => setKind(e.target.value as 'mcq' | 'short')}><option value="mcq">Trắc nghiệm</option><option value="short">Tự luận ngắn</option></select></div>
         <div className="form-field"><Label htmlFor={`${id}-stem`}>Đề bài</Label><textarea id={`${id}-stem`} required maxLength={5000} value={stem} onChange={e => setStem(e.target.value)} /></div>
         <div className="form-field"><Label htmlFor={`${id}-lesson`}>Bài học (tùy chọn)</Label><select id={`${id}-lesson`} value={lesson} onChange={e => setLesson(e.target.value)}><option value="">Không chọn bài học</option>{lessons.map(l => <option key={l.id} value={l.id}>{l.title}</option>)}</select></div>
-        {kind === 'mcq' ? <fieldset><legend>Đáp án đúng</legend>{options.map((option, i) => <div className="practice-option" key={i}>
+        {kind === 'mcq' ? <fieldset><legend>Đáp án đúng</legend>{answer === '' && <p role="status" className="form-error">Chọn lại đáp án đúng trước khi lưu.</p>}{options.map((option, i) => <div className="practice-option" key={i}>
           <input type="radio" name={`${id}-answer`} aria-label={`Đáp án đúng ${i + 1}`} checked={answer === String(i)} onChange={() => setAnswer(String(i))} />
           <div className="form-field"><Label htmlFor={`${id}-option-${i}`}>Phương án {i + 1}</Label><Input id={`${id}-option-${i}`} required maxLength={1000} value={option} onChange={e => setOptions(options.map((v, n) => n === i ? e.target.value : v))} /></div>
-          <Button type="button" variant="outline" aria-label={`Bớt phương án ${i + 1}`} disabled={options.length <= 2} onClick={() => { setOptions(options.filter((_, n) => n !== i)); setAnswer(Number(answer) === i ? '0' : String(Number(answer) > i ? Number(answer) - 1 : Number(answer))); }}>Bớt</Button>
+          <Button type="button" variant="outline" aria-label={`Bớt phương án ${i + 1}`} disabled={options.length <= 2} onClick={() => { setOptions(options.filter((_, n) => n !== i)); setAnswer(answer === '' || Number(answer) === i ? '' : String(Number(answer) > i ? Number(answer) - 1 : Number(answer))); }}>Bớt</Button>
         </div>)}<Button type="button" variant="outline" disabled={options.length >= 6} onClick={() => setOptions([...options, ''])}>Thêm phương án</Button></fieldset> : <div className="form-field"><Label htmlFor={`${id}-sample`}>Đáp án mẫu</Label><textarea id={`${id}-sample`} required maxLength={5000} value={sample} onChange={e => setSample(e.target.value)} /></div>}
         <div className="form-field"><Label htmlFor={`${id}-explanation`}>Giải thích</Label><textarea id={`${id}-explanation`} maxLength={5000} value={explanation} onChange={e => setExplanation(e.target.value)} /></div>
       </fieldset>
-      <PracticeError error={mutation.error} /><Button type="submit" disabled={mutation.isPending || !stem.trim() || (kind === 'mcq' ? !validOptions : !sample.trim())}>{mutation.isPending ? 'Đang lưu…' : 'Lưu câu hỏi'}</Button>
+      <PracticeError error={mutation.error} /><Button type="submit" disabled={mutation.isPending || !stem.trim() || (kind === 'mcq' ? !validOptions || answer === '' : !sample.trim())}>{mutation.isPending ? 'Đang lưu…' : 'Lưu câu hỏi'}</Button>
     </form>
   </Dialog>;
 }

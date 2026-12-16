@@ -144,3 +144,83 @@ it('xử lý lại phiên bản failed gọi API sau xác nhận', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
   await waitFor(() => expect(mock).toHaveBeenCalledWith('/api/material-versions/v-failed/reprocess', expect.objectContaining({ method: 'POST' })));
 });
+
+it('lỗi tải lại tạm thời giữ danh sách và hộp thoại sửa đang soạn', async () => {
+  let fail = false;
+  const { mock, client } = setup([material('processing')]);
+  mock.mockImplementation(async (path: string, init: RequestInit = {}) => {
+    if (init.method) return response({});
+    if (fail) return response({ error: { code: 'internal', message: 'Lỗi máy chủ' } }, 500);
+    return response(path === '/api/classes/c1/materials' ? [material('processing')] : {});
+  });
+  fireEvent.click(await screen.findByRole('button', { name: 'Sửa học liệu: Tài liệu processing' }));
+  fireEvent.change(screen.getByLabelText('Tiêu đề'), { target: { value: 'Tiêu đề chưa lưu' } });
+  fail = true;
+  await act(async () => { await client.refetchQueries({ queryKey: ['materials', 'c1'] }); });
+  expect(await screen.findByText('Lỗi máy chủ')).toBeInTheDocument();
+  expect(screen.getByRole('dialog')).toBeInTheDocument();
+  expect(screen.getByLabelText('Tiêu đề')).toHaveValue('Tiêu đề chưa lưu');
+  expect(screen.getByRole('button', { name: 'Thử tải lại học liệu', hidden: true })).toBeInTheDocument();
+});
+
+it.each([403, 404])('mất quyền (%s) khi tải lại thì ẩn danh sách', async status => {
+  let fail = false;
+  const { mock, client } = setup([material('ready')]);
+  mock.mockImplementation(async (path: string, init: RequestInit = {}) => {
+    if (init.method) return response({});
+    if (fail) return response({ error: { code: 'forbidden', message: 'Bạn không có quyền.' } }, status);
+    return response(path === '/api/classes/c1/materials' ? [material('ready')] : {});
+  });
+  await screen.findByRole('heading', { name: 'Tài liệu ready' });
+  fail = true;
+  await act(async () => { await client.refetchQueries({ queryKey: ['materials', 'c1'] }); });
+  expect(await screen.findByText('Bạn không có quyền.')).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Tài liệu ready' })).not.toBeInTheDocument();
+});
+
+it.each([
+  ['notes.docx', 10, 'Chỉ nhận tệp PDF, TXT, MD.'],
+  ['big.pdf', 50 * 1024 * 1024 + 1, 'Tệp vượt quá 50 MB.'],
+])('chặn tệp %s trước khi gửi', async (name, size, message) => {
+  const { mock } = setup([]);
+  fireEvent.click(screen.getByRole('button', { name: 'Tải học liệu' }));
+  fireEvent.change(screen.getByLabelText('Tiêu đề'), { target: { value: 'Con trỏ' } });
+  const file = new File(['x'], name);
+  Object.defineProperty(file, 'size', { value: size });
+  fireEvent.change(screen.getByLabelText('Tệp học liệu'), { target: { files: [file] } });
+  fireEvent.submit(screen.getByRole('form', { name: 'Tải học liệu' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent(message);
+  expect(screen.getByLabelText('Tệp học liệu')).toHaveAttribute('aria-invalid', 'true');
+  expect(mock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+});
+
+it('tải phiên bản mới của PDF không nhận tệp văn bản', async () => {
+  const { mock } = setup([material('published')]);
+  fireEvent.click(await screen.findByRole('button', { name: 'Tải phiên bản mới: Tài liệu published' }));
+  fireEvent.change(screen.getByLabelText('Tệp học liệu'), { target: { files: [new File(['x'], 'a.TXT')] } });
+  fireEvent.submit(screen.getByRole('form', { name: 'Tải phiên bản mới' }));
+  expect(await screen.findByRole('alert')).toHaveTextContent('Chỉ nhận tệp PDF.');
+  expect(mock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+});
+
+it.each([403, 404])('sau khi mất quyền (%s), lỗi 500 tiếp theo vẫn ẩn danh sách đến khi tải lại thành công', async status => {
+  let next: 'ok' | 'denied' | 'error' = 'ok';
+  const { mock, client } = setup([material('ready')]);
+  mock.mockImplementation(async (path: string, init: RequestInit = {}) => {
+    if (init.method) return response({});
+    if (next === 'denied') return response({ error: { code: 'forbidden', message: 'Bạn không có quyền.' } }, status);
+    if (next === 'error') return response({ error: { code: 'internal', message: 'Lỗi máy chủ' } }, 500);
+    return response(path === '/api/classes/c1/materials' ? [material('ready')] : {});
+  });
+  await screen.findByRole('heading', { name: 'Tài liệu ready' });
+  next = 'denied';
+  await act(async () => { await client.refetchQueries({ queryKey: ['materials', 'c1'] }); });
+  await screen.findByText('Bạn không có quyền.');
+  next = 'error';
+  await act(async () => { await client.refetchQueries({ queryKey: ['materials', 'c1'] }); });
+  await screen.findByText('Lỗi máy chủ');
+  expect(screen.queryByRole('heading', { name: 'Tài liệu ready' })).not.toBeInTheDocument();
+  next = 'ok';
+  await act(async () => { await client.refetchQueries({ queryKey: ['materials', 'c1'] }); });
+  expect(await screen.findByRole('heading', { name: 'Tài liệu ready' })).toBeInTheDocument();
+});

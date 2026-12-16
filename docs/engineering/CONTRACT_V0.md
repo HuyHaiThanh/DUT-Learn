@@ -283,3 +283,8 @@ Không xóa người dùng (giữ lịch sử học tập; dùng khóa). Mọi t
 - Ứng dụng dùng `BrowserRouter`; chuyển trang trong ứng dụng khi giảng viên đang chấm dở không có hộp xác nhận (chỉ có khi đổi sinh viên/phiên bản và khi tải lại/đóng tab). Bài đang soạn của sinh viên được giữ trong `sessionStorage` của tab và bị xóa khi đăng xuất.
 - Nhãn "Còn … ngày"/trạng thái hạn nộp tính lúc hiển thị, không tự đổi khi qua hạn lúc trang đang mở; máy chủ vẫn quyết định `is_late`.
 
+### Giới hạn giao diện RV12
+
+- Kiểm tra đuôi tệp và dung lượng 50 MB ở trình duyệt chỉ để báo lỗi sớm; máy chủ vẫn là nơi quyết định (giới hạn dung lượng cấu hình được ở máy chủ, giao diện dùng giá trị mặc định 50 MB).
+- Lỗi tải lại danh sách học liệu (mạng/5xx) giữ danh sách cũ đang hiển thị; chỉ `403`/`404` mới ẩn danh sách, và danh sách chỉ hiện lại sau một lần tải thành công.
+
