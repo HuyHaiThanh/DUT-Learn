@@ -297,7 +297,7 @@ Kiểm tra tĩnh: `npm run lint`, `npm run typecheck`, `npm test`,
 - Khôi phục đè DB đang chạy mà không có `--force`: bị từ chối (exit 1).
 - `--profile full up -d --build` trên project riêng (cổng DB 5439, API 8120, web 8090): build 16 phút lần đầu. Ba dịch vụ healthy; web 200; `/api` qua nginx hoạt động. Lần hỏi đầu tải E5 vào volume `hf_cache` (58 s), các lần sau dùng cache. Container gọi được Ollama native qua `host.docker.internal` (`llm: true`), trong khi Ollama vẫn chỉ nghe ở 127.0.0.1. `docker restart` API: healthy lại sau khoảng 9 s.
 - Image API không chứa `.env`, `tests/`, `/data` hay trọng số model. Image web chỉ chứa file tĩnh.
-- Hạn chế: image API 9,4 GB vì torch kèm CUDA (embedding chỉ cần CPU). Có thể giảm bằng torch bản CPU nếu cần chép image sang máy khác. Bản demo chính vẫn chạy native.
+- Hạn chế lúc nghiệm thu: image API 9,4 GB vì torch kèm CUDA (embedding chỉ cần CPU). Đã xử lý ở RV2 bên dưới.
 
 ## Bằng chứng nghiệm thu RV1b (16/12/2026)
 
@@ -323,3 +323,15 @@ Sửa sau review sâu phía web/vận hành. Chạy ngoài sandbox:
 ### Nghiệm thu tích hợp RV1b + RV1f (16/12/2026)
 
 Nhánh gộp hai bản sửa: `uv run pytest` **916 đạt, 3 bỏ qua**; Vitest **314/314**; lint, typecheck, build đạt; E2E **20/20 ba lượt liên tiếp** (10 kịch bản × 2 viewport, gồm ca thu hồi khi LLM đang giữ kết quả → 409 `source_changed`, không lưu câu trả lời). Trước khi sửa `AppQueryClient`, 2/3 lượt lặp có một ca mobile treo 2 phút ở bước chờ nút "Công bố".
+
+## Image API chỉ dùng CPU (RV2, 16/12/2026)
+
+`uv.lock` giải torch bản CUDA trên Linux. `services/api/Dockerfile` xuất danh sách gói từ lock, cài wheel CPU của đúng phiên bản torch đó từ `download.pytorch.org/whl/cpu`, rồi cài các gói còn lại đúng phiên bản trong lock, không kèm gói phụ thuộc phát sinh (giống `deploy/hf-space/Dockerfile`). Lock và môi trường native không đổi.
+
+Bằng chứng (project riêng `dut_rv2`, cổng DB 5441, API 8141, web 8181; đã `down -v`):
+
+- Image API 1,89 GB (trước đó 9,4 GB); build 47 s khi đã có cache tầng nền. `torch 2.15.0+cpu`, `cuda.is_available() = False`; `uv pip check` đạt. Danh sách gói trong image trùng lock, trừ `colorama` và `tzdata` (chỉ dành cho Windows).
+- `--profile full up -d --build --wait`: ba dịch vụ healthy. E5 chạy CPU trong container (vector 384 chiều; lần đầu 55 s gồm tải model).
+- Luồng thật qua nginx với Ollama native: giảng viên tải PDF tự soạn → xử lý `ready` sau 20 s → công bố; sinh viên hỏi → 200, câu trả lời có trích dẫn [1] đúng trang và mở được. Thu hồi → hỏi lại bị từ chối vì thiếu căn cứ, mở trích dẫn cũ trả 410.
+- Lưu ý: profile `full` gắn `../data` của repo vào `/data`, nên file tải lên khi thử sẽ nằm trong `data/` của máy dev. Đã xóa file thử sau khi kiểm.
+
