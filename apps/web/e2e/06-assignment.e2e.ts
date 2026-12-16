@@ -1,7 +1,7 @@
 import { test, expect } from './fixtures';
 import { classroom, confirm, login, unique } from './helpers';
 
-test('Bài tập: tạo, nộp, chấm nháp và công bố điểm', async ({ page }, info) => {
+test('Bài tập: tạo, nộp, chấm nháp và công bố điểm', async ({ page, lecturerPage: student }, info) => {
   await login(page, 'gv1');
   const classId = await classroom(page);
   const title = unique(info, 'Bài tập con trỏ');
@@ -30,6 +30,19 @@ test('Bài tập: tạo, nộp, chấm nháp và công bố điểm', async ({ p
   await page.getByLabel('Điểm', { exact: true }).fill('8,5');
   await page.getByLabel('Nhận xét', { exact: true }).fill('Phân biệt địa chỉ và giá trị rõ ràng.');
   await page.getByRole('button', { name: 'Lưu nháp', exact: true }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Đã lưu nháp.' })).toBeVisible();
+  await login(student, 'sv1');
+  await student.goto(href!);
+  await expect(student.getByRole('button', { name: 'Nộp lại', exact: true })).toBeVisible();
+  await expect(student.getByRole('heading', { name: /Điểm:/ })).toHaveCount(0);
+  await expect(student.getByText('Phân biệt địa chỉ và giá trị rõ ràng.', { exact: true })).toHaveCount(0);
+  const assignmentId = href!.split('/').at(-1)!;
+  const draft = await student.request.get(`/api/assignments/${assignmentId}/submissions/me`);
+  expect(draft.ok()).toBeTruthy();
+  const versions: { grade: unknown }[] = await draft.json();
+  expect(versions).toHaveLength(1);
+  expect(versions[0].grade).toBeNull();
+  expect(JSON.stringify(versions)).not.toContain('Phân biệt địa chỉ và giá trị rõ ràng.');
   await page.getByRole('button', { name: 'Công bố điểm', exact: true }).click();
   await confirm(page, 'Công bố điểm');
   await login(page, 'sv1');

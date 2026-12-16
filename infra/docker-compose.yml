@@ -52,9 +52,11 @@ services:
     restart: unless-stopped
     profiles: [full]
     build: ../apps/web
-    environment:
-      DUT_LLM_TIMEOUT_S: ${DUT_LLM_TIMEOUT_S:-90}
-      DUT_LLM_QUEUE_WAIT_S: ${DUT_LLM_QUEUE_WAIT_S:-30}
+    # This shared file must contain dev configuration only. Web uses only the two
+    # LLM timeout settings; other API settings are not referenced by nginx.
+    env_file:
+      - path: ../services/api/.env
+        required: false
     ports:
       - "127.0.0.1:${DUT_WEB_PORT:-8080}:80"
     depends_on:

@@ -14,6 +14,9 @@ function Check-Exit([string]$step) {
 
 # Validate any caller-provided URL BEFORE overriding it or touching Docker/SQL.
 function Assert-E2EDatabase([string]$value) {
+    if (-not $value.StartsWith('postgresql+psycopg://')) {
+        throw 'Từ chối xóa schema: driver phải là postgresql+psycopg.'
+    }
     $uri = [Uri]($value -replace '^postgresql\+psycopg:', 'postgresql:')
     if ($uri.Scheme -ne 'postgresql' -or $uri.Host -ne '127.0.0.1' -or
         $uri.Port -ne 5438 -or $uri.AbsolutePath -ne '/dutlearn' -or $uri.Query -or $uri.Fragment) {
@@ -52,6 +55,15 @@ try {
     $databaseStarted = $true
     docker compose -f infra/docker-compose.yml up -d --wait db
     Check-Exit 'Docker DB E2E'
+    # A fresh volume can report healthy during initdb's temporary server, which
+    # then restarts. Require three consecutive successful queries over TCP.
+    $ready = 0
+    for ($i = 0; $i -lt 60 -and $ready -lt 3; $i++) {
+        cmd /c 'docker compose -f infra/docker-compose.yml exec -T db psql -h 127.0.0.1 -U dutlearn -d dutlearn -tAc "SELECT 1" >NUL 2>&1'
+        if ($LASTEXITCODE -eq 0) { $ready++ } else { $ready = 0 }
+        Start-Sleep -Milliseconds 500
+    }
+    if ($ready -lt 3) { throw 'DB E2E chưa sẵn sàng sau 30 giây.' }
     Push-Location services/api
     try {
         uv sync --frozen

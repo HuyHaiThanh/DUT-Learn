@@ -185,7 +185,7 @@ it.each([
 it('410 mở nguồn có thông báo tại chỗ', async () => {
   setup({ open: async () => response({}, 410) }); await ready(); type(); submit();
   fireEvent.click((await screen.findAllByRole('button', { name: /Nguồn 1, trang/ }))[0]);
-  expect(await screen.findByText('Nguồn này đã bị thu hồi hoặc thay thế.')).toBeInTheDocument();
+  await waitFor(() => expect(screen.getByRole('region', { name: 'Trợ giảng' })).toHaveTextContent('Nguồn này đã bị thu hồi hoặc thay thế.'));
   expect(screen.getByTestId('path')).toHaveTextContent('/doc/v1');
 });
 
@@ -236,4 +236,52 @@ it.each([undefined, null, ''])('không đoán model khi thiếu: %s', async mode
   setup({ sessions: [{ id: 's1', material_id: 'm1', created_at: '2026-11-22' }], messages: [{ id: 'a0', role: 'assistant', content: 'Cũ', status: 'ok', model, citations: [] }] });
   await ready();
   expect(screen.queryByText(/Mô hình:/)).not.toBeInTheDocument();
+});
+
+
+it.each([410, 404, 409])('hides stale answers before history completes after %s', async status => {
+  let reload!: (value: Response) => void;
+  let historyCalls = 0;
+  const { fetchMock } = setup({
+    sessions: [{ id: 's1', material_id: 'm1', created_at: '2026-12-01' }],
+    messages: [{ id: 'a0', role: 'assistant', content: 'Nội dung cũ [1]', status: 'ok', citations: [citation] }],
+    ask: async () => response({ error: { code: 'source_changed' } }, status),
+    open: async () => response({ error: { code: 'source_revoked' } }, status),
+  });
+  await screen.findByText('Một đoạn nguồn.');
+  const original = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation(async (path, init) => {
+    if (path.includes('/messages')) { historyCalls++; return new Promise<Response>(resolve => { reload = resolve; }); }
+    return original(path, init);
+  });
+  if (status === 410) fireEvent.click(screen.getAllByRole('button', { name: /Nguồn 1, trang/ })[0]);
+  else { type(); submit(); }
+  await waitFor(() => expect(historyCalls).toBe(1));
+  expect(screen.queryByText('Nội dung cũ', { exact: false })).not.toBeInTheDocument();
+  expect(screen.queryByText('Một đoạn nguồn.')).not.toBeInTheDocument();
+  await act(async () => { reload(response([{ id: 'a0', role: 'assistant', content: null, status: 'source_withdrawn', notice: 'Nguồn đã thu hồi.', citations: [] }])); });
+  expect(await screen.findByText('Nguồn đã thu hồi.')).toBeInTheDocument();
+});
+
+
+it('does not render a late ask response after a citation confirmed revocation', async () => {
+  let finishAsk!: (value: Response) => void;
+  const { fetchMock } = setup({
+    sessions: [{ id: 's1', material_id: 'm1', created_at: '2026-12-01' }],
+    messages: [{ id: 'a0', role: 'assistant', content: 'Cũ [1]', status: 'ok', citations: [citation] }],
+    ask: () => new Promise(resolve => { finishAsk = resolve; }),
+    open: async () => response({ error: { code: 'source_revoked' } }, 410),
+  });
+  await screen.findByText('Một đoạn nguồn.');
+  const original = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation(async (path, init) => path.includes('/messages')
+    ? response([{ id: 'a0', role: 'assistant', content: null, status: 'source_withdrawn', citations: [] }])
+    : original(path, init));
+  type(); submit();
+  fireEvent.click(screen.getAllByRole('button', { name: /Nguồn 1, trang/ })[0]);
+  await waitFor(() => expect(screen.queryByText('Một đoạn nguồn.')).not.toBeInTheDocument());
+  const askCall = fetchMock.mock.calls.find(([path]) => path === '/api/tutor/ask')!;
+  expect(askCall[1]?.signal?.aborted).toBe(true);
+  await act(async () => { finishAsk(response({ ...answer, answer: 'Kết quả muộn phải ẩn' })); });
+  expect(screen.queryByText('Kết quả muộn phải ẩn')).not.toBeInTheDocument();
 });

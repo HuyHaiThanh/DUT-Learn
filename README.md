@@ -4,7 +4,7 @@
 
 DUTLearn là dự án đồ án tốt nghiệp xây dựng nền tảng web kết nối học liệu, trợ giảng AI, bài tập, luyện tập và phản hồi của giảng viên. Sinh viên có thể đọc tài liệu và đặt câu hỏi ngay trong ngữ cảnh bài học; giảng viên kiểm soát học liệu, câu luyện tập và kết quả đánh giá được công bố.
 
-**Trạng thái ngày 01/11/2026:** đề cương đã chốt. Đã có khung ứng dụng chạy được (FastAPI, React + Vite, PostgreSQL + pgvector, CI) và phép thử mô hình trên máy thật (Qwen2.5-7B-Instruct qua Ollama). Các chức năng nghiệp vụ và trợ giảng đang được xây dựng; phần mô tả chức năng và đánh giá bên dưới là phạm vi thực hiện, chưa phải kết quả đã đạt.
+**Trạng thái ngày 16/12/2026:** các chức năng học liệu, trợ giảng, bài tập, luyện tập và tiến độ đã được triển khai; dự án đang thực nghiệm và kiểm chứng kết quả.
 
 ## Liên kết dự án
 
@@ -65,12 +65,29 @@ Chi tiết schema, API và quy tắc quyền: [docs/engineering/CONTRACT_V0.md](
 
 ## Chạy thử
 
-Yêu cầu: Windows 10/11, Docker Desktop, Python 3.11 + `uv`, Node.js 20+, Ollama. Hướng dẫn đầy đủ: [docs/engineering/RUN_DEV.md](docs/engineering/RUN_DEV.md).
+Yêu cầu: Windows 10/11, Docker Desktop, Python 3.11 + `uv`, Node.js >=22.13, Ollama. Hướng dẫn đầy đủ: [docs/engineering/RUN_DEV.md](docs/engineering/RUN_DEV.md).
+
+Cửa sổ PowerShell 1, bắt đầu tại gốc repo:
 
 ```powershell
+ollama pull qwen2.5:7b-instruct
 docker compose -f infra/docker-compose.yml up -d db
-cd services/api; uv sync; uv run alembic upgrade head; uv run uvicorn app.main:app --port 8000
-cd apps/web; npm ci; npm run dev     # http://localhost:5173
+cd services/api
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+# Chỉnh services/api/.env theo máy trước khi chạy
+uv sync --frozen
+uv run alembic upgrade head
+$env:DUT_SEED_PASSWORD = 'dutlearn-dev' # Chỉ dùng phát triển, đổi cho môi trường khác
+uv run python -m app.seed
+uv run uvicorn app.main:app --port 8000
+```
+
+Cửa sổ PowerShell 2, bắt đầu tại gốc repo:
+
+```powershell
+cd apps/web
+npm ci
+npm run dev # http://localhost:5173
 ```
 
 Kiểm tra toàn bộ: `./scripts/check.ps1`.

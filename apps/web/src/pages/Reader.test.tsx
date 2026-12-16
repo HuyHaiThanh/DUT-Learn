@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { HighlightedText, Reader } from './Reader';
 
@@ -95,4 +95,49 @@ it.each(['-1-3', '3-2', '0-999', 'bad'])('highlight không hợp lệ %s hiển 
   const { container } = render(<HighlightedText text="<script>😀</script>" highlight={highlight} />);
   expect(container.textContent).toBe('<script>😀</script>');
   expect(container.querySelector('mark,script')).toBeNull();
+});
+
+
+it('keeps the original session across materials, source loading and return; list navigation changes session', async () => {
+  const response = (body: unknown) => new Response(JSON.stringify(body));
+  let finishSource!: (value: Response) => void;
+  const pageResponse = () => new Response(JSON.stringify({ text: 'Nguồn B', page_label: '1', chunks: [] }), { headers: { 'X-Page-Count': '3', 'X-Material-Kind': 'text' } });
+  const citation = { id: 'cite', ordinal: 1, material_id: 'm2', material_title: 'Tài liệu B', version_id: 'v2', page_index: 0, page_label: '1', excerpt: 'Nguồn B' };
+  const mock = vi.fn(async (path: string, init?: RequestInit): Promise<Response> => {
+    if (path === '/api/auth/me') return response({ id: 'u1', system_role: 'user', classes: [] });
+    if (path === '/api/classes') return response([{ id: 'c1' }]);
+    if (path.endsWith('/materials')) return response([{ id: 'm1', title: 'Tài liệu A', active_version_id: 'v1' }, { id: 'm2', title: 'Tài liệu B', active_version_id: 'v2' }]);
+    if (path.includes('/tutor/sessions?')) return response([{ id: 's1', material_id: 'm1', created_at: '2026' }, { id: 's2', material_id: 'm2', created_at: '2026' }]);
+    if (path.endsWith('/s1/messages')) return response([{ id: 'a1', role: 'assistant', status: 'ok', content: 'Câu trả lời A [1]', citations: [citation] }]);
+    if (path.endsWith('/s2/messages')) return response([{ id: 'a2', role: 'assistant', status: 'ok', content: 'Lịch sử B', citations: [] }]);
+    if (path === '/api/citations/cite/open') return response({ version_id: 'v2', page_index: 0, char_start: 0, char_end: 5 });
+    if (path.includes('/v2/pages/')) return new Promise(resolve => { finishSource = resolve; });
+    if (path.includes('/pages/')) return pageResponse();
+    if (path === '/api/tutor/ask') {
+      expect(JSON.parse(String(init?.body))).toMatchObject({ material_id: 'm1', session_id: 's1', page_index: 1 });
+      return response({ session_id: 's1', message_id: 'new', answer: 'Tiếp phiên A', status: 'ok', citations: [] });
+    }
+    return response({});
+  });
+  vi.stubGlobal('fetch', mock);
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/doc/v1?page=2']}><Link to="/doc/v2?page=1">Mở B từ danh sách</Link><Routes><Route path="/doc/:versionId" element={<Reader />} /></Routes></MemoryRouter></QueryClientProvider>);
+  fireEvent.click((await screen.findAllByRole('button', { name: 'Nguồn 1, trang 1' }))[0]);
+  await waitFor(() => expect(finishSource).toBeDefined());
+  expect(screen.getByText('Câu trả lời A', { exact: false })).toBeInTheDocument();
+  await act(async () => { finishSource(pageResponse()); });
+  await screen.findByRole('heading', { name: 'Tài liệu B' });
+  fireEvent.click(screen.getByRole('button', { name: 'Về câu trả lời' }));
+  fireEvent.change(screen.getByLabelText('Câu hỏi cho trợ giảng'), { target: { value: 'Tiếp tục?' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Hỏi' }));
+  await screen.findByText('Tiếp phiên A');
+  fireEvent.click(screen.getByRole('button', { name: 'Về chỗ đang đọc' }));
+  await screen.findByRole('heading', { name: 'Tài liệu A' });
+  expect(screen.getByText('Tiếp phiên A')).toBeInTheDocument();
+  const previousLoad = finishSource;
+  fireEvent.click(screen.getByRole('link', { name: 'Mở B từ danh sách' }));
+  await waitFor(() => expect(finishSource).not.toBe(previousLoad));
+  await act(async () => { finishSource(pageResponse()); });
+  expect(await screen.findByText('Lịch sử B')).toBeInTheDocument();
+  expect(screen.queryByText('Tiếp phiên A')).not.toBeInTheDocument();
 });

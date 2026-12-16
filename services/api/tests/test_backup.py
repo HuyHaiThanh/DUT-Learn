@@ -1,3 +1,4 @@
+import importlib.util
 import json
 import os
 import shutil
@@ -30,6 +31,8 @@ def mocked_backup(tmp_path: Path):
 
     def fake_run(argv, **kwargs):
         calls.append((argv, kwargs))
+        if "psql" in argv:
+            return subprocess.CompletedProcess(argv, 0, b"123\trestore_test\n", b"")
         if "pg_dump" in argv:
             kwargs["stdout"].write(b"PGDMP-test")
         return subprocess.CompletedProcess(argv, 0, b"a" * 40, b"")
@@ -143,6 +146,7 @@ def test_restore_conflicting_materials(mocked_backup, tmp_path, force, capsys):
     connection = engine.connect.return_value.__enter__.return_value
     connection.execute.return_value.scalar_one.return_value = False
     connection.execute.return_value.scalars.return_value = ["materials/missing.pdf"]
+    connection.execute.return_value.one.return_value = ("123", "restore_test")
     with (
         patch.object(ops, "create_engine", return_value=engine),
         patch.object(ops.command, "upgrade") as upgrade,
@@ -299,3 +303,147 @@ def test_real_database_roundtrip(tmp_path: Path):
             for name in created:
                 connection.execute(text(f'DROP DATABASE "{name}" WITH (FORCE)'))
         admin.dispose()
+
+
+@pytest.mark.parametrize("force", [False, True])
+@pytest.mark.parametrize("identity", [("999", "restore_test"), ("123", "other_db")])
+def test_restore_container_identity_mismatch(mocked_backup, tmp_path, force, identity):
+    path, calls = mocked_backup
+    engine = MagicMock()
+    connection = engine.connect.return_value.__enter__.return_value
+    connection.execute.return_value.one.return_value = identity
+    with (
+        patch.object(ops, "create_engine", return_value=engine),
+        patch.object(ops.command, "upgrade") as upgrade,
+    ):
+        with pytest.raises(ops.BackupError, match="không trùng instance"):
+            ops.restore(
+                path,
+                URL.replace("dutlearn", "restore_test"),
+                tmp_path / "target",
+                URL,
+                force=force,
+                container="restore-db",
+            )
+    upgrade.assert_not_called()
+    assert not any("--single-transaction" in argv for argv, _ in calls)
+    assert not (tmp_path / "target").exists()
+    argv, kwargs = next((a, k) for a, k in calls if "psql" in a)
+    assert "-X" in argv and "ON_ERROR_STOP=1" in argv
+    assert "secret-password" not in str(argv)
+    assert kwargs["env"]["PGPASSWORD"] == "secret-password"
+
+
+@pytest.fixture(scope="module")
+def exporter():
+    spec = importlib.util.spec_from_file_location(
+        "export_materials", ops.REPO_ROOT / "deploy/hf-space/export_materials.py"
+    )
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture
+def export_source(tmp_path):
+    engine = create_engine("sqlite://")
+    with engine.begin() as db:
+        db.execute(text("CREATE TABLE classes (id TEXT, status TEXT)"))
+        db.execute(
+            text(
+                "CREATE TABLE materials (id TEXT, class_id TEXT, title TEXT, "
+                "license_note TEXT, visibility TEXT, active_version_id TEXT)"
+            )
+        )
+        db.execute(
+            text(
+                "CREATE TABLE material_versions (id TEXT, material_id TEXT, "
+                "status TEXT, storage_key TEXT)"
+            )
+        )
+        for class_id, status in [("open-a", "open"), ("open-b", "open"), ("closed", "closed")]:
+            db.execute(
+                text("INSERT INTO classes VALUES (:id, :status)"),
+                {"id": class_id, "status": status},
+            )
+        data = tmp_path / "source"
+        (data / "materials").mkdir(parents=True)
+
+        def add(
+            name,
+            status="published",
+            visibility="students",
+            classroom="open-a",
+            active=True,
+            license_note="CC BY 3.0",
+            key=None,
+        ):
+            key = key or f"materials/{name}.txt"
+            db.execute(
+                text(
+                    "INSERT INTO materials VALUES (:id, :class_id, :title, "
+                    ":license, :visibility, :active)"
+                ),
+                {
+                    "id": name,
+                    "class_id": classroom,
+                    "title": name,
+                    "license": license_note,
+                    "visibility": visibility,
+                    "active": name if active else None,
+                },
+            )
+            db.execute(
+                text("INSERT INTO material_versions VALUES (:id, :material_id, :status, :key)"),
+                {"id": name, "material_id": name, "status": status, "key": key},
+            )
+            if key.startswith("materials/"):
+                (data / key).write_text("Học liệu tiếng Việt", encoding="utf-8")
+
+        yield db, data, tmp_path / "out", add
+    engine.dispose()
+
+
+@pytest.mark.parametrize(
+    "classes, expected", [([], {"hợp-lệ", "lớp-B"}), (["open-a"], {"hợp-lệ"}), (["unknown"], set())]
+)
+def test_allowlist(export_source, exporter, classes, expected, capsys):
+    db, data, out, add = export_source
+    add("hợp-lệ")
+    add("lớp-B", classroom="open-b")
+    add("riêng", visibility="lecturers", license_note=None)
+    add("đóng", classroom="closed")
+    add("không-active", active=False)
+    for status in ("uploaded", "processing", "ready", "failed", "superseded", "revoked"):
+        add(status, status=status)
+    exporter.export_materials(db, data, out, classes)
+    assert {p.stem for p in (out / "materials").iterdir()} == expected
+    output = capsys.readouterr().out
+    for name in expected:
+        assert f"{name} | CC BY 3.0" in output
+        assert (out / "materials" / f"{name}.txt").read_text(
+            encoding="utf-8"
+        ) == "Học liệu tiếng Việt"
+    assert "riêng" not in output
+
+
+@pytest.mark.parametrize("license_note", [None, "", "   "])
+def test_missing_license_fails_before_copy(export_source, exporter, license_note):
+    db, data, out, add = export_source
+    add("a-licensed")
+    add("z-unlicensed", license_note=license_note)
+    with pytest.raises(exporter.BackupError, match="thiếu giấy phép"):
+        exporter.export_materials(db, data, out, [])
+    assert not out.exists()
+
+
+@pytest.mark.parametrize("key", ["../private.txt", "private/secret.txt", "materials/../../secret"])
+def test_unsafe_storage_key(export_source, exporter, key):
+    db, data, out, add = export_source
+    # Insert unsafe keys without creating a corresponding file.
+    add("unsafe", key="private/placeholder")
+    db.execute(text("UPDATE material_versions SET storage_key=:key"), {"key": key})
+    with pytest.raises(exporter.BackupError):
+        exporter.export_materials(db, data, out, [])
+    assert not out.exists()

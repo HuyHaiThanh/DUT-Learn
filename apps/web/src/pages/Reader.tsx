@@ -113,7 +113,7 @@ export function ReaderLayout({ children, assistant, tab, setTab }: { children: R
   </div>;
 }
 
-type SourceState = { ordinal?: number; returnTo: string; returnMode: 'pdf' | 'text' };
+type SourceState = { tutorPageIndex?: number; tutorVersionId?: string; ordinal?: number; returnTo: string; returnMode: 'pdf' | 'text' };
 
 export function Reader() {
   const { data: me } = useMe();
@@ -139,6 +139,11 @@ export function Reader() {
   const query = useQuery({ queryKey: ['reader', versionId, page], queryFn: ({ signal }) => loadPage(versionId, page, signal), retry: false, gcTime: 0, staleTime: 0 });
   const error = query.error ?? (mode === 'pdf' ? pdfError : null);
   const context = useQuery({ queryKey: ['reader-context', versionId], queryFn: ({ signal }) => readerContext(versionId, signal), retry: false, gcTime: 0 });
+  // Citation navigation keeps the originating conversation; list links carry no state.
+  const tutorState = location.state as { tutorVersionId?: string; tutorPageIndex?: number } | null;
+  const tutorVersionId = source?.tutorVersionId ?? tutorState?.tutorVersionId ?? versionId;
+  const tutorPageIndex = tutorVersionId === versionId ? page - 1 : source?.tutorPageIndex ?? tutorState?.tutorPageIndex ?? 0;
+  const tutorContext = useQuery({ queryKey: ['reader-context', tutorVersionId], queryFn: ({ signal }) => readerContext(tutorVersionId, signal), retry: false, gcTime: 0 });
   const backTo = context.data ? `/lop/${context.data.class_id}` : me ? homePath(me) : '/';
   const openedMaterials = useRef(new Set<string>());
   useEffect(() => {
@@ -188,14 +193,14 @@ export function Reader() {
     });
     return () => cancelAnimationFrame(frame);
   }, [highlight, query.data, mode, location.key]);
-  function closeSource() { const search = new URLSearchParams(params); search.delete('hl'); setParams(search, { state: null }); }
+  function closeSource() { const search = new URLSearchParams(params); search.delete('hl'); setParams(search, { state: { tutorVersionId, tutorPageIndex } }); }
   function returnToReading() {
-    if (source) routeNavigate(source.returnTo, { state: { readerMode: source.returnMode } });
+    if (source) routeNavigate(source.returnTo, { state: { readerMode: source.returnMode, tutorVersionId, tutorPageIndex } });
     else closeSource();
   }
   if (isUnauthorized(error) || isUnauthorized(context.error) || isUnauthorized(positionError)) return <LoginRedirect />;
   if (error) return <div className="state-panel"><p role="alert">{error instanceof ApiError && [403, 404, 410].includes(error.status) ? 'Không mở được tài liệu này. Tài liệu có thể đã bị thu hồi, lớp đã đóng hoặc bạn không còn quyền truy cập.' : 'Không thể tải tài liệu. Vui lòng thử lại.'}</p><Button onClick={() => { setPdfError(null); void query.refetch(); }}>Thử lại</Button><Link to={backTo}>Về lớp</Link></div>;
-  if (query.isPending && knownCount === 0) return <p className="state-panel loading-state" role="status"><span className="spinner" aria-hidden="true" />Đang tải tài liệu…</p>;
+  if (query.isPending && knownCount === 0 && !tutorContext.data) return <p className="state-panel loading-state" role="status"><span className="spinner" aria-hidden="true" />Đang tải tài liệu…</p>;
   const data = query.data;
   const isPdf = (data?.kind ?? (knownPage.versionId === versionId ? knownPage.kind : null)) === 'pdf';
   const viewMode = isPdf ? mode : 'text';
@@ -214,7 +219,7 @@ export function Reader() {
     </header>
     {data && context.isError && <p role="alert" className="reader-notice">Không tải được ngữ cảnh trợ giảng. <Button variant="outline" onClick={() => void context.refetch()}>Thử lại trợ giảng</Button></p>}
     {positionError != null && !isUnauthorized(positionError) && <p role="status" className="reader-notice">Chưa lưu được vị trí đọc gần nhất.</p>}
-    <ReaderLayout tab={tab} setTab={setTab} assistant={context.data && (data || knownCount > 0) ? <TutorPanel key={context.data.material_id} context={context.data} pageIndex={page - 1} readingMode={viewMode} /> : undefined}>
+    <ReaderLayout tab={tab} setTab={setTab} assistant={tutorContext.data ? <TutorPanel key={tutorContext.data.material_id} context={tutorContext.data} pageIndex={tutorPageIndex} readingMode={viewMode} /> : undefined}>
       {highlight && <div ref={sourceBar} tabIndex={-1} className="reader-source-bar" role="region" aria-label="Đang xem nguồn"><strong><Icon name="book" />Đang xem nguồn{source?.ordinal ? ` ${source.ordinal}` : ''} · trang {page}</strong><div><button onClick={returnToReading}><Icon name="history" />Về chỗ đang đọc</button><button className="source-answer-back" onClick={() => { setTab('assistant'); requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.tutor-panel textarea')?.focus({ preventScroll: true })); }}>Về câu trả lời</button><button aria-label="Đóng nguồn" onClick={closeSource}><Icon name="close" /></button></div></div>}
       {viewMode === 'pdf' && <PdfPage key={versionId} versionId={versionId} page={page} zoom={zoom} onError={setPdfError} />}
       {viewMode === 'text' && (!data ? <p className="state-panel loading-state" role="status"><span className="spinner" aria-hidden="true" />Đang tải tài liệu…</p> : <section ref={textPanel} key={`${location.key}-${highlight}`} className={`reader-text-panel${highlight ? ' source-open' : ''}`} aria-label="Văn bản trang"><p className="metadata">Trang {data.page_label}</p><div className="reader-text"><HighlightedText text={reflowPageText(data.text)} highlight={highlight} /></div></section>)}
