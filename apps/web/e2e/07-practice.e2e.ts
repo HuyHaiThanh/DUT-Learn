@@ -1,0 +1,47 @@
+import { test, expect } from './fixtures';
+import { login, material, unique } from './helpers';
+
+test('Luyện tập: câu GV công bố, câu AI có nguồn và chờ duyệt', async ({ page }, info) => {
+  const item = await material(page, info);
+  const stem = unique(info, 'Con trỏ lưu thông tin gì?');
+  const url = `/lop/${item.classId}/luyen-tap`;
+  await page.goto(url);
+  await page.getByRole('button', { name: 'Thêm câu hỏi', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Thêm câu hỏi', exact: true });
+  await dialog.getByLabel('Đề bài', { exact: true }).fill(stem);
+  await dialog.getByLabel('Phương án 1', { exact: true }).fill('Địa chỉ của đối tượng');
+  await dialog.getByLabel('Phương án 2', { exact: true }).fill('Màu của màn hình');
+  await dialog.getByLabel('Đáp án đúng 1', { exact: true }).check();
+  await dialog.getByLabel('Giải thích', { exact: true }).fill('Con trỏ chứa địa chỉ của đối tượng.');
+  await dialog.getByRole('button', { name: 'Lưu câu hỏi', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  const manual = page.getByRole('article').filter({ has: page.getByRole('heading', { name: stem, exact: true }) });
+  // T21: GV tự soạn được công bố trực tiếp; nút Duyệt chỉ dành cho AI.
+  await expect(manual.getByRole('button', { name: 'Duyệt', exact: true })).toHaveCount(0);
+  await manual.getByRole('button', { name: 'Công bố', exact: true }).click();
+  await expect(manual.getByRole('button', { name: 'Ngừng dùng', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'AI đề xuất câu hỏi', exact: true }).click();
+  const generate = page.getByRole('dialog', { name: 'AI đề xuất câu hỏi', exact: true });
+  await generate.getByLabel('Học liệu', { exact: true }).selectOption({ label: item.title });
+  await generate.getByLabel('Từ trang', { exact: true }).fill('1');
+  await generate.getByLabel('Đến trang', { exact: true }).fill('1');
+  await generate.getByLabel('Số câu', { exact: true }).fill('1');
+  await generate.getByRole('button', { name: 'Tạo câu nháp', exact: true }).click();
+  await expect(generate).toBeHidden();
+  const ai = page.getByRole('article').filter({ has: page.getByRole('link', { name: `Nguồn: ${item.title}, trang 1`, exact: true }) });
+  await expect(ai).toHaveCount(1);
+  await expect(ai.getByRole('button', { name: 'Duyệt', exact: true })).toBeVisible();
+  await expect(ai.getByRole('button', { name: 'Công bố', exact: true })).toHaveCount(0);
+  const source = ai.getByRole('link', { name: `Nguồn: ${item.title}, trang 1`, exact: true });
+  await expect(source).toHaveAttribute('href', `/doc/${item.versionId}?page=1`);
+  const aiStem = await ai.getByRole('heading', { level: 3 }).innerText();
+  await login(page, 'sv1');
+  await page.goto(url);
+  await expect(page.getByRole('article').filter({ hasText: aiStem })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'AI đề xuất câu hỏi', exact: true })).toHaveCount(0);
+  const student = page.getByRole('article').filter({ has: page.getByRole('group', { name: stem, exact: true }) });
+  await student.getByRole('radio', { name: /Địa chỉ của đối tượng/ }).check();
+  await student.getByRole('button', { name: 'Nộp', exact: true }).click();
+  await expect(student.getByRole('status')).toContainText('Đúng');
+  await expect(student.getByRole('status')).toContainText('Con trỏ chứa địa chỉ của đối tượng.');
+});

@@ -154,3 +154,75 @@ Dùng `--retriever dense` để đối chiếu; bỏ cờ thì lấy `DUT_RETRIE
 
 - Thời gian BM25: lần đầu (dựng chỉ mục, cache lạnh) 84 ms; các câu sau trung vị 4,3 ms. Tìm kiếm trung vị: dense 4,5 ms, hybrid 17 ms (không tính embed).
 - Đây là số trên dev chưa xác minh hết, chỉ dùng để chọn cấu hình; ngưỡng `DUT_MIN_SCORE_HYBRID` chưa khóa, tập test chưa chạy.
+
+## Kiểm thử đầu-cuối (T26)
+
+Chạy ngoài sandbox từ gốc worktree bằng PowerShell: `./scripts/e2e.ps1`.
+Yêu cầu Docker Desktop, uv, Node/npm, Python 3.11, Edge đã cài và cache E5 thật
+`intfloat/multilingual-e5-small` tại `D:/hf-cache`. Không chạy `playwright install`.
+Script chạy `npm ci` để khôi phục cả install scripts bị sandbox chặn trước đó.
+
+Script dùng Compose project `dut_e2e`, DB `127.0.0.1:5438/dutlearn` và chỉ xóa/tạo
+lại schema `public` của DB này, migrate rồi chạy `python -m app.seed`. Nếu biến
+`DUT_DATABASE_URL` hiện có trỏ nơi khác (kể cả dev 5433), script từ chối **trước**
+khi chạy Docker/SQL; bỏ biến đó ở terminal E2E riêng rồi chạy lại. Các cổng 5438,
+8100, 11500, 5180 phải rảnh. Guard SQL kiểm lại host, port, database, query và
+project trước khi DROP. Không xóa volume hay dữ liệu dev. Kết thúc script dừng DB
+E2E; Playwright quản lý vòng đời fake LLM/API/Vite. Biến môi trường được phục hồi.
+Học liệu lưu tại thư mục tạm `dut-e2e-<UUID>` riêng mỗi lượt, giữ lại để điều tra.
+
+Tài khoản seed: `gv1@dutlearn.local`, `sv1@dutlearn.local` ở KTLT-01;
+`gv2@dutlearn.local` dùng lấy ID KTLT-02 để kiểm quyền. Mật khẩu chỉ cho DB giả
+`e2e-only-password`. Mỗi spec tạo học liệu/bài tập/câu hỏi tên riêng theo project,
+thời điểm và test ID, không phụ thuộc spec trước. Hai viewport là 1280×800 và
+360×740; một worker, không retry; tất cả locator theo role/nhãn. Fixture kiểm
+console/pageerror và chiều rộng trang; chỉ cho phép HTTP 404/410 ở ca thu hồi/quyền,
+503/504 ở ca cố tình gây lỗi mô hình. Không giả lập API ứng dụng hoặc embedding.
+Teardown đăng nhập API bằng tài khoản seed GV và thu hồi đúng các phiên bản do
+test vừa tạo, tránh các bản fixture giống nhau tích lũy vượt cửa sổ 20 ứng viên
+truy xuất dense. Bài tập, câu luyện tập và lịch sử vẫn giữ trong DB E2E để điều tra.
+DevDependency `@types/node` bổ sung cho `process.env` trong cấu hình và mã E2E;
+đây là khai báo kiểu cần cho typecheck, không thêm dependency runtime ứng dụng.
+
+LLM chuẩn thư viện Python tại `e2e/fake_llm.py` chỉ bind `127.0.0.1:11500`,
+có `/v1/models`, `/v1/chat/completions` và `/__control` nhận mode `ok/down/slow`.
+Mode slow chờ 7 giây, API timeout 5 giây. Câu trả lời dùng `[1]` ngoài code theo
+parser tutor; hint không có khối mã; practice dùng các khóa JSON tiếng Việt theo
+`practice-v2`. Đây là kiểm thử tích hợp với LLM giả, không đánh giá chất lượng Qwen.
+
+**Hiệu chỉnh ngưỡng E2E:** `e2e/calibrate.py` dùng đúng `extract_text`,
+`chunk_document` và E5 thật của ingest, đo cosine lớn nhất của từng câu trong
+`e2e/fixtures/questions.json` với các chunk của fixture tự viết `con-tro.md`.
+Ngưỡng = trung điểm cosine câu có đáp án và câu nấu ăn; dừng nếu không tách được.
+Script đặt `DUT_RETRIEVER=dense`, `DUT_MIN_SCORE_DENSE` (tên cấu hình thực tế,
+không có `DUT_MIN_SCORE` chung) và `DUT_MIN_SCORE_HYBRID` bằng giá trị này.
+Không đổi ngưỡng chính thức. `HF_HUB_OFFLINE=1` bảo đảm dùng cache đã có.
+
+| Số đo E5 cho fixture T26 | Giá trị |
+| --- | --- |
+| Cosine câu có đáp án | 0,9175 |
+| Cosine câu ngoài học liệu | 0,7823 |
+| Ngưỡng E2E | 0,8499 (chỉ cho môi trường E2E) |
+
+Mỗi lần chạy, số đo chính xác được in ở terminal và ghi
+`apps/web/test-results/calibration.json` (giữ ngoài `test-results/browser` để
+Playwright không dọn mất). Số trong bảng đo ngày 16/12/2026. Trace/screenshot lỗi ở `test-results/browser`, HTML ở `playwright-report`;
+cả hai được gitignore.
+
+**Khác biệt hành vi đã đọc từ code:** câu GV soạn công bố trực tiếp, không có nút
+Duyệt; bước duyệt dành cho câu AI. Spec kiểm quy tắc này và câu AI nháp có link
+nguồn nhưng không hiện với SV.
+
+**Thu hồi khi đang hỏi (`04-revoke.e2e.ts`).** Mở trích dẫn cũ trả 410 và giao diện
+báo nguồn đã thu hồi; lịch sử ẩn danh sách nguồn. Hỏi lại **trong ngữ cảnh học liệu
+vừa thu hồi** trả 404 — đúng I1 (học liệu không còn đọc được thì không lộ, không trả
+lời trong ngữ cảnh đó). Trước đây giao diện chỉ báo "Không thể gửi câu hỏi"; nay
+`TutorPanel` báo rõ học liệu hoặc lớp không còn hiệu lực và gợi ý quay lại trang lớp
+(sửa khi nghiệm thu T26, có unit test).
+
+Kiểm tra tĩnh: `npm run lint`, `npm run typecheck`, `npm test`,
+`python -m py_compile e2e/fake_llm.py`, `python e2e/smoke_fake_llm.py`,
+`npx playwright test --list` trong `apps/web`. Lệnh list phải thấy 18 test/9 file.
+**Nghiệm thu 16/12/2026:** `./scripts/e2e.ps1` đạt **18/18 hai lượt liên tiếp**
+(mỗi lượt ~2 phút, Edge, 1280×800 và 360×740), không còn expected failure; DB dev
+5433 không bị đụng. Vitest 305/305, build đạt.
