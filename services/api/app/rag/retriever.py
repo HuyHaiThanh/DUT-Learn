@@ -3,8 +3,11 @@
 import argparse
 import hashlib
 import json
+import subprocess
 import sys
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass
+from datetime import UTC, datetime
 from io import TextIOWrapper
 from pathlib import Path
 from time import perf_counter
@@ -322,18 +325,42 @@ class QuestionFile(BaseModel):
     unanswerable: list[Question] = Field(default_factory=list)
 
 
+def first_relevant_rank(spans: Iterable[tuple[int, int]], accepted_pages: list[int]) -> int | None:
+    """Return the first relevant chunk rank within the first ten retrieved chunks."""
+    for rank, (start, end) in enumerate(spans, 1):
+        if rank > 10:
+            break
+        if any(start + 1 <= page <= end + 1 for page in accepted_pages):
+            return rank
+    return None
+
+
 def page_metrics(result: RetrievalResult, accepted_pages: list[int]) -> tuple[float, float]:
-    """Rank unique PDF pages in first-occurrence order, including cross-page chunks."""
-    pages = list(
-        dict.fromkeys(
-            page + 1
-            for hit in result.hits
-            for page in range(hit.page_index, hit.page_index_end + 1)
-        )
+    """Score chunks in returned order, retaining duplicate and cross-page chunks."""
+    rank = first_relevant_rank(
+        ((h.page_index, h.page_index_end) for h in result.hits), accepted_pages
     )
-    ranks = [rank for rank, page in enumerate(pages, 1) if page in accepted_pages]
-    first = min(ranks, default=11)
-    return float(first <= 5), 1 / first if first <= 10 else 0.0
+    return float(rank is not None and rank <= 5), 1 / rank if rank is not None else 0.0
+
+
+def git_metadata() -> tuple[str | None, bool | None]:
+    """Commit and dirty flag of the checkout containing this module (tracked files only)."""
+    here = Path(__file__).resolve().parent
+    try:
+        commit = subprocess.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=here, text=True, stderr=subprocess.DEVNULL
+        ).strip()
+        dirty = bool(
+            subprocess.check_output(
+                ["git", "status", "--porcelain", "--untracked-files=no"],
+                cwd=here,
+                text=True,
+                stderr=subprocess.DEVNULL,
+            ).strip()
+        )
+        return commit, dirty
+    except (OSError, subprocess.SubprocessError):
+        return None, None
 
 
 def run_questions(
@@ -352,6 +379,7 @@ def run_questions(
     from app.rag.threshold import sweep_thresholds
 
     traces: list[dict[str, object]] = []
+    version_ids: set[str] = set()
     metrics: list[tuple[float, float]] = []
     pos: list[float] = []
     neg: list[float] = []
@@ -366,6 +394,7 @@ def run_questions(
             prefer_page_index=None,
         )
         answerable = isinstance(question, AnswerableQuestion)
+        version_ids.update(str(hit.version_id) for hit in result.hits)
         print(f"id={question.id} top_cosine={result.top_cosine}")
         if isinstance(question, AnswerableQuestion):
             metrics.append(page_metrics(result, question.accepted_pages))
@@ -409,6 +438,20 @@ def run_questions(
         with (out / "trace.jsonl").open("w", encoding="utf-8") as stream:
             for trace in traces:
                 stream.write(json.dumps(trace, ensure_ascii=False, default=str) + "\n")
+        commit, dirty = git_metadata()
+        metadata = {
+            "dataset_sha256": dataset_hash,
+            "retriever": traces[0]["retriever"] if traces else get_settings().retriever,
+            "k": k,
+            "embedding_model": get_settings().embed_model,
+            "created_at": datetime.now(UTC).isoformat(),
+            "git_commit": commit,
+            "git_dirty": dirty,
+            "version_ids": sorted(version_ids),
+        }
+        (out / "run.json").write_text(
+            json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8"
+        )
         if sweep is not None:
             (out / "thresholds.json").write_text(
                 json.dumps(

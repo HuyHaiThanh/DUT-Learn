@@ -211,11 +211,23 @@ Dùng `--retriever dense` để đối chiếu; bỏ cờ thì lấy `DUT_RETRIE
 
 | Truy xuất | Hit@5 (36) | MRR@10 (36) | Hit@5 đã xác minh (14) | MRR@10 đã xác minh (14) |
 | --- | ---: | ---: | ---: | ---: |
-| dense | 0,917 | 0,776 | 0,857 | 0,764 |
+| dense | 0,917 | 0,776 (0,778 theo định nghĩa RV13) | 0,857 | 0,764 (0,771) |
 | hybrid (âm tiết + bigram, RRF k=60) | 0,944 | 0,828 | 0,929 | 0,741 |
 
 - Thời gian BM25: lần đầu (dựng chỉ mục, cache lạnh) 84 ms; các câu sau trung vị 4,3 ms. Tìm kiếm trung vị: dense 4,5 ms, hybrid 17 ms (không tính embed).
 - Đây là số trên dev chưa xác minh hết, chỉ dùng để chọn cấu hình; ngưỡng `DUT_MIN_SCORE_HYBRID` chưa khóa, tập test chưa chạy.
+
+### Phân tích E-R và định nghĩa chỉ số (RV13)
+
+Tại `services/api` (cần `PYTHONPATH=.` để script nạp `app`):
+
+```powershell
+$env:PYTHONPATH='.'; uv run python ../../evals/er/analyze.py --questions <DEV_JSON> --run ../../evals/runs/<RUN_ID> [--compare ../../evals/runs/<RUN_KHÁC>]
+```
+
+Ghi `summary.json`, `misses.jsonl` và (khi `--compare`) `compare.json` vào thư mục lượt chạy. Thoát mã 2 nếu ID trong trace không khớp bộ câu hỏi hoặc hash bộ câu hỏi khác hash ghi trong `run.json`/`thresholds.json` (dùng `--relabel` khi cố ý chấm lại bằng nhãn đã sửa). Định nghĩa chỉ số: xem hợp đồng, mục "Chỉ số E-R". Test của `evals/` chạy trong `scripts/check.ps1`.
+
+Tính lại hai lượt dev 16/12 theo định nghĩa đoạn (bản theo trang cũ giữ ở `summary_pagerank.json`): Hit@5 không đổi; MRR@10 dense 0,776 → **0,778** (36 câu), 0,764 → **0,771** (14 câu đã xác minh); hybrid không đổi. Chênh lệch hybrid − dense theo cặp (CI 95%): 36 câu Hit@5 +0,0278 [−0,0556; 0,1389], MRR@10 +0,0500 [−0,0333; 0,1315]; 14 câu đã xác minh Hit@5 +0,0714 [0; 0,2143], MRR@10 −0,0310 [−0,1429; 0,0500]. Mọi khoảng đều chứa 0 → trên dev chưa có khác biệt rõ giữa hai cấu hình.
 
 ## Kiểm thử đầu-cuối (T26)
 

@@ -46,10 +46,10 @@ def result(hits):
 
 def test_page_metrics_deduplicate_and_expand_cross_page():
     retrieval = result([hit(0), hit(0), hit(1, 3), hit(4), hit(5)])
-    assert page_metrics(retrieval, [4]) == (1, 0.25)
-    assert page_metrics(retrieval, [6]) == (0, 1 / 6)
+    assert page_metrics(retrieval, [4]) == (1, 1 / 3)
+    assert page_metrics(retrieval, [6]) == (1, 1 / 5)
     assert page_metrics(retrieval, [99]) == (0, 0)
-    assert page_metrics(retrieval, [2, 4]) == (1, 0.5)
+    assert page_metrics(retrieval, [2, 4]) == (1, 1 / 3)
     assert page_metrics(result([hit(i) for i in range(12)]), [11]) == (0, 0)
     assert page_metrics(result([]), [1]) == (0, 0)
 
@@ -83,7 +83,7 @@ def test_pilot_dev_trace_sweep_no_content(tmp_path, capsys):
         dataset_hash="testhash",
     )
     output = capsys.readouterr().out
-    assert "Hit@5=1.0000" in output and "MRR@10=0.2500" in output
+    assert "Hit@5=1.0000" in output and "MRR@10=0.3333" in output
     assert "PRIVATE QUESTION" not in output
     negative_output = output.split("id=n1", 1)[1]
     assert "page=" not in negative_output and "PRIVATE CHUNK" not in negative_output
@@ -91,6 +91,18 @@ def test_pilot_dev_trace_sweep_no_content(tmp_path, capsys):
         c["prefer_material_id"] is None and c["prefer_page_index"] is None for c in stub.calls
     )
     raw_trace = (tmp_path / "trace.jsonl").read_text(encoding="utf-8")
+    metadata = json.loads((tmp_path / "run.json").read_text("utf-8"))
+    assert set(metadata) == {
+        "dataset_sha256",
+        "retriever",
+        "k",
+        "embedding_model",
+        "created_at",
+        "git_commit",
+        "git_dirty",
+        "version_ids",
+    }
+    assert "PRIVATE" not in json.dumps(metadata)
     assert "PRIVATE" not in raw_trace
     traces = [json.loads(line) for line in raw_trace.splitlines()]
     assert len(traces) == 2 and traces[0]["request_id"] != traces[1]["request_id"]
@@ -185,3 +197,27 @@ def test_cli_main_pilot_and_query(tmp_path, monkeypatch, capsys):
     module.main()
     output = capsys.readouterr().out
     assert "page=1" in output and "Hit@5" not in output
+
+
+def test_git_metadata_uses_module_checkout(monkeypatch):
+    import subprocess
+    from pathlib import Path
+
+    import app.rag.retriever as retriever
+
+    calls = []
+
+    def fake(args, **kwargs):
+        calls.append((args, kwargs["cwd"]))
+        return "abc123\n" if "rev-parse" in args else ""
+
+    monkeypatch.setattr(retriever.subprocess, "check_output", fake)
+    assert retriever.git_metadata() == ("abc123", False)
+    assert all(cwd == Path(retriever.__file__).resolve().parent for _, cwd in calls)
+    assert "--untracked-files=no" in calls[1][0]
+
+    def missing(*args, **kwargs):
+        raise subprocess.CalledProcessError(128, "git")
+
+    monkeypatch.setattr(retriever.subprocess, "check_output", missing)
+    assert retriever.git_metadata() == (None, None)

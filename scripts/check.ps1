@@ -10,6 +10,7 @@ try {
     Invoke-Checked uv @('run', 'ruff', 'check', '.')
     Invoke-Checked uv @('run', 'mypy', 'app')
     Invoke-Checked uv @('run', 'pytest')
+    Invoke-Checked uv @('run', '--with', 'requests', 'pytest', '-c', 'pyproject.toml', '--rootdir', '.', '../../evals')
 } finally { Pop-Location }
 Push-Location (Join-Path $repo 'apps/web')
 try {
