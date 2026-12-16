@@ -8,7 +8,7 @@ Mục đích: cho người xem (GVHD) dùng thử luồng đọc → hỏi → m
 - Nơi chạy: Google Cloud Run (`deploy/hf-space/deploy_cloud_run.ps1`), tối đa 1 instance, tự tắt khi không có người dùng. Lần mở đầu sau một thời gian không dùng phải chờ container khởi động. Hugging Face Docker/Gradio Space không còn gói CPU miễn phí cho tài khoản mới (11/2026), nên không dùng.
 - CSDL: PostgreSQL có pgvector bên ngoài (Neon). Dữ liệu khôi phục từ bản dump của môi trường dev (tài khoản demo + học liệu đã ingest).
 - LLM: API tương thích OpenAI (`DUT_LLM_PROVIDER=openai`), mặc định Groq `qwen/qwen3.8-27b`. Gói miễn phí giới hạn khoảng 8.000 token/phút và 1.000 yêu cầu/ngày; client chờ theo `Retry-After` (tối đa 2 lần, mỗi lần ≤ 20 s, trong ngân sách thời gian), quá mức thì trả `llm_busy`.
-- Học liệu: chỉ file đang công bố trong `data/materials` được chép vào image (giáo trình VOER, CC BY 3.0). File tải lên trên bản demo nằm trên đĩa tạm của container, mất khi container khởi động lại.
+- Học liệu: chỉ file đang công bố trong `data/materials` được chép vào image (giáo trình VOER, CC BY 3.0). File tải lên trên bản demo nằm trên đĩa tạm của container, mất khi container khởi động lại. Bản demo trực tuyến không hỗ trợ tải học liệu mới: Cloud Run mặc định chỉ cấp CPU trong lúc xử lý request, nên việc xử lý nền (trích văn bản, embedding) có thể bị treo; muốn tải lên phải bật CPU luôn bật (`--no-cpu-throttling`, tốn phí) hoặc dùng bản chạy cục bộ.
 
 ## Biến môi trường (đặt khi deploy, không commit)
 

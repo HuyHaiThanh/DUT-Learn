@@ -8,7 +8,10 @@ param(
     [string]$OllamaBase = 'http://127.0.0.1:11434',
     [string]$Model = 'qwen2.5:7b-instruct',
     [string]$KeepAlive = '3h',
-    [string]$Email = 'sv2@dutlearn.local',
+    # Demo DB (app.demo_seed, DUT_DEMO_PASSWORD set): a demo student not used live,
+    # so the warm-up question does not show in the account used on stage.
+    # Dev DB (app.seed): the dev student with the dev password.
+    [string]$Email = $(if ($env:DUT_DEMO_PASSWORD) { 'sv.bao@demo.dutlearn.local' } else { 'sv2@dutlearn.local' }),
     [string]$Password = $(if ($env:DUT_DEMO_PASSWORD) { $env:DUT_DEMO_PASSWORD } else { 'dutlearn-dev' })
 )
 $ErrorActionPreference = 'Stop'
@@ -28,7 +31,11 @@ Write-Host "    LLM ready in $([math]::Round($sw.Elapsed.TotalSeconds, 1)) s"
 Step 'Asking one question through the API (loads the embedding model)'
 $headers = @{ 'X-DUT-CSRF' = '1' }
 $login = @{ email = $Email; password = $Password } | ConvertTo-Json
-$resp = Invoke-WebRequest "$ApiBase/auth/login" -Method Post -Body $login -ContentType 'application/json' -Headers $headers -UseBasicParsing
+try {
+    $resp = Invoke-WebRequest "$ApiBase/auth/login" -Method Post -Body $login -ContentType 'application/json' -Headers $headers -UseBasicParsing
+} catch {
+    throw "Login as $Email failed ($($_.Exception.Message)). Pass -Email/-Password for an account that exists in this DB."
+}
 # With DUT_COOKIE_SECURE=true the session cookie is marked Secure, which the
 # client would not send back over plain http to localhost; pass it explicitly.
 $value = (@($resp.Headers['Set-Cookie']) -join ',') -replace '(?s)^.*?dut_session=([^;]+).*$', '$1'

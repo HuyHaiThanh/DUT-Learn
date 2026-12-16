@@ -120,9 +120,12 @@ it.each(['PDF', 'Văn bản'])('citation switches to text, focuses and scrolls t
     fireEvent.click(screen.getByRole('tab', { name: 'Trợ giảng' }));
     fireEvent.click(chip);
     await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent('/doc/v1?page=3&hl=0-5'));
-    expect(screen.getByRole('button', { name: 'Văn bản' })).toHaveAttribute('aria-pressed', 'true');
-    expect(screen.getByRole('tab', { name: 'Tài liệu' })).toHaveAttribute('aria-selected', 'true');
-    expect(screen.getByRole('region', { name: 'Đang xem nguồn' })).toHaveTextContent('Đang xem nguồn 1 · trang 3');
+    // The switch to text mode runs in an effect after the URL changes.
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'Văn bản' })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByRole('tab', { name: 'Tài liệu' })).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getByRole('region', { name: 'Đang xem nguồn' })).toHaveTextContent('Đang xem nguồn 1 · trang 3');
+    });
     await waitFor(() => expect(screen.getByRole('region', { name: 'Đang xem nguồn' })).toHaveFocus());
     expect(document.querySelector('mark')).toHaveTextContent('Nguồn');
     expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center', behavior: 'auto' });

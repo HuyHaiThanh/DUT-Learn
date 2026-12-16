@@ -45,7 +45,7 @@ function Assert-SourceTree($path, [string[]]$excludeDirs) {
     }
 }
 $copyPlan = @(
-    @{ From = "$repo\services\api"; To = "$Out\services\api"; Dirs = @('.venv', '__pycache__', '.pytest_cache', '.mypy_cache', '.ruff_cache', 'tests', '.codex-build'); Files = @('.env', '.env.*') }
+    @{ From = "$repo\services\api"; To = "$Out\services\api"; Dirs = @('.venv', '__pycache__', '.pytest_cache', '.mypy_cache', '.ruff_cache', 'tests', '.codex-build', 'data', 'models', '.cache'); Files = @('.env', '.env.*', '*.safetensors', '*.bin', '*.pt', '*.pth') }
     @{ From = "$repo\apps\web"; To = "$Out\apps\web"; Dirs = @('node_modules', 'dist', '.codex-build', 'e2e', 'playwright-report', 'test-results', 'coverage', '__pycache__'); Files = @('.env', '.env.*', '*.test.ts', '*.test.tsx', 'playwright.config.ts') }
     @{ From = "$repo\deploy\hf-space"; To = "$Out\deploy\hf-space"; Dirs = @('__pycache__'); Files = @('test_*.ps1', 'test_*.py') }
 )
@@ -96,10 +96,17 @@ try {
 Copy-Item "$repo\deploy\hf-space\Dockerfile" "$Out\Dockerfile"
 Copy-Item "$repo\deploy\hf-space\README.md" "$Out\README.md"
 Set-Content -Path "$Out\.gitattributes" -Value '*.pdf filter=lfs diff=lfs merge=lfs -text' -Encoding ascii
+# The Space folder is the Docker build context: only a .dockerignore at its root applies.
+# Mirror services/api/.dockerignore; the exported materials live in data/ at the root.
+Set-Content -Path "$Out\.dockerignore" -Encoding ascii -Value @(
+    '.git', '**/.env', '**/.env.*', '**/__pycache__', '**/node_modules', '**/.cache',
+    'services/api/data', 'services/api/models', '**/*.safetensors', '**/*.bin', '**/*.pt', '**/*.pth'
+)
 
 # Guard: nothing secret or private may be in the Space folder.
 $bad = Get-ChildItem $Out -Recurse -Force -File | Where-Object {
-    $_.FullName -notmatch '\\\.git\\' -and ($_.Name -like '.env*' -or $_.FullName -match '\\private\\|\\evals\\')
+    $_.FullName -notmatch '\\\.git\\' -and ($_.Name -like '.env*' -or $_.FullName -match '\\private\\|\\evals\\|\\services\\api\\(data|models)\\' -or
+        $_.Extension -in @('.safetensors', '.bin', '.pt', '.pth'))
 }
 if ($bad) { throw "Từ chối: có tệp nhạy cảm trong thư mục Space: $($bad.FullName -join ', ')" }
 $size = (Get-ChildItem $Out -Recurse -File | Where-Object { $_.FullName -notmatch '\\\.git\\' } | Measure-Object Length -Sum).Sum
