@@ -8,7 +8,7 @@ Trạng thái: v0.6 (16/12/2026: `chat_messages.source_version_ids`, khóa khi l
 | --- | --- | --- |
 | Backend | Python 3.11, FastAPI, Pydantic v2, SQLAlchemy 2 (sync), Alembic, psycopg 3 | Quản lý gói bằng `uv`; khóa `uv.lock`. |
 | DB | PostgreSQL 16 + pgvector (image `pgvector/pgvector:pg16`) | Docker Compose, cổng host 5433 để tránh trùng. |
-| Embedding | `intfloat/multilingual-e5-small` (dim 384) qua sentence-transformers | Bắt buộc tiền tố `query: ` / `passage: `; tối đa 512 token; chuẩn hóa L2; cosine. |
+| Embedding | `intfloat/multilingual-e5-small` (dim 384) qua sentence-transformers | Bắt buộc tiền tố `query: ` / `passage: `; tối đa 512 token (đoạn học liệu vượt thì báo lỗi khi xử lý; câu hỏi dài hơn chỉ bị cắt khi tạo embedding truy vấn, BM25 và prompt dùng nguyên câu — RV4); chuẩn hóa L2; cosine. |
 | LLM | Ollama native `http://127.0.0.1:11434`, model `qwen2.5:7b-instruct` (Q4_K_M) | Tên model cấu hình qua env `DUT_LLM_MODEL`. |
 | PDF | PyMuPDF | Chỉ PDF có lớp văn bản. |
 | Frontend | React 18 + TypeScript + Vite, React Router, TanStack Query, pdf.js (`pdfjs-dist`), Tailwind CSS 4 + shadcn/ui (Radix) | Quản lý gói `npm`; khóa `package-lock.json`. shadcn/ui sao mã component vào `src/components/ui` (không khóa thư viện), Radix hỗ trợ bàn phím/ARIA cho NFR tiếp cận. Thêm ở T06. |
@@ -162,6 +162,8 @@ Quy trình máy chủ: kiểm quyền → truy xuất top-k trong phạm vi (ưu
 Lưu câu trả lời (RV1): bước kiểm lại nguồn cuối cùng và bước ghi tin nhắn nằm trong **cùng một transaction**, sau khi khóa chia sẻ (`FOR SHARE`) các hàng `materials` của mọi version trong prompt, hàng `classes` và hàng `class_members` của người hỏi. Công bố/thu hồi/đổi visibility khóa `materials FOR UPDATE`; đóng lớp khóa `classes FOR UPDATE`; đổi vai trò/xóa thành viên khóa `class_members FOR UPDATE` — nên hai phía tuần tự hóa. Nguồn không còn hiệu lực sau khi lấy khóa → 409 `source_changed`, không lưu câu trả lời.
 
 Kiểm lại quyền sau khi chờ khóa (RV1): thao tác ghi đặc quyền (admin sửa thành viên/lớp/người dùng; giảng viên công bố/thu hồi/tải phiên bản/sinh câu/duyệt/chấm) phải đọc lại vai trò người thực hiện **sau** khi đã lấy khóa hàng đích; mất quyền → 403 (vai trò lớp) hoặc 404 (không còn là thành viên), không ghi gì.
+
+Thứ tự khóa liên quan bài học (RV4): ghi bài học (sửa/xóa/sắp xếp/công bố) khóa hàng bài học `FOR NO KEY UPDATE` (404 nếu đã bị xóa) → lớp `FOR NO KEY UPDATE` → kiểm lại vai trò. Mọi thao tác tạo/sửa bản ghi tham chiếu bài học (câu luyện tập, học liệu, bài tập) khóa lớp **trước**, rồi mới đọc/khóa bài học `FOR KEY SHARE` (kiểm tra khóa ngoại). Không khóa bài học `FOR UPDATE` trước khi chờ lớp, cũng không giữ `FOR KEY SHARE` bài học khi chờ lớp — cả hai tạo chu kỳ chờ (deadlock) với nhánh còn lại.
 
 Hybrid (T16): tập tài liệu BM25 = kết quả SQL I2 (`scoped_chunks`); BM25 Okapi tự viết (k1 1,5, b 0,75), tokenizer `\w+` + toán tử C (NFC, casefold), thuật ngữ = âm tiết + bigram âm tiết liền kề, không stopword; cache chỉ mục trong tiến trình theo `(class_id, content_version, lecturer|student)`, LRU 32; dense top 50 + BM25 top 50, RRF k=60, hòa theo `(version_id, ordinal)`; ưu tiên học liệu/trang đang mở cộng `bonus/60` vào điểm RRF; kiểm lại quyền đoạn (chạy lại `scoped_chunks` với các id cuối, tính cosine bằng SQL) trước khi đưa vào prompt — đoạn không còn hợp lệ bị loại. Cổng thiếu căn cứ vẫn dùng cosine cao nhất của các đoạn cuối (`DUT_MIN_SCORE_HYBRID`). Chi tiết ở `docs/engineering/tasks/T16.md`.
 

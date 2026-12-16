@@ -3,7 +3,7 @@ from typing import Any
 from fastapi import Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.orm.exc import StaleDataError
 from starlette.exceptions import HTTPException
 
@@ -74,3 +74,8 @@ async def related_data_conflict(
     return error_response(
         request, 409, "conflict", "Dữ liệu liên quan vừa thay đổi. Vui lòng tải lại trang."
     )
+
+
+async def invalid_data(request: Request, exc: DataError) -> JSONResponse:
+    # get_db rolls back SQLAlchemy errors before exception handlers run.
+    return error_response(request, 422, "validation_error", "Dữ liệu không hợp lệ.")

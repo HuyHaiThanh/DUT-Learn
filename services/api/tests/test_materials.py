@@ -797,3 +797,52 @@ def test_validation_stops_reading_at_limit(monkeypatch):
 def test_validation_accepts_exact_limit(monkeypatch):
     monkeypatch.setenv("DUT_MAX_UPLOAD_BYTES", "5")
     assert validate_file(UploadFile(filename="test.pdf", file=BytesIO(b"%PDF-"))).data == b"%PDF-"
+
+
+def test_corrupt_pdf_page_text_returns_invalid_state(db_client, material_db, monkeypatch):
+    from sqlalchemy.orm import sessionmaker
+
+    from app.ingest.worker import IngestWorker
+    from app.rag.embedder import FakeEmbedder
+
+    result = create(db_client, material_db)
+    version_id = UUID(result["version"]["id"])
+    worker = IngestWorker(
+        session_factory=sessionmaker(bind=material_db.get_bind()),
+        storage=LocalStorage(),
+        embedder=FakeEmbedder(),
+    )
+    assert worker.process(version_id) is False
+    material_db.expire_all()
+    assert material_db.get(MaterialVersion, version_id).status == "failed"
+
+    def must_not_extract(*args):
+        pytest.fail("Failed versions must not be extracted again")
+
+    monkeypatch.setattr("app.materials.router.canonical_document", must_not_extract)
+    response = db_client.get(f"/api/material-versions/{version_id}/pages/0/text")
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "invalid_state"
+
+
+@pytest.mark.parametrize("status", ["uploaded", "ready"])
+def test_corrupt_pdf_extraction_error_returns_invalid_state(db_client, material_db, status):
+    result = create(db_client, material_db)
+    version_id = UUID(result["version"]["id"])
+    material_db.get(MaterialVersion, version_id).status = status
+    material_db.commit()
+    response = db_client.get(f"/api/material-versions/{version_id}/pages/0/text")
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "invalid_state"
+
+
+def test_nul_material_title_returns_validation_error(db_client, material_db):
+    result = create(db_client, material_db)
+    material_id = result["material"]["id"]
+    response = db_client.patch(
+        f"/api/materials/{material_id}", headers=CSRF, json={"title": "bad\x00title"}
+    )
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "validation_error"
+    material_db.expire_all()
+    assert "\x00" not in material_db.get(Material, UUID(material_id)).title

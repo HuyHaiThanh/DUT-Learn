@@ -8,6 +8,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Response, UploadFile
 from fastapi.responses import StreamingResponse
+from pymupdf import FileDataError
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
@@ -246,12 +247,16 @@ def page_text(
     version = find_version(db, version_id)
     if not can_read_version(db, user, version) or page < 0:
         raise HTTPException(404)
+    if version.status == "failed":
+        raise APIError(409, "invalid_state", "Học liệu này xử lý lỗi, không đọc được.")
     material = db.get(Material, version.material_id)
     assert material is not None
     try:
         document = canonical_document(version, material.kind, storage)
     except FileNotFoundError:
         raise HTTPException(404) from None
+    except (ValueError, FileDataError):
+        raise APIError(409, "invalid_state", "Học liệu này xử lý lỗi, không đọc được.") from None
     if page >= len(document.pages):
         raise HTTPException(404)
     current = document.pages[page]

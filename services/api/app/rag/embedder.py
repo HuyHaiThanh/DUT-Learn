@@ -89,7 +89,9 @@ class E5Embedder:
         if not texts:
             return []
         inputs = [prefix + text for text in texts]
-        if any(self.count_tokens(text) > 512 for text in inputs):
+        # SentenceTransformer truncates queries at max_seq_length, including
+        # prefix and special tokens. Ingested passages must remain lossless.
+        if prefix == "passage: " and any(self.count_tokens(text) > 512 for text in inputs):
             raise ValueError("Đoạn vượt giới hạn 512 token của embedding.")
         with self._lock:
             result: list[list[float]] = (

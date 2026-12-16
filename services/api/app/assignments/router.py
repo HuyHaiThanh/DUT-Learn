@@ -15,6 +15,8 @@ from app.assignments.schemas import (
     SubmissionCreate,
 )
 from app.auth.models import User
+from app.courses.locking import recheck_class_role
+from app.courses.models import Class
 from app.db import get_db
 from app.deps import class_role, get_current_user
 from app.errors import APIError
@@ -68,6 +70,8 @@ def delete_assignment(
     id: UUID, db: Session = Depends(get_db), user: User = Depends(get_current_user)
 ) -> Response:
     item = service.assignment(db, user, id, "lecturer")
+    db.execute(select(Class.id).where(Class.id == item.class_id).with_for_update(key_share=True))
+    recheck_class_role(db, user, item.class_id)
     if (
         item.status != "draft"
         or db.scalar(select(Submission.id).where(Submission.assignment_id == id)) is not None

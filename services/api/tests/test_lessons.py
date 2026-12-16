@@ -413,6 +413,11 @@ def test_lesson_deleted_between_validation_and_write(
         response = db_client.patch(
             f"/api/lessons/{lesson_id}", headers=CSRF, json={"title": "Old editor"}
         )
+        # RV4: the lesson row is locked and re-read before the write, so a lesson
+        # deleted meanwhile is reported as gone (I1), not as a generic conflict.
+        assert response.status_code == 404, response.text
+        assert response.json()["error"]["code"] == "not_found"
+        return
     assert response.status_code == 409, response.text
     assert response.json()["error"]["code"] == "conflict"
     assert response.json()["error"]["message"] == (
