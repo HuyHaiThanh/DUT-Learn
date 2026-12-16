@@ -28,10 +28,9 @@ EXPRESSION = re.compile(r"^[A-Za-z_]\w*\s*(?:=(?!=).+|\(.*\)\s*;?)$")
 SENTINEL = re.compile(r"[ \t]*\bKHONG_DU_CAN_CU\b[.:]?")
 FUNCTION = re.compile(r"^(?:def\s|(?:int|void|long|float|double)\s+\w+\s*\(.*\).*\{)")
 C_FUNCTION = re.compile(
-    r"^[ \t]*(?:(?:static|inline|extern|const|volatile)\s+)*"
-    r"(?:void|int|char|float|double|unsigned|signed|long|short|struct\s+[A-Za-z_]\w*)\b"
-    r"(?:\s+(?:const|volatile|unsigned|signed|long|short|int|char|double)\b)*"
-    r"\s*(?:\*\s*(?:const\s+)*)*[A-Za-z_]\w*\s*\([^;{}]*\)\s*\{",
+    r"^[ \t]*(?:(?:static|inline|extern|const|volatile|void|int|char|float|double|"
+    r"unsigned|signed|long|short|struct\s+[A-Za-z_]\w*)\b(?:\s+|\s*(?=\*)))+"
+    r"(?:\*\s*(?:(?:const|volatile)\s+)*)*[A-Za-z_]\w*\s*\([^;{}]*\)\s*\{",
     re.MULTILINE,
 )
 C_LITERAL = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|//[^\n]*|/\*.*?\*/', re.DOTALL)

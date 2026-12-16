@@ -108,6 +108,8 @@ def validate_lesson(db: Session, class_id: UUID, lesson_id: UUID | None) -> None
 def create_question(
     db: Session, user: User, class_id: UUID, data: QuestionCreate
 ) -> PracticeQuestion:
+    db.execute(select(Class.id).where(Class.id == class_id).with_for_update(key_share=True))
+    recheck_class_role(db, user, class_id)
     validate_lesson(db, class_id, data.lesson_id)
     question = PracticeQuestion(
         **data.model_dump(),
@@ -126,7 +128,11 @@ def invalid_transition() -> APIError:
     return APIError(409, "invalid_transition", "Không thể chuyển trạng thái câu hỏi.")
 
 
-def delete_question(db: Session, question: PracticeQuestion) -> None:
+def delete_question(db: Session, user: User, question: PracticeQuestion) -> None:
+    db.execute(
+        select(Class.id).where(Class.id == question.class_id).with_for_update(key_share=True)
+    )
+    recheck_class_role(db, user, question.class_id)
     if question.status not in {"draft", "approved"} or any(
         db.scalar(query.limit(1)) is not None
         for query in (
@@ -156,6 +162,10 @@ def bump_content_version(db: Session, class_id: UUID) -> None:
 def update_question(
     db: Session, user: User, question: PracticeQuestion, data: QuestionPatch
 ) -> PracticeQuestion:
+    db.execute(
+        select(Class.id).where(Class.id == question.class_id).with_for_update(key_share=True)
+    )
+    recheck_class_role(db, user, question.class_id)
     if question.status == "retired":
         raise invalid_transition()
     changes = data.model_dump(exclude_unset=True)
