@@ -163,6 +163,7 @@ it('thiếu căn cứ là thông báo trung tính, limitation hiển thị và f
 });
 
 it.each([
+  [404, 'Học liệu hoặc lớp này không còn hiệu lực với bạn (có thể vừa bị thu hồi). Hãy quay lại trang lớp.'],
   [409, 'Học liệu vừa được thay đổi, hãy hỏi lại.'],
   [429, 'Trợ giảng đang bận, vui lòng thử lại sau ít phút.'],
   [503, 'Trợ giảng tạm thời không sẵn sàng.'],
