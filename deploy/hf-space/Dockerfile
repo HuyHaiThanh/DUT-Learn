@@ -17,14 +17,19 @@ ENV PYTHONUNBUFFERED=1 \
 WORKDIR /app/api
 COPY --from=ghcr.io/astral-sh/uv:0.11.7 /uv /usr/local/bin/uv
 COPY services/api/pyproject.toml services/api/uv.lock ./
-# The lock resolves CUDA torch on Linux; install the CPU wheel of the same version
-# instead and keep every other package at its locked version.
-RUN uv export --frozen --no-dev --no-hashes --no-emit-project -o /tmp/req.txt \
- && TORCH=$(grep -E '^torch==' /tmp/req.txt | cut -d= -f3 | cut -d' ' -f1) \
- && grep -vE '^(torch|triton|nvidia-|cuda-)' /tmp/req.txt > /tmp/req-cpu.txt \
+COPY services/api/docker/torch-cpu.txt ./docker/torch-cpu.txt
+# The lock resolves CUDA torch on Linux; install the hash-pinned CPU wheel of the same
+# version, then every other locked package with its lock hashes (see services/api/Dockerfile).
+RUN uv export --frozen --no-dev --no-emit-project -o /tmp/req.txt \
+ && LOCKED=$(grep -E '^torch==' /tmp/req.txt | cut -d= -f3 | cut -d' ' -f1) \
+ && PINNED=$(grep -E '^torch==' docker/torch-cpu.txt | cut -d= -f3 | cut -d' ' -f1) \
+ && test -n "$LOCKED" && test "${PINNED}" = "${LOCKED}+cpu" \
+ && awk '/^[A-Za-z0-9]/ { skip = ($0 ~ /^(torch|triton|nvidia-|cuda-)/) } !skip' /tmp/req.txt > /tmp/req-cpu.txt \
  && uv venv /app/venv \
- && VIRTUAL_ENV=/app/venv uv pip install "torch==${TORCH}" --index-url https://download.pytorch.org/whl/cpu \
- && VIRTUAL_ENV=/app/venv uv pip install --no-deps -r /tmp/req-cpu.txt
+ && VIRTUAL_ENV=/app/venv uv pip install --no-deps --require-hashes \
+      --index-url https://download.pytorch.org/whl/cpu -r docker/torch-cpu.txt \
+ && VIRTUAL_ENV=/app/venv uv pip install --no-deps --require-hashes -r /tmp/req-cpu.txt \
+ && VIRTUAL_ENV=/app/venv uv pip check
 ENV PATH=/app/venv/bin:$PATH
 RUN python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('intfloat/multilingual-e5-small')"
 COPY services/api/ ./

@@ -1,0 +1,6 @@
+# CPU wheel of the torch version locked in uv.lock (Linux, CPython 3.11).
+# Update together with uv.lock: the Docker build fails if the versions differ.
+# Hashes from https://download.pytorch.org/whl/cpu/torch/ (x86_64, aarch64).
+torch==2.15.0+cpu \
+    --hash=sha256:cee15855a32ad89a9bb27b8a9d6e07a859dcd2e11ed1b5561f3d6206e31a103b \
+    --hash=sha256:97dc6b0a7cbad2109e615da3eac03df626c61e821e9486438b0248ba896178c6

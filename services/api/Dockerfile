@@ -3,16 +3,20 @@ ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HF_HOME=/hf-cache
 COPY --from=ghcr.io/astral-sh/uv:0.11.7 /uv /usr/local/bin/uv
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
+COPY docker/torch-cpu.txt ./docker/torch-cpu.txt
 # The lock resolves CUDA torch on Linux, but embeddings only need CPU. Install the
-# CPU wheel of the same torch version and keep every other package at its locked
-# version (same approach as deploy/hf-space/Dockerfile).
-RUN uv export --frozen --no-dev --no-hashes --no-emit-project -o /tmp/req.txt \
- && TORCH=$(grep -E '^torch==' /tmp/req.txt | cut -d= -f3 | cut -d' ' -f1) \
- && test -n "$TORCH" \
- && grep -vE '^(torch|triton|nvidia-|cuda-)' /tmp/req.txt > /tmp/req-cpu.txt \
+# hash-pinned CPU wheel of the same torch version (docker/torch-cpu.txt), then every
+# other locked package with its lock hashes; --no-deps keeps the set exactly the lock's.
+RUN uv export --frozen --no-dev --no-emit-project -o /tmp/req.txt \
+ && LOCKED=$(grep -E '^torch==' /tmp/req.txt | cut -d= -f3 | cut -d' ' -f1) \
+ && PINNED=$(grep -E '^torch==' docker/torch-cpu.txt | cut -d= -f3 | cut -d' ' -f1) \
+ && test -n "$LOCKED" && test "${PINNED}" = "${LOCKED}+cpu" \
+ && awk '/^[A-Za-z0-9]/ { skip = ($0 ~ /^(torch|triton|nvidia-|cuda-)/) } !skip' /tmp/req.txt > /tmp/req-cpu.txt \
  && uv venv /app/.venv \
- && VIRTUAL_ENV=/app/.venv uv pip install --no-cache "torch==${TORCH}" --index-url https://download.pytorch.org/whl/cpu \
- && VIRTUAL_ENV=/app/.venv uv pip install --no-cache --no-deps -r /tmp/req-cpu.txt \
+ && VIRTUAL_ENV=/app/.venv uv pip install --no-cache --no-deps --require-hashes \
+      --index-url https://download.pytorch.org/whl/cpu -r docker/torch-cpu.txt \
+ && VIRTUAL_ENV=/app/.venv uv pip install --no-cache --no-deps --require-hashes -r /tmp/req-cpu.txt \
+ && VIRTUAL_ENV=/app/.venv uv pip check \
  && rm /tmp/req.txt /tmp/req-cpu.txt
 ENV PATH=/app/.venv/bin:$PATH
 COPY app ./app

@@ -11,7 +11,10 @@ export class AppQueryClient extends QueryClient {
   constructor(config?: QueryClientConfig) { super(config); }
 
   override async invalidateQueries(filters?: InvalidateQueryFilters, options?: InvalidateOptions): Promise<void> {
-    await this.cancelQueries(filters);
+    // Cancel only what TanStack is about to refetch, and honour opt-outs.
+    if (filters?.refetchType !== 'none' && options?.cancelRefetch !== false) {
+      await this.cancelQueries({ ...filters, type: filters?.refetchType ?? filters?.type ?? 'active' });
+    }
     return super.invalidateQueries(filters, options);
   }
 }
