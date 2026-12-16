@@ -98,7 +98,7 @@ it.each(['-1-3', '3-2', '0-999', 'bad'])('highlight không hợp lệ %s hiển 
 });
 
 
-it('keeps the original session across materials, source loading and return; list navigation changes session', async () => {
+it.each(['next', 'input', 'ArrowRight'] as const)('keeps A session and return after citation paging via %s; list paging follows B', async paging => {
   const response = (body: unknown) => new Response(JSON.stringify(body));
   let finishSource!: (value: Response) => void;
   const pageResponse = () => new Response(JSON.stringify({ text: 'Nguồn B', page_label: '1', chunks: [] }), { headers: { 'X-Page-Count': '3', 'X-Material-Kind': 'text' } });
@@ -127,6 +127,19 @@ it('keeps the original session across materials, source loading and return; list
   expect(screen.getByText('Câu trả lời A', { exact: false })).toBeInTheDocument();
   await act(async () => { finishSource(pageResponse()); });
   await screen.findByRole('heading', { name: 'Tài liệu B' });
+  const citationLoad = finishSource;
+  if (paging === 'next') fireEvent.click(screen.getByRole('button', { name: 'Trang sau' }));
+  else if (paging === 'input') {
+    fireEvent.change(screen.getByLabelText('Trang'), { target: { value: '2' } });
+    fireEvent.submit(screen.getByLabelText('Trang').closest('form')!);
+  } else fireEvent.keyDown(window, { key: paging });
+  await waitFor(() => expect(finishSource).not.toBe(citationLoad));
+  await act(async () => { finishSource(pageResponse()); });
+  await waitFor(() => expect(screen.getByLabelText('Trang')).toHaveValue(2));
+  expect(document.querySelector('mark')).toBeNull();
+  expect(screen.getByRole('button', { name: 'Văn bản' })).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByText('Câu trả lời A', { exact: false })).toBeInTheDocument();
+  expect(screen.queryByText('Lịch sử B')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Về câu trả lời' }));
   fireEvent.change(screen.getByLabelText('Câu hỏi cho trợ giảng'), { target: { value: 'Tiếp tục?' } });
   fireEvent.click(screen.getByRole('button', { name: 'Hỏi' }));
@@ -134,10 +147,17 @@ it('keeps the original session across materials, source loading and return; list
   fireEvent.click(screen.getByRole('button', { name: 'Về chỗ đang đọc' }));
   await screen.findByRole('heading', { name: 'Tài liệu A' });
   expect(screen.getByText('Tiếp phiên A')).toBeInTheDocument();
+  expect(screen.getByLabelText('Trang')).toHaveValue(2);
   const previousLoad = finishSource;
   fireEvent.click(screen.getByRole('link', { name: 'Mở B từ danh sách' }));
   await waitFor(() => expect(finishSource).not.toBe(previousLoad));
   await act(async () => { finishSource(pageResponse()); });
   expect(await screen.findByText('Lịch sử B')).toBeInTheDocument();
   expect(screen.queryByText('Tiếp phiên A')).not.toBeInTheDocument();
+  const listLoad = finishSource;
+  fireEvent.click(screen.getByRole('button', { name: 'Trang sau' }));
+  await waitFor(() => expect(finishSource).not.toBe(listLoad));
+  await act(async () => { finishSource(pageResponse()); });
+  await waitFor(() => expect(screen.getByLabelText('Trang')).toHaveValue(2));
+  expect(screen.getByText('Lịch sử B')).toBeInTheDocument();
 });
