@@ -21,6 +21,7 @@ from app.errors import APIError
 from app.materials.models import Chunk, Material, MaterialVersion
 from app.practice.models import PracticeQuestion
 from app.practice.schemas import GenerateRequest, QuestionCreate
+from app.rag.embedder import EmbeddingUnavailable
 from app.rag.llm import ChatMessage, LLMClient
 from app.rag.scope import scoped_chunks, versions_still_valid
 
@@ -225,6 +226,11 @@ def generate_questions(
         db.add_all(questions)
         db.commit()
         return questions, len(selected), skipped, model
+    except EmbeddingUnavailable as exc:
+        db.rollback()
+        raise APIError(
+            503, "embedding_unavailable", "Mô hình tìm kiếm chưa sẵn sàng. Vui lòng thử lại sau."
+        ) from exc
     except Exception:
         db.rollback()
         raise

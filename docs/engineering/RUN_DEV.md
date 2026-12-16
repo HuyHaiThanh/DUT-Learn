@@ -380,3 +380,13 @@ Sửa sau đợt rà soát quyền và khóa (9 ý xác nhận, 2 ý có thể x
 - Văn bản trang của phiên bản xử lý lỗi hoặc không đọc được trả 409 `invalid_state`. Ký tự NUL ở trường đăng nhập và `DataError` của DB trả 422 `validation_error`.
 - Kiểm thật trên `int/RV4` (= RV4b + T29): pytest 1001 passed, 3 skipped; ruff và mypy đạt; test đồng thời (`test_rv1_races`, `test_rv4_races`, bài học, bài tập, luyện tập) đạt 288/288 trong 5 lượt; E-S 45/45; Vitest 319/319; lint, typecheck và build đạt.
 - E2E 20/20 trong 3 lượt. Hai lượt đầu, test đều đạt nhưng Docker Desktop treo khi dừng container `dut_e2e-db-1` (log VM báo lỗi unmount sau lần khởi động lại trước đó). Đã khởi động lại Docker, xóa container và volume E2E (dữ liệu dùng một lần), lượt thứ ba chạy và dừng sạch.
+
+## Nghiệm thu RV5 (17/12/2026)
+
+Đợt sửa sau rà soát bổ sung (Codex chỉ đọc, các vùng RV4 chưa đọc). Brief: `docs/engineering/tasks/RV5.md`; hai ý ghi giới hạn, không sửa (lý do trong brief).
+
+- Thứ tự cột PDF (XY cut) dùng ngăn xếp tường minh, không còn đệ quy theo khối. Trước đây trang có vài nghìn khối làm xử lý lỗi `RecursionError`. Thứ tự kết quả giữ nguyên: 20.000 ca ngẫu nhiên trùng với bản cũ; giáo trình VOER 201 trang trích xuất giống hệt (cùng mã băm).
+- Lỗi tải/chạy mô hình embedding khi hỏi trả 503 `embedding_unavailable` (thông báo tiếng Việt, có thử lại trên giao diện) thay vì 500; không lưu phiên/tin nhắn rác. Đoạn học liệu quá 512 token vẫn báo lỗi khi xử lý như cũ.
+- Cache danh sách học liệu tách theo vai trò trong lớp; khi tải lại lỗi thì không hiện danh sách cũ. 5 test web mới đều thất bại trên mã cũ.
+- Model SQLAlchemy khai báo đủ CHECK/partial UNIQUE/index như migration. Test parity so CSDL sau migration với metadata (Alembic `compare_metadata` + tên CHECK); test này bắt thêm một UNIQUE thừa trên `reading_positions` (trùng khóa chính), đã bỏ khỏi model.
+- Kiểm thật: pytest 1019 passed, 3 skipped; ruff, mypy đạt; E-S 45/45; Vitest 324/324; lint, typecheck, build đạt. Codex review lại: một ý (XY cut vẫn đệ quy theo phép cắt) — đã sửa, có test 3.000 khối.

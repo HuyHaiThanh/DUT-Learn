@@ -1,7 +1,7 @@
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, ForeignKey, Text, UniqueConstraint, text
+from sqlalchemy import CheckConstraint, ForeignKey, Index, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.auth.models import Record
@@ -29,6 +29,7 @@ class Class(Record, Base):
 
 class Lesson(Record, Base):
     __tablename__ = "lessons"
+    __table_args__ = (Index("ix_lessons_class_id", "class_id", "position"),)
     class_id: Mapped[UUID] = mapped_column(ForeignKey("classes.id"))
     title: Mapped[str] = mapped_column(Text)
     position: Mapped[int] = mapped_column(server_default=text("0"))

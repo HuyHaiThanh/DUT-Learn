@@ -60,7 +60,7 @@ export function ClassPage() {
   const { classId = '' } = useParams();
   const { classroom: data } = useOutletContext<ClassOutletContext>();
   const client = useQueryClient();
-  const materials = useMaterials(classId);
+  const materials = useMaterials(classId, data.role);
   const move = useMutation({
     mutationFn: async ({ lessons, index, step }: { lessons: Lesson[]; index: number; step: number }) => {
       const ordered = [...lessons];
@@ -81,7 +81,7 @@ export function ClassPage() {
       <MaterialError error={materials.error} />
       {materials.isError && <Button variant="outline" onClick={() => void materials.refetch()}>Thử tải lại học liệu</Button>}
       {lessons.length ? <ul className="list-panel lesson-list">{lessons.map((lesson, index) => <li className="lesson-row" key={lesson.id}>
-        <div className="class-copy"><h3 className="row-title">{lesson.title}</h3>{lecturer && <StatusPill tone={lesson.is_published ? 'ok' : 'neutral'} icon={lesson.is_published ? 'check' : 'clipboard'}>{lesson.is_published ? 'Đã công bố' : 'Nháp'}</StatusPill>}{materials.isPending ? <p role="status" className="state-panel loading-state"><span className="spinner" aria-hidden="true" />Đang tải học liệu…</p> : materials.data && <MaterialLinks materials={materials.data.filter(m => m.lesson_id === lesson.id && m.active_version_id)} />}</div>
+        <div className="class-copy"><h3 className="row-title">{lesson.title}</h3>{lecturer && <StatusPill tone={lesson.is_published ? 'ok' : 'neutral'} icon={lesson.is_published ? 'check' : 'clipboard'}>{lesson.is_published ? 'Đã công bố' : 'Nháp'}</StatusPill>}{materials.isPending ? <p role="status" className="state-panel loading-state"><span className="spinner" aria-hidden="true" />Đang tải học liệu…</p> : !materials.isError && materials.data && <MaterialLinks materials={materials.data.filter(m => m.lesson_id === lesson.id && m.active_version_id)} />}</div>
         {lecturer && <div className="lesson-actions">
           <TitleDialog classId={classId} lesson={lesson} disabled={move.isPending} /><PublishDialog classId={classId} lesson={lesson} disabled={move.isPending} />
           <ConfirmAction label="Xóa bài học" name={lesson.title} description={`Xóa vĩnh viễn bài học “${lesson.title}”? Chỉ xóa được khi không còn học liệu, bài tập, câu luyện tập hoặc phiên trợ giảng gắn với bài học.`} disabled={move.isPending} action={() => apiFetch(`/lessons/${lesson.id}`, { method: 'DELETE' })} queryKeys={[[ 'class', classId ]]} />
@@ -89,7 +89,7 @@ export function ClassPage() {
         </div>}
       </li>)}</ul> : <div className="state-panel">{lecturer ? 'Chưa có bài học. Chọn “Thêm bài học” để bắt đầu.' : 'Giảng viên chưa công bố bài học nào.'}</div>}
     </section>
-    {!lecturer && !!materials.data?.some(m => m.lesson_id === null) && <section aria-label="Học liệu chung của lớp"><h2 className="section-title">Học liệu chung của lớp</h2><MaterialLinks materials={materials.data.filter(m => m.lesson_id === null)} /></section>}
+    {!lecturer && !materials.isError && !!materials.data?.some(m => m.lesson_id === null) && <section aria-label="Học liệu chung của lớp"><h2 className="section-title">Học liệu chung của lớp</h2><MaterialLinks materials={materials.data.filter(m => m.lesson_id === null)} /></section>}
     {lecturer && <LecturerMaterials classId={classId} lessons={lessons} />}
   </div>;
 }

@@ -25,6 +25,7 @@ function resizeQuestionInput(input: HTMLTextAreaElement) {
 }
 function errorText(error: unknown) {
   if (!(error instanceof ApiError)) return 'Không kết nối được máy chủ.';
+  if (error.status === 503 && error.code === 'embedding_unavailable') return 'Mô hình tìm kiếm chưa sẵn sàng. Vui lòng thử lại sau.';
   return ({ 404: 'Học liệu hoặc lớp này không còn hiệu lực với bạn (có thể vừa bị thu hồi). Hãy quay lại trang lớp.', 409: 'Học liệu vừa được thay đổi, hãy hỏi lại.', 429: 'Trợ giảng đang bận, vui lòng thử lại sau ít phút.', 503: 'Trợ giảng tạm thời không sẵn sàng.', 504: 'Trợ giảng phản hồi quá lâu, hãy thử lại.' } as Record<number, string>)[error.status] ?? 'Không thể gửi câu hỏi. Hãy thử lại.';
 }
 

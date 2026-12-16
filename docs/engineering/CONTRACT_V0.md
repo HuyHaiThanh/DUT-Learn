@@ -143,6 +143,10 @@ Response 200:
 
 Lỗi: 503 `llm_unavailable`, 504 `llm_timeout`, 429 `llm_busy` (hàng đợi đầy hoặc chờ > 30 s), 409 `source_changed` (nguồn bị thay/thu hồi trong lúc sinh), 500 `context_overflow` (một đoạn cũng không vừa ngân sách ngữ cảnh — lỗi cấu hình). Trích dẫn (T12b, `answer-v2`): chỉ xét ngoài khối ``` và `inline code`; chấp nhận `[1]`, `[1, 2]`, `[1-3]`, `[1][2]` và dạng mô hình hay viết `[n1]`, `[nguồn 1]`; `[…]` đứng ngay sau chữ cái ASCII, `_`, `]`, `)` là cú pháp mảng, giữ nguyên; số ngoài 1..m bị xóa. Câu trả lời mô hình bắt đầu bằng `KHONG_DU_CAN_CU` được coi là "LLM tự báo thiếu căn cứ" → `status=insufficient_evidence`.
 
+| HTTP | Mã lỗi | Thông báo |
+| --- | --- | --- |
+| 503 | `embedding_unavailable` | Mô hình tìm kiếm chưa sẵn sàng. Vui lòng thử lại sau. |
+
 `LLMClient`: semaphore 1 request đang sinh, hàng đợi tối đa 3. Dev gọi `http://127.0.0.1:11434`; trong Compose gọi `http://host.docker.internal:11434` (kiểm chứng ở T04).
 
 Quy trình máy chủ: kiểm quyền → truy xuất top-k trong phạm vi (ưu tiên tài liệu/trang đang mở nếu có, không loại các nguồn khác) → nếu **điểm cosine cao nhất** trong các đoạn cuối cùng (với cả dense và hybrid — không dùng điểm RRF) < ngưỡng của cấu hình đang chạy (`DUT_MIN_SCORE_DENSE` / `DUT_MIN_SCORE_HYBRID`, hiệu chỉnh trên dev cùng một quy tắc, khóa trước test) thì trả `insufficient_evidence` không gọi LLM → dựng prompt (`prompt_version` cố định trong code, các đoạn đánh số [1..k]) trong **ngân sách ngữ cảnh** (dưới) → gọi LLM → phân tích các `[n]` trong câu trả lời, **loại mọi số không thuộc 1..k**, chỉ lưu citation hợp lệ → nếu không còn citation hợp lệ và LLM không tự báo thiếu căn cứ thì gắn `limitation` → **kiểm lại** (truy vấn SQL I2) **mọi version có đoạn đã đưa vào prompt** (không chỉ version được trích) còn là active/published/visible; nếu không → bỏ câu trả lời, trả 409 `source_changed` → lưu message + citations + latency.

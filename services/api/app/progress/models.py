@@ -8,7 +8,6 @@ from sqlalchemy import (
     ForeignKey,
     Index,
     Text,
-    UniqueConstraint,
     func,
     text,
 )
@@ -20,7 +19,7 @@ from app.db import Base
 class ReadingPosition(Base):
     __tablename__ = "reading_positions"
     __table_args__ = (
-        UniqueConstraint("user_id", "material_id"),
+        # (user_id, material_id) is the primary key; PostgreSQL keeps no separate UNIQUE.
         CheckConstraint("page_index >= 0", name="ck_reading_positions_page"),
     )
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id"), primary_key=True)

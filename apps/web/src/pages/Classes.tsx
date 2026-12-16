@@ -1,4 +1,5 @@
-import { useQueries, useQuery } from '@tanstack/react-query';
+import { reconcileMaterialRole } from '@/features/materials';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useOutletContext } from 'react-router-dom';
 import { apiFetch } from '@/api/client';
 import type { ClassRole, ClassSummary, Me } from '@/api/types';
@@ -26,7 +27,8 @@ export function greetingName(fullName: string): string {
 
 export function Classes({ role }: { role: ClassRole }) {
   const me = useOutletContext<Me>();
-  const classes = useQuery({ queryKey: ['classes', me.id], queryFn: () => apiFetch<ClassSummary[]>('/classes'), retry: false });
+  const client = useQueryClient();
+  const classes = useQuery({ queryKey: ['classes', me.id], queryFn: async () => { const data = await apiFetch<ClassSummary[]>('/classes'); data.forEach(row => reconcileMaterialRole(client, row.id, row.role)); return data; }, retry: false });
   const rows = classes.data?.filter(c => c.role === role && c.status === 'open' && me.classes.some(m => m.class_id === c.id && m.role === role)) ?? [];
   const assignments = useQueries({ queries: role === 'student' ? rows.map(c => ({ queryKey: ['assignments', c.id, 'list'], queryFn: () => apiFetch<Assignment[]>(`/classes/${c.id}/assignments`), retry: false as const })) : [] });
   if (isUnauthorized(classes.error)) return <LoginRedirect />;

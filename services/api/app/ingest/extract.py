@@ -85,30 +85,66 @@ def glued_tokens(text: str) -> int:
     return len(_GLUED.findall(unicodedata.normalize("NFC", text)))
 
 
-def _column_order(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Recursive XY cut: whole columns before moving right; headers form bands."""
-    if len(blocks) < 2:
-        return blocks
+def _column_band_split(
+    blocks: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[list[dict[str, Any]]], list[dict[str, Any]]]:
+    """One XY-cut step: (leading bands, ordered parts, trailing bands in reading order).
+
+    Parts is either two groups still to order, or one group that is already final.
+    """
+    leading: list[dict[str, Any]] = []
+    trailing: list[dict[str, Any]] = []
     by_y = sorted(blocks, key=lambda b: (b["bbox"][1], b["bbox"][0]))
-    width = max(b["bbox"][2] for b in blocks) - min(b["bbox"][0] for b in blocks)
-    # A spanning heading/footer must not force the body back into row-major order.
-    first, last = by_y[0], by_y[-1]
-    if first["bbox"][2] - first["bbox"][0] > 0.7 * width and (
-        first["bbox"][3] <= min(b["bbox"][1] for b in by_y[1:]) + 2
-    ):
-        return [first, *_column_order(by_y[1:])]
-    if last["bbox"][2] - last["bbox"][0] > 0.7 * width and (
-        last["bbox"][1] >= max(b["bbox"][3] for b in by_y[:-1]) - 2
-    ):
-        return [*_column_order(by_y[:-1]), last]
-    for axis in (0, 1):
-        ordered = sorted(blocks, key=lambda b: b["bbox"][axis])
-        edge = ordered[0]["bbox"][axis + 2]
-        for i in range(1, len(ordered)):
-            if ordered[i]["bbox"][axis] > edge + 2:
-                return _column_order(ordered[:i]) + _column_order(ordered[i:])
-            edge = max(edge, ordered[i]["bbox"][axis + 2])
-    return sorted(blocks, key=lambda b: (b["bbox"][1], b["bbox"][0]))
+    # Preserve heading-first precedence and recompute width after every band.
+    while len(by_y) >= 2:
+        width = max(b["bbox"][2] for b in by_y) - min(b["bbox"][0] for b in by_y)
+        first, last = by_y[0], by_y[-1]
+        if first["bbox"][2] - first["bbox"][0] > 0.7 * width and (
+            first["bbox"][3] <= min(b["bbox"][1] for b in by_y[1:]) + 2
+        ):
+            leading.append(first)
+            by_y = by_y[1:]
+        elif last["bbox"][2] - last["bbox"][0] > 0.7 * width and (
+            last["bbox"][1] >= max(b["bbox"][3] for b in by_y[:-1]) - 2
+        ):
+            trailing.append(last)
+            by_y = by_y[:-1]
+        else:
+            break
+    if len(by_y) >= 2:
+        for axis in (0, 1):
+            ordered = sorted(by_y, key=lambda b: b["bbox"][axis])
+            edge = ordered[0]["bbox"][axis + 2]
+            for i in range(1, len(ordered)):
+                if ordered[i]["bbox"][axis] > edge + 2:
+                    return leading, [ordered[:i], ordered[i:]], trailing[::-1]
+                edge = max(edge, ordered[i]["bbox"][axis + 2])
+    return leading, [by_y], trailing[::-1]
+
+
+def _column_order(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """XY cut: whole columns before moving right; headers form bands.
+
+    Uses an explicit stack, so pages with thousands of blocks cannot exceed
+    Python's recursion limit.
+    """
+    result: list[dict[str, Any]] = []
+    # Items are ("order", group) to split further or ("emit", blocks) to output.
+    stack: list[tuple[str, list[dict[str, Any]]]] = [("order", blocks)]
+    while stack:
+        kind, group = stack.pop()
+        if kind == "emit":
+            result.extend(group)
+            continue
+        leading, parts, trailing = _column_band_split(group)
+        stack.append(("emit", trailing))
+        if len(parts) == 2:
+            stack.append(("order", parts[1]))
+            stack.append(("order", parts[0]))
+        else:
+            stack.append(("emit", parts[0]))
+        stack.append(("emit", leading))
+    return result
 
 
 def _overlap_warning(blocks: list[dict[str, Any]]) -> bool:

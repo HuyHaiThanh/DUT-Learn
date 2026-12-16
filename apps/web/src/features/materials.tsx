@@ -1,8 +1,8 @@
-import { useId, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useId, useState } from 'react';
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { ApiError, apiFetch } from '@/api/client';
-import type { Lesson } from '@/api/types';
+import type { ClassRole, Lesson } from '@/api/types';
 import { isUnauthorized } from '@/features/auth';
 import { LoginRedirect } from '@/components/feedback';
 import { Button } from '@/components/ui/button';
@@ -19,8 +19,14 @@ export type Material = { id: string; title: string; lesson_id: string | null; ki
 
 const statusLabels: Record<VersionStatus, string> = { uploaded: 'Đã tải lên', processing: 'Đang xử lý', ready: 'Sẵn sàng', failed: 'Xử lý lỗi', published: 'Đã công bố', superseded: 'Đã thay thế', revoked: 'Đã thu hồi' };
 
-export function useMaterials(classId: string) {
-  return useQuery({ queryKey: ['materials', classId], queryFn: () => apiFetch<Material[]>(`/classes/${classId}/materials`), retry: false,
+export function reconcileMaterialRole(client: QueryClient, classId: string, role: ClassRole) {
+  client.removeQueries({ queryKey: ['materials', classId], predicate: query => query.queryKey[2] !== role });
+}
+
+export function useMaterials(classId: string, role: ClassRole) {
+  const client = useQueryClient();
+  useEffect(() => { reconcileMaterialRole(client, classId, role); }, [client, classId, role]);
+  return useQuery({ queryKey: ['materials', classId, role], queryFn: () => apiFetch<Material[]>(`/classes/${classId}/materials`), retry: false,
     refetchInterval: query => query.state.data?.some(m => m.versions?.some(v => v.status === 'uploaded' || v.status === 'processing')) ? 3000 : false });
 }
 
@@ -96,12 +102,12 @@ function VersionAction({ classId, material, version, action }: { classId: string
 }
 
 export function LecturerMaterials({ classId, lessons }: { classId: string; lessons: Lesson[] }) {
-  const query = useMaterials(classId);
+  const query = useMaterials(classId, 'lecturer');
   return <section aria-labelledby="materials-heading" className="materials-section" aria-busy={query.isFetching}>
     <div className="admin-heading"><h2 id="materials-heading" className="section-title">Học liệu</h2><MaterialEditor classId={classId} lessons={lessons} /></div>
     {query.isPending && <p role="status" className="state-panel loading-state"><span className="spinner" aria-hidden="true" />Đang tải học liệu…</p>}
     <MaterialError error={query.error} />{query.isError && <Button variant="outline" onClick={() => void query.refetch()}>Thử tải lại học liệu</Button>}
-    {query.data && (query.data.length ? <ul className="list-panel material-list">{query.data.map(material => {
+    {!query.isError && query.data && (query.data.length ? <ul className="list-panel material-list">{query.data.map(material => {
       const versions = material.versions ?? [];
       const latest = versions.reduce<Version | undefined>((current, v) => !current || v.version_no > current.version_no ? v : current, undefined);
       const active = versions.find(v => v.id === material.active_version_id);

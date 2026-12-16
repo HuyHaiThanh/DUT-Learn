@@ -194,7 +194,7 @@ it('admin giảng viên tự đổi thành sinh viên: refetch quyền và mất
   fireEvent.click(screen.getByRole('link', { name: 'Học tập' }));
   fireEvent.click(await screen.findByRole('link', { name: new RegExp(course.name) }));
   await waitFor(() => expect(client.getQueryData<ClassDetail>(['class', 'c1'])?.role).toBe('student'));
-  await waitFor(() => expect(client.getQueryState(['materials', 'c1'])?.isInvalidated).toBe(false));
+  await waitFor(() => expect(client.getQueryState(['materials', 'c1', 'student'])?.isInvalidated).toBe(false));
   expect(screen.queryByRole('button', { name: 'Thêm bài học' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Tải học liệu' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: /Đổi tên:|Xóa bài học:|Ẩn bài học:/ })).not.toBeInTheDocument();

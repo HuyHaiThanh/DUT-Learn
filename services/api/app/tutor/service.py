@@ -16,6 +16,7 @@ from app.errors import APIError
 from app.materials.models import Chunk, Material, MaterialVersion
 from app.materials.policy import can_read_version
 from app.progress.events import record_event
+from app.rag.embedder import EmbeddingUnavailable
 from app.rag.llm import LLMClient, LLMError
 from app.rag.retriever import RetrievalResult, Retriever
 from app.rag.scope import versions_still_valid
@@ -149,16 +150,22 @@ def ask(
         )
     user_created = datetime.now(UTC)
     retrieved_at = perf_counter()
-    retrieval = retriever.retrieve(
-        db,
-        user=user,
-        class_id=data.class_id,
-        query=data.question,
-        k=settings.top_k,
-        asker_role=asker_role,
-        prefer_material_id=data.material_id,
-        prefer_page_index=data.page_index,
-    )
+    try:
+        retrieval = retriever.retrieve(
+            db,
+            user=user,
+            class_id=data.class_id,
+            query=data.question,
+            k=settings.top_k,
+            asker_role=asker_role,
+            prefer_material_id=data.material_id,
+            prefer_page_index=data.page_index,
+        )
+    except EmbeddingUnavailable as exc:
+        raise APIError(
+            503, "embedding_unavailable", "Mô hình tìm kiếm chưa sẵn sàng. Vui lòng thử lại sau."
+        ) from exc
+
     timings = {"retrieve": (perf_counter() - retrieved_at) * 1000, "llm": 0.0, "total": 0.0}
     prompt_version = PROMPT_VERSION_HINT if data.mode == "hint" else PROMPT_VERSION_ANSWER
     answer = INSUFFICIENT

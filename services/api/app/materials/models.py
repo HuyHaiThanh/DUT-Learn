@@ -10,9 +10,11 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     ForeignKey,
+    Index,
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
@@ -47,7 +49,20 @@ class Material(Record, Base):
 
 class MaterialVersion(Record, Base):
     __tablename__ = "material_versions"
-    __table_args__ = (UniqueConstraint("material_id", "version_no"),)
+    __table_args__ = (
+        UniqueConstraint("material_id", "version_no"),
+        CheckConstraint(
+            "status IN ('uploaded','processing','ready','failed',"
+            "'published','superseded','revoked')",
+            name="ck_material_versions_status",
+        ),
+        Index(
+            "ux_material_versions_one_published",
+            "material_id",
+            unique=True,
+            postgresql_where=text("status = 'published'"),
+        ),
+    )
     material_id: Mapped[UUID] = mapped_column(ForeignKey("materials.id"))
     version_no: Mapped[int]
     status: Mapped[VersionStatus] = mapped_column(Text, server_default="uploaded")
@@ -68,7 +83,11 @@ class MaterialVersion(Record, Base):
 
 class Chunk(Record, Base):
     __tablename__ = "chunks"
-    __table_args__ = (UniqueConstraint("version_id", "ordinal"),)
+    __table_args__ = (
+        UniqueConstraint("version_id", "ordinal"),
+        CheckConstraint("kind IN ('text', 'code')", name="ck_chunks_kind"),
+        CheckConstraint("page_index_end >= page_index", name="ck_chunks_page_range"),
+    )
     version_id: Mapped[UUID] = mapped_column(
         ForeignKey("material_versions.id", ondelete="CASCADE"), index=True
     )

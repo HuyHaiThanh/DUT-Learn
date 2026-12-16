@@ -118,6 +118,22 @@ def test_embedder_fails_mid_batch_zero_chunks_and_no_source_in_logs(job, materia
     assert "Unique secret" not in version.error + caplog.text
 
 
+def test_embedding_unavailable_preserves_ingest_error(job, material_db, monkeypatch):
+    from app.rag.embedder import EmbeddingUnavailable
+
+    worker, version_id = job
+
+    def fail(texts):
+        raise EmbeddingUnavailable("private provider detail")
+
+    monkeypatch.setattr(worker.embedder, "embed_passages", fail)
+    assert not worker.process(version_id)
+    assert chunks_for(material_db, version_id) == []
+    version = material_db.get(MaterialVersion, version_id)
+    assert version.status == "failed"
+    assert version.error == "Không thể xử lý học liệu, hãy kiểm tra tệp và thử lại."
+
+
 def test_insert_failure_rolls_back_and_marks_failed(job, material_db, test_engine):
     worker, version_id = job
     stale_chunk(material_db, version_id)

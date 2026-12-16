@@ -199,3 +199,35 @@ it.each(['bai-tap', 'luyen-tap', 'tien-do'])('layout handles 404 before renderin
   expect(screen.queryByText('Mục này đang được xây dựng.')).not.toBeInTheDocument();
   expect(mock.mock.calls.some(([url]) => url.endsWith('/materials'))).toBe(false);
 });
+
+
+it('removes lecturer materials when the same class becomes student', async () => {
+  const secret: Material = { id: 'secret', title: 'Lecturer secret', lesson_id: 'l1', kind: 'pdf', visibility: 'lecturers', active_version_id: 'secret-version' };
+  const { mock, client } = setup({ lecturer: true, materials: [secret] });
+  await screen.findByRole('link', { name: /Lecturer secret/ });
+  let release!: (value: Response) => void;
+  mock.mockImplementation(async (path: string) => {
+    if (path === '/api/classes/c1') return response(classroom);
+    if (path === '/api/classes/c1/materials') return new Promise<Response>(resolve => { release = resolve; });
+    throw new Error(`Unexpected ${path}`);
+  });
+  await act(async () => { await client.invalidateQueries({ queryKey: ['class', 'c1'] }); });
+  await waitFor(() => expect(screen.queryByRole('link', { name: /Lecturer secret/ })).not.toBeInTheDocument());
+  expect(client.getQueryCache().findAll({ queryKey: ['materials', 'c1'] }).every(query => query.queryKey[2] === 'student')).toBe(true);
+  await act(async () => { release(response([])); });
+});
+
+it.each([403, 404, 500])('hides old lesson and general materials after refetch error %s', async status => {
+  const items: Material[] = [
+    { id: 'm1', title: 'Old lesson material', lesson_id: 'l1', kind: 'pdf', active_version_id: 'v1' },
+    { id: 'm2', title: 'Old general material', lesson_id: null, kind: 'pdf', active_version_id: 'v2' },
+  ];
+  const { mock, client } = setup({ materials: items });
+  await screen.findByRole('link', { name: /Old lesson material/ });
+  expect(screen.getByRole('link', { name: /Old general material/ })).toBeInTheDocument();
+  mock.mockImplementation(async () => response({ error: { code: 'forbidden', message: 'Không có quyền xem.' } }, status));
+  await act(async () => { await client.invalidateQueries({ queryKey: ['materials', 'c1'] }); });
+  expect(await screen.findByRole('alert')).toHaveTextContent('Không có quyền xem.');
+  expect(screen.queryByRole('link', { name: /Old lesson material/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole('link', { name: /Old general material/ })).not.toBeInTheDocument();
+});

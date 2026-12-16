@@ -285,3 +285,16 @@ it('does not render a late ask response after a citation confirmed revocation', 
   await act(async () => { finishAsk(response({ ...answer, answer: 'Kết quả muộn phải ẩn' })); });
   expect(screen.queryByText('Kết quả muộn phải ẩn')).not.toBeInTheDocument();
 });
+
+
+it('shows embedding unavailable and retries the original question', async () => {
+  let calls = 0;
+  const { fetchMock } = setup({ ask: async () => ++calls === 1 ? response({ error: { code: 'embedding_unavailable' } }, 503) : response(answer) });
+  await ready(); type(); submit();
+  expect(await screen.findByRole('alert')).toHaveTextContent('Mô hình tìm kiếm chưa sẵn sàng. Vui lòng thử lại sau.');
+  fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
+  await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+  const requests = fetchMock.mock.calls.filter(([path]) => path === '/api/tutor/ask');
+  expect(requests).toHaveLength(2);
+  expect(requests[1][1]?.body).toBe(requests[0][1]?.body);
+});

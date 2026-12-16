@@ -118,7 +118,7 @@ it.each(['ready', 'failed'] as const)('poll mỗi 3 giây khi đang xử lý, d�
   vi.stubGlobal('fetch', mock);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
-  const { unmount } = renderHook(() => useMaterials('c1'), { wrapper });
+  const { unmount } = renderHook(() => useMaterials('c1', 'lecturer'), { wrapper });
   await act(async () => { await vi.advanceTimersByTimeAsync(1); });
   expect(mock).toHaveBeenCalledTimes(1);
   status = finalStatus;

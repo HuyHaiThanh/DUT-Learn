@@ -1,11 +1,22 @@
 """Embedding boundary shared by ingest and retrieval; unit tests never load E5."""
 
 import hashlib
+import logging
 import math
 import threading
 from typing import Any, Protocol
 
 from app.config import Settings, get_settings
+
+logger = logging.getLogger(__name__)
+
+
+class EmbeddingUnavailable(Exception):
+    """The embedding model could not be loaded or executed."""
+
+
+class PassageTokenLimit(ValueError):
+    """A passage exceeds the lossless embedding token budget."""
 
 
 class Tokenizer(Protocol):
@@ -64,19 +75,25 @@ class E5Embedder:
         self.model_name = model_name or get_settings().embed_model
 
     def _model(self) -> Any:
-        with self._lock:
-            if self.model_name not in self._models:
-                import torch
-                from sentence_transformers import SentenceTransformer
+        try:
+            with self._lock:
+                if self.model_name not in self._models:
+                    import torch
+                    from sentence_transformers import SentenceTransformer
 
-                model = SentenceTransformer(
-                    self.model_name, device="cuda" if torch.cuda.is_available() else "cpu"
-                )
-                if model.get_sentence_embedding_dimension() != self.dim:
-                    raise ValueError("Mô hình embedding phải có 384 chiều.")
-                model.max_seq_length = 512
-                self._models[self.model_name] = model
-            return self._models[self.model_name]
+                    model = SentenceTransformer(
+                        self.model_name, device="cuda" if torch.cuda.is_available() else "cpu"
+                    )
+                    if model.get_sentence_embedding_dimension() != self.dim:
+                        raise ValueError("Mô hình embedding phải có 384 chiều.")
+                    model.max_seq_length = 512
+                    self._models[self.model_name] = model
+                return self._models[self.model_name]
+        except EmbeddingUnavailable:
+            raise
+        except Exception as exc:
+            logger.exception("Embedding model loading failed")
+            raise EmbeddingUnavailable from exc
 
     @property
     def tokenizer(self) -> Any:
@@ -89,23 +106,30 @@ class E5Embedder:
         if not texts:
             return []
         inputs = [prefix + text for text in texts]
-        # SentenceTransformer truncates queries at max_seq_length, including
-        # prefix and special tokens. Ingested passages must remain lossless.
-        if prefix == "passage: " and any(self.count_tokens(text) > 512 for text in inputs):
-            raise ValueError("Đoạn vượt giới hạn 512 token của embedding.")
-        with self._lock:
-            result: list[list[float]] = (
-                self._model()
-                .encode(
-                    inputs,
-                    batch_size=32,
-                    normalize_embeddings=True,
-                    show_progress_bar=False,
-                    convert_to_numpy=True,
-                    prompt="",
+        try:
+            # SentenceTransformer truncates queries at max_seq_length, including
+            # prefix and special tokens. Ingested passages must remain lossless.
+            if prefix == "passage: " and any(self.count_tokens(text) > 512 for text in inputs):
+                raise PassageTokenLimit("Đoạn vượt giới hạn 512 token của embedding.")
+            with self._lock:
+                result: list[list[float]] = (
+                    self._model()
+                    .encode(
+                        inputs,
+                        batch_size=32,
+                        normalize_embeddings=True,
+                        show_progress_bar=False,
+                        convert_to_numpy=True,
+                        prompt="",
+                    )
+                    .tolist()
                 )
-                .tolist()
-            )
+        except (PassageTokenLimit, EmbeddingUnavailable):
+            raise
+        except Exception as exc:
+            logger.exception("Embedding execution failed")
+            raise EmbeddingUnavailable from exc
+
         return result
 
     def embed_passages(self, texts: list[str]) -> list[list[float]]:

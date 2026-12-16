@@ -12,6 +12,7 @@ interface GenerateResult { created: LecturerQuestion[]; requested: number; skipp
 
 function generationError(error: Error | null) {
   if (error instanceof ApiError) {
+    if (error.status === 503 && error.code === 'embedding_unavailable') return 'Mô hình tìm kiếm chưa sẵn sàng. Vui lòng thử lại sau.';
     if (error.status === 503) return 'Trợ giảng AI đang tắt. Thử lại sau.';
     if (error.status === 504) return 'AI phản hồi quá lâu. Thử lại với ít câu hơn.';
     if (error.status === 429) return 'AI đang bận. Thử lại sau ít phút.';
@@ -29,8 +30,8 @@ export function GenerateDialog({ classId }: { classId: string }) {
   const [empty, setEmpty] = useState(false);
   const pending = useRef(false);
   const id = useId();
-  const materials = useMaterials(classId);
-  const published = materials.data?.filter(m => m.active_version_id) ?? [];
+  const materials = useMaterials(classId, 'lecturer');
+  const published = (materials.isError ? undefined : materials.data)?.filter(m => m.active_version_id) ?? [];
   const selected = published.find(m => m.id === materialId)?.id ?? published[0]?.id ?? '';
   const client = useQueryClient();
   const mutation = useMutation({
