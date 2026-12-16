@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app import idempotency
 from app.auth.models import User
+from app.courses.locking import recheck_class_role
 from app.courses.models import Class, Lesson
 from app.deps import class_role, require_class_lecturer, require_class_member
 from app.errors import APIError
@@ -56,18 +57,37 @@ def lecturer_view(db: Session, question: PracticeQuestion) -> LecturerQuestion:
     )
 
 
-def question_for_member(db: Session, user: User, question_id: UUID) -> PracticeQuestion:
+def question_for_member(
+    db: Session, user: User, question_id: UUID, *, student_visible: bool = True
+) -> PracticeQuestion:
     question = db.scalar(
-        select(PracticeQuestion).where(PracticeQuestion.id == question_id).with_for_update()
+        select(PracticeQuestion)
+        .where(PracticeQuestion.id == question_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
     if question is None:
         raise HTTPException(404)
     require_class_member(question.class_id, db, user)
+    if student_visible and class_role(db, user, question.class_id) == "student":
+        if question.status != "published" and not (
+            question.status == "retired"
+            and db.scalar(
+                select(PracticeAttempt.id)
+                .where(
+                    PracticeAttempt.question_id == question.id,
+                    PracticeAttempt.student_id == user.id,
+                )
+                .limit(1)
+            )
+            is not None
+        ):
+            raise HTTPException(404)
     return question
 
 
 def lecturer_question(db: Session, user: User, question_id: UUID) -> PracticeQuestion:
-    question = question_for_member(db, user, question_id)
+    question = question_for_member(db, user, question_id, student_visible=False)
     classroom = require_class_member(question.class_id, db, user)
     require_class_lecturer(classroom, db, user)
     return question
@@ -182,6 +202,10 @@ def update_question(
 def transition(
     db: Session, user: User, question: PracticeQuestion, action: str
 ) -> PracticeQuestion:
+    # Publishing/retiring bumps the class epoch; keep class before source locks.
+    db.execute(
+        select(Class.id).where(Class.id == question.class_id).with_for_update(key_share=True)
+    )
     if action in {"approve", "publish"} and question.origin == "ai" and question.source_version_id:
         # Shared lock on the source material keeps publish/revoke from changing it before commit.
         db.execute(
@@ -190,6 +214,8 @@ def transition(
             .where(MaterialVersion.id == question.source_version_id)
             .with_for_update(read=True, of=Material)
         )
+    recheck_class_role(db, user, question.class_id)
+    if action in {"approve", "publish"} and question.origin == "ai" and question.source_version_id:
         source = question_source(db, question)
         if source is None or not source.is_current:
             raise APIError(

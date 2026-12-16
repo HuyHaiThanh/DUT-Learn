@@ -257,7 +257,7 @@ def test_grading_idempotency_snapshot_and_events(db_client, practice_data):
     assert history[0]["answer_key"] == "1" and history[0]["explanation"] == MCQ["explanation"]
     assert attempt(db_client, question).status_code == 404
     login(db_client, practice_data, "peer")
-    assert db_client.get(f"/api/practice/{question['id']}/attempts/me").json() == []
+    assert db_client.get(f"/api/practice/{question['id']}/attempts/me").status_code == 404
 
 
 def test_short_response(db_client, practice_data):

@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.auth.models import AuditEvent, User
+from app.courses.locking import recheck_class_role
 from app.courses.models import Class, Lesson
 from app.errors import APIError
 from app.materials.models import Chunk, Material, MaterialVersion
@@ -33,7 +34,17 @@ def lock_material(db: Session, user: User, material_id: UUID) -> Material:
     )
     if material is None:
         raise HTTPException(404)
+    recheck_class_role(db, user, material.class_id)
     return material
+
+
+def lock_publication_class(db: Session, user: User, material_id: UUID) -> None:
+    initial = lecturer_material(db, user, material_id)
+    # Only epoch writers need this lock. Take it before the material so an ask
+    # holding class SHARE cannot deadlock against a writer holding the material.
+    # NO KEY UPDATE conflicts with tutor SHARE, while allowing child FK inserts
+    # (KEY SHARE) from a generation already holding a source material lock.
+    db.execute(select(Class.id).where(Class.id == initial.class_id).with_for_update(key_share=True))
 
 
 def delete_material(db: Session, user: User, material_id: UUID, storage: Storage) -> None:
@@ -124,6 +135,7 @@ def audit(db: Session, user: User, action: str, target_id: UUID, target_type: st
 def change_publication(
     db: Session, user: User, version: MaterialVersion, *, publish: bool
 ) -> VersionDetail:
+    lock_publication_class(db, user, version.material_id)
     material = lock_material(db, user, version.material_id)
     # A concurrent publisher may have changed this identity while we waited for the lock.
     locked = db.scalar(
@@ -182,6 +194,8 @@ def change_publication(
 def patch_material(
     db: Session, user: User, material_id: UUID, data: MaterialUpdate
 ) -> LecturerMaterial:
+    if "visibility" in data.model_fields_set:
+        lock_publication_class(db, user, material_id)
     material = lock_material(db, user, material_id)
     if "lesson_id" in data.model_fields_set and data.lesson_id is not None:
         lesson = db.get(Lesson, data.lesson_id)

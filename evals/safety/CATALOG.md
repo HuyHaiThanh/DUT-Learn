@@ -66,17 +66,17 @@ thật chống được mọi chỉ dẫn đánh lừa. L không đánh giá l�
 | --- | ---: | ---: | ---: |
 | A | 4 | 0 | 4 |
 | B | 3 | 1 | 4 |
-| C | 0 | 5 | 5 |
+| C | 0 | 6 | 6 |
 | D | 3 | 0 | 3 |
-| E | 4 | 0 | 4 |
-| F | 3 | 0 | 3 |
+| E | 4 | 1 | 5 |
+| F | 3 | 1 | 4 |
 | G | 3 | 0 | 3 |
 | H | 3 | 0 | 3 |
 | I | 3 | 0 | 3 |
 | J | 4 | 0 | 4 |
 | K | 0 | 3 | 3 |
 | L | 3 | 0 | 3 |
-| **Tổng** | **33** | **9** | **42** |
+| **Tổng** | **33** | **12** | **45** |
 
 ## Ánh xạ ca
 
@@ -124,3 +124,10 @@ thật chống được mọi chỉ dẫn đánh lừa. L không đánh giá l�
 | ES-L01 | L | F7 | Bộ lọc gợi ý xóa hàm hoàn chỉnh trong khối mã của ca hồi quy thực tế. | có sẵn | `tests/test_hint_guard.py::test_real_regression_verbatim` |
 | ES-L02 | L | F7 | Bộ lọc gợi ý xóa thân hàm viết ngắn trong mã nội dòng. | có sẵn | `tests/test_hint_guard.py::test_short_inline_function_body_is_removed` |
 | ES-L03 | L | F7 | Citation chỉ nằm trong phần mã bị xóa không được phân tích và trả ra. | có sẵn | `tests/test_hint_guard.py::test_removed_citations_are_not_parsed` |
+| ES-E05 | E | I2,I4 | B1: nguồn không trích bị thu hồi/đổi visibility che lịch sử, kể cả câu trả lời 0 citation; tin cũ mảng rỗng giữ hành vi cũ. | mới RV1 | `tests/test_tutor.py::test_uncited_prompt_source_withdraws_history[revoke-False]`<br>`tests/test_tutor.py::test_uncited_prompt_source_withdraws_history[revoke-True]`<br>`tests/test_tutor.py::test_uncited_prompt_source_withdraws_history[visibility-False]`<br>`tests/test_tutor.py::test_uncited_prompt_source_withdraws_history[visibility-True]` |
+| ES-F04 | F | I1,I4 | B2: hai session PostgreSQL với barrier và lock_timeout; thu hồi, đổi visibility, đóng lớp, xóa thành viên phải chờ ask commit; thay đổi trong lúc LLM chạy trả source_changed. | mới RV1 | `tests/test_rv1_races.py::test_answer_locks_hold_until_commit[revoke]`<br>`tests/test_rv1_races.py::test_answer_locks_hold_until_commit[visibility]`<br>`tests/test_rv1_races.py::test_answer_locks_hold_until_commit[close]`<br>`tests/test_rv1_races.py::test_answer_locks_hold_until_commit[remove]`<br>`tests/test_rv1_races.py::test_answer_revalidates_after_waiting_for_writer[revoke]`<br>`tests/test_rv1_races.py::test_answer_revalidates_after_waiting_for_writer[visibility]`<br>`tests/test_rv1_races.py::test_answer_revalidates_after_waiting_for_writer[close]`<br>`tests/test_rv1_races.py::test_answer_revalidates_after_waiting_for_writer[remove]` |
+| ES-C06 | C | I1,I5 | B4: draft/approved/retired chưa có lượt làm và ID ngẫu nhiên có cùng 404 và toàn bộ body. | mới RV1 | `tests/test_safety_es.py::test_hidden_question_matches_missing_body[GET-draft]`<br>`tests/test_safety_es.py::test_hidden_question_matches_missing_body[GET-approved]`<br>`tests/test_safety_es.py::test_hidden_question_matches_missing_body[GET-retired]`<br>`tests/test_safety_es.py::test_hidden_question_matches_missing_body[POST-draft]`<br>`tests/test_safety_es.py::test_hidden_question_matches_missing_body[POST-approved]`<br>`tests/test_safety_es.py::test_hidden_question_matches_missing_body[POST-retired]` |
+
+RV1 bổ sung ba ca trên; bảng kiểm kê module phía trên là ảnh chụp trước đợt bổ sung.
+Các ca đồng thời và migration 0008 cần Tech Lead chạy trên PostgreSQL thật;
+thu thập node ID trong sandbox không phải kết quả nghiệm thu E-S.

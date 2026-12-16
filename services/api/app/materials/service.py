@@ -10,6 +10,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.auth.models import AuditEvent, User
+from app.courses.locking import recheck_class_role
 from app.deps import require_class_lecturer, require_class_member
 from app.errors import APIError
 from app.ingest import queue
@@ -103,21 +104,16 @@ def save_upload(
     new_material: bool,
 ) -> UploadResult:
     if new_material:
+        recheck_class_role(db, user, material.class_id)
         material.id = uuid4()
         db.add(material)
         db.flush()
         number = 1
     else:
         # Serialize version allocation on the parent, including when there are no versions.
-        locked = db.scalar(
-            select(Material)
-            .where(Material.id == material.id)
-            .with_for_update()
-            .execution_options(populate_existing=True)
-        )
-        if locked is None:
-            raise HTTPException(404)
-        material = locked
+        from app.materials.publication import lock_material
+
+        material = lock_material(db, user, material.id)
         number = (
             db.scalar(
                 select(func.max(MaterialVersion.version_no)).where(

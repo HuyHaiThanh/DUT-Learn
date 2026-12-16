@@ -347,3 +347,52 @@ def test_audit_failure_rolls_back_all_publication_changes(db_client, material_db
     material_db.rollback()
     assert epoch(material_db, material) == 0
     assert version.status == "ready" and material.active_version_id is None
+
+
+def test_epoch_lock_allows_inflight_question_fk_insert(
+    db_client, material_db, test_engine, monkeypatch
+):
+    from sqlalchemy import text
+
+    from app.practice.models import PracticeQuestion
+
+    material, version = ready(db_client, material_db)
+    mid, vid, cid, uid = material.id, version.id, material.class_id, version.created_by
+    locked_class = Barrier(2)
+    original = publication.lock_publication_class
+
+    def pause_after_class_lock(*args):
+        original(*args)
+        locked_class.wait(timeout=10)
+
+    monkeypatch.setattr(publication, "lock_publication_class", pause_after_class_lock)
+
+    def publish():
+        with Session(test_engine) as db:
+            db.execute(text("SET LOCAL lock_timeout = '3s'"))
+            return change_publication(
+                db, db.get(User, uid), db.get(MaterialVersion, vid), publish=True
+            )
+
+    # The generation holds a material lock before the publisher takes its class
+    # epoch lock. Its new question still needs a KEY SHARE FK lock on the class.
+    with ThreadPoolExecutor(max_workers=1) as pool, Session(test_engine) as generation:
+        generation.execute(text("SET LOCAL lock_timeout = '300ms'"))
+        generation.scalar(select(Material).where(Material.id == mid).with_for_update())
+        job = pool.submit(publish)
+        locked_class.wait(timeout=10)
+        generation.add(
+            PracticeQuestion(
+                class_id=cid,
+                created_by=uid,
+                kind="short",
+                stem="Synthetic",
+                answer_key="A",
+                explanation="E",
+                origin="ai",
+                status="draft",
+                source_version_id=vid,
+            )
+        )
+        generation.commit()
+        assert job.result(timeout=10).status == "published"

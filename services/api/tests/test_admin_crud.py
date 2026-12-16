@@ -315,7 +315,7 @@ def test_last_admin_defensive_guard_without_db():
     target = User(id=uuid4(), email="target@example.test", system_role="admin", is_active=True)
     db = Mock(spec=Session)
     db.get.return_value = target
-    db.scalar.return_value = 1
+    db.scalar.side_effect = [target, actor, 1]
     with pytest.raises(APIError) as error:
         update_user(db, actor, target.id, UserUpdate(system_role="user"))
     assert error.value.code == "last_admin"

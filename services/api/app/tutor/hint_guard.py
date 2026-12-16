@@ -27,6 +27,31 @@ KEYWORD = re.compile(
 EXPRESSION = re.compile(r"^[A-Za-z_]\w*\s*(?:=(?!=).+|\(.*\)\s*;?)$")
 SENTINEL = re.compile(r"[ \t]*\bKHONG_DU_CAN_CU\b[.:]?")
 FUNCTION = re.compile(r"^(?:def\s|(?:int|void|long|float|double)\s+\w+\s*\(.*\).*\{)")
+C_FUNCTION = re.compile(
+    r"^[ \t]*(?:(?:static|inline|extern|const|volatile)\s+)*"
+    r"(?:void|int|char|float|double|unsigned|signed|long|short|struct\s+[A-Za-z_]\w*)\b"
+    r"(?:\s+(?:const|volatile|unsigned|signed|long|short|int|char|double)\b)*"
+    r"\s*(?:\*\s*(?:const\s+)*)*[A-Za-z_]\w*\s*\([^;{}]*\)\s*\{",
+    re.MULTILINE,
+)
+C_LITERAL = re.compile(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'|//[^\n]*|/\*.*?\*/', re.DOTALL)
+
+
+def _function_lines(values: list[str]) -> set[int]:
+    text = "\n".join(values)
+    # Preserve offsets/newlines while ignoring braces in comments and literals.
+    masked = C_LITERAL.sub(lambda m: re.sub(r"[^\n]", " ", m[0]), text)
+    removed: set[int] = set()
+    for match in C_FUNCTION.finditer(masked):
+        depth = 1
+        for end in range(match.end(), len(masked)):
+            depth += (masked[end] == "{") - (masked[end] == "}")
+            if depth == 0:
+                removed.update(
+                    range(text.count("\n", 0, match.start()), text.count("\n", 0, end) + 1)
+                )
+                break
+    return removed
 
 
 @dataclass
@@ -121,7 +146,7 @@ def enforce_hint(text: str) -> HintGuardResult:
     lines = text.splitlines()
     normalized = [_normalized(line) for line in lines]
     run: list[int] = []
-    removed: set[int] = set()
+    removed = _function_lines([value for value, _ in normalized])
 
     def flush() -> None:
         if len(run) >= 2 or (
@@ -131,6 +156,9 @@ def enforce_hint(text: str) -> HintGuardResult:
         run.clear()
 
     for index, (value, _) in enumerate(normalized):
+        if index in removed:
+            flush()
+            continue
         if not value:
             continue
         if _is_code(value):

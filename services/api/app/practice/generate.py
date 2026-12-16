@@ -15,7 +15,8 @@ from sqlalchemy.orm import Session
 
 from app.auth.models import User
 from app.config import get_settings
-from app.deps import class_role
+from app.courses.locking import recheck_class_role
+from app.deps import require_class_lecturer, require_class_member
 from app.errors import APIError
 from app.materials.models import Chunk, Material, MaterialVersion
 from app.practice.models import PracticeQuestion
@@ -129,6 +130,8 @@ def generate_questions(
     llm: LLMClient,
     request_id: str,
 ) -> tuple[list[PracticeQuestion], int, int, str]:
+    classroom = require_class_member(class_id, db, user)
+    require_class_lecturer(classroom, db, user)
     material = db.get(Material, data.material_id)
     if material is None or material.class_id != class_id:
         raise HTTPException(404)
@@ -205,8 +208,7 @@ def generate_questions(
             .execution_options(populate_existing=True)
         )
         # Membership may have changed while the LLM was running (I1/I5).
-        if class_role(db, user, class_id) != "lecturer":
-            raise HTTPException(403)
+        recheck_class_role(db, user, class_id)
         if (
             locked is None
             or locked.active_version_id != version_id
