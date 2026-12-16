@@ -368,3 +368,15 @@ Clone sạch từ GitHub (commit `8b456e1`) vào thư mục mới, project Compo
 - Trình duyệt 1280 px, vai sinh viên: đăng nhập → lớp → đọc học liệu → hỏi "Con trỏ trong C dùng để làm gì?" → câu trả lời trích trang 133 và 150 → mở nguồn đúng trang 133, có tô sáng.
 - Thiếu sót tài liệu đã sửa trong README: pytest chỉ đọc `DUT_TEST_DATABASE_URL` từ môi trường; cần trỏ tới `DEMO_LOCAL.md` và nguồn PDF (kèm SHA-256); lưu ý trùng project/cổng; phím gửi câu hỏi là Ctrl+Enter.
 - Vận hành (sửa sau đợt rà soát RV4): `deploy_cloud_run.ps1` đặt `DUT_LLM_TIMEOUT_S`/`DUT_LLM_QUEUE_WAIT_S` và `--timeout` = 5 × (timeout + hàng đợi) + 31 s (631 s mặc định; vượt 3600 s thì dừng). `build_space.ps1` loại thêm `services/api/data`, `models`, `.cache`, các file trọng số (`*.safetensors`, `*.bin`, `*.pt`, `*.pth`) và ghi `.dockerignore` ở gốc Space. Đã thử bằng cách cài sẵn file giả `models/fake.bin` và `data/leak.txt`: cả hai không bị chép.
+
+## Nghiệm thu RV4b (16–17/12/2026)
+
+Sửa sau đợt rà soát quyền và khóa (9 ý xác nhận, 2 ý có thể xảy ra). Brief: `docs/engineering/tasks/RV4b.md`.
+
+- Bài tập (tạo/sửa/xóa) và bài học (sửa/xóa) khóa lớp rồi kiểm lại vai trò sau khi chờ khóa (§5.1). Bài học đã bị xóa trong lúc chờ khóa trả 404.
+- Thứ tự khóa bài học: Codex review phát hiện bài học khóa `FOR UPDATE` rồi chờ lớp sẽ deadlock với thao tác tạo câu luyện tập (đang giữ lớp, kiểm tra khóa ngoại lấy `FOR KEY SHARE` trên bài học). Đã tái hiện được (40P01). Sửa: bài học khóa `FOR NO KEY UPDATE`; mọi thao tác chèn tham chiếu bài học khóa lớp trước. Quy tắc ghi trong hợp đồng §5.1. Test cho cả hai chiều đều thất bại với `DeadlockDetected` trên mã cũ và đạt sau khi sửa. Codex review lại: không còn phát hiện.
+- Sự kiện học tập khóa lớp `KEY SHARE` trước hàng người dùng, nên không deadlock với admin đóng lớp.
+- Câu hỏi dài: embedding truy vấn bị cắt ở 512 token thay vì lỗi; đoạn học liệu vẫn kiểm chặt. Kiểm với E5 thật: câu 2000 ký tự (1205 token) cho vector 384 chiều; đoạn cùng độ dài bị từ chối.
+- Văn bản trang của phiên bản xử lý lỗi hoặc không đọc được trả 409 `invalid_state`. Ký tự NUL ở trường đăng nhập và `DataError` của DB trả 422 `validation_error`.
+- Kiểm thật trên `int/RV4` (= RV4b + T29): pytest 1001 passed, 3 skipped; ruff và mypy đạt; test đồng thời (`test_rv1_races`, `test_rv4_races`, bài học, bài tập, luyện tập) đạt 288/288 trong 5 lượt; E-S 45/45; Vitest 319/319; lint, typecheck và build đạt.
+- Chưa kiểm: E2E trên nhánh này (Docker Desktop treo khi chạy, đang chờ khởi động lại).
