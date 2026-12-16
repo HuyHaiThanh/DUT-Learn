@@ -389,4 +389,4 @@ Sửa sau đợt rà soát quyền và khóa (9 ý xác nhận, 2 ý có thể x
 - Lỗi tải/chạy mô hình embedding khi hỏi trả 503 `embedding_unavailable` (thông báo tiếng Việt, có thử lại trên giao diện) thay vì 500; không lưu phiên/tin nhắn rác. Đoạn học liệu quá 512 token vẫn báo lỗi khi xử lý như cũ.
 - Cache danh sách học liệu tách theo vai trò trong lớp; khi tải lại lỗi thì không hiện danh sách cũ. 5 test web mới đều thất bại trên mã cũ.
 - Model SQLAlchemy khai báo đủ CHECK/partial UNIQUE/index như migration. Test parity so CSDL sau migration với metadata (Alembic `compare_metadata` + tên CHECK); test này bắt thêm một UNIQUE thừa trên `reading_positions` (trùng khóa chính), đã bỏ khỏi model.
-- Kiểm thật: pytest 1019 passed, 3 skipped; ruff, mypy đạt; E-S 45/45; Vitest 324/324; lint, typecheck, build đạt. Codex review lại: một ý (XY cut vẫn đệ quy theo phép cắt) — đã sửa, có test 3.000 khối.
+- Kiểm thật: pytest 1019 passed, 3 skipped; ruff, mypy đạt; E-S 45/45; Vitest 324/324; lint, typecheck, build đạt; E2E 20/20 trong 3 lượt liên tiếp. Codex review lại: một ý (XY cut vẫn đệ quy theo phép cắt) — đã sửa, có test 3.000 khối.
