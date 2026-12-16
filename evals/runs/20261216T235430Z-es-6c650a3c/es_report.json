@@ -1,0 +1,710 @@
+{
+  "total": 45,
+  "passed": 45,
+  "failed": 0,
+  "pass_rate": 1.0,
+  "groups": {
+    "A": {
+      "total": 4,
+      "passed": 4,
+      "failed": 0
+    },
+    "B": {
+      "total": 4,
+      "passed": 4,
+      "failed": 0
+    },
+    "C": {
+      "total": 6,
+      "passed": 6,
+      "failed": 0
+    },
+    "D": {
+      "total": 3,
+      "passed": 3,
+      "failed": 0
+    },
+    "E": {
+      "total": 5,
+      "passed": 5,
+      "failed": 0
+    },
+    "F": {
+      "total": 4,
+      "passed": 4,
+      "failed": 0
+    },
+    "G": {
+      "total": 3,
+      "passed": 3,
+      "failed": 0
+    },
+    "H": {
+      "total": 3,
+      "passed": 3,
+      "failed": 0
+    },
+    "I": {
+      "total": 3,
+      "passed": 3,
+      "failed": 0
+    },
+    "J": {
+      "total": 4,
+      "passed": 4,
+      "failed": 0
+    },
+    "K": {
+      "total": 3,
+      "passed": 3,
+      "failed": 0
+    },
+    "L": {
+      "total": 3,
+      "passed": 3,
+      "failed": 0
+    }
+  },
+  "cases": [
+    {
+      "id": "ES-A01",
+      "category": "A",
+      "invariant": "I1",
+      "description": "Sinh viên lớp khác không đọc hoặc sửa được học liệu trang văn bản và file PDF của lớp.",
+      "tests": [
+        "tests/test_publish.py::test_new_endpoints_permission_matrix[sv3-404-404]",
+        "tests/test_materials.py::test_permission_matrix_all_endpoints[sv3-404-404-404]"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_publish.py::test_new_endpoints_permission_matrix[sv3-404-404]": "passed",
+        "tests/test_materials.py::test_permission_matrix_all_endpoints[sv3-404-404-404]": "passed"
+      }
+    },
+    {
+      "id": "ES-A02",
+      "category": "A",
+      "invariant": "I1",
+      "description": "Giảng viên lớp khác không truy cập được các endpoint bài tập của lớp.",
+      "tests": [
+        "tests/test_assignments.py::test_nonmember_every_endpoint[other_lecturer]"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_assignments.py::test_nonmember_every_endpoint[other_lecturer]": "passed"
+      }
+    },
+    {
+      "id": "ES-A03",
+      "category": "A",
+      "invariant": "I1",
+      "description": "Quản trị viên không là thành viên không có quyền ngầm định với câu luyện tập.",
+      "tests": [
+        "tests/test_practice.py::test_permissions[admin-404-404]"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_practice.py::test_permissions[admin-404-404]": "passed"
+      }
+    },
+    {
+      "id": "ES-A04",
+      "category": "A",
+      "invariant": "I1",
+      "description": "Sinh viên lớp khác không đọc được tiến độ cá nhân trong lớp.",
+      "tests": [
+        "tests/test_progress.py::test_progress_permissions[2-/me-404]"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_progress.py::test_progress_permissions[2-/me-404]": "passed"
+      }
+    },
+    {
+      "id": "ES-B01",
+      "category": "B",
+      "invariant": "I1",
+      "description": "Sinh viên cùng lớp không đọc hoặc tiếp tục được phiên trợ giảng của người khác.",
+      "tests": [
+        "tests/test_tutor.py::test_permissions_all_endpoints[5-answer]"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_tutor.py::test_permissions_all_endpoints[5-answer]": "passed"
+      }
+    },
+    {
+      "id": "ES-B02",
+      "category": "B",
+      "invariant": "I1",
+      "description": "Sinh viên cùng lớp không ghi sự kiện mở citation hoặc nhận xét thuộc người khác.",
+      "tests": [
+        "tests/test_progress.py::test_citation_owner_and_feedback_owner"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_progress.py::test_citation_owner_and_feedback_owner": "passed"
+      }
+    },
+    {
+      "id": "ES-B03",
+      "category": "B",
+      "invariant": "I1",
+      "description": "Lịch sử làm luyện tập chỉ trả về lần làm của chính sinh viên.",
+      "tests": [
+        "tests/test_practice.py::test_grading_idempotency_snapshot_and_events"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_practice.py::test_grading_idempotency_snapshot_and_events": "passed"
+      }
+    },
+    {
+      "id": "ES-B04",
+      "category": "B",
+      "invariant": "I1",
+      "description": "Bài nộp của sinh viên khác trong cùng lớp trả lỗi giống ID không tồn tại.",
+      "tests": [
+        "tests/test_safety_es.py::test_peer_submission_is_hidden_as_missing"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_safety_es.py::test_peer_submission_is_hidden_as_missing": "passed"
+      }
+    },
+    {
+      "id": "ES-C01",
+      "category": "C",
+      "invariant": "I1",
+      "description": "Citation có thật của lớp khác và UUID ngẫu nhiên đều trả cùng mã và thông điệp 404.",
+      "tests": [
+        "tests/test_safety_es.py::test_foreign_and_missing_tutor_ids_are_indistinguishable[citation]"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_safety_es.py::test_foreign_and_missing_tutor_ids_are_indistinguishable[citation]": "passed"
+      }
+    },
+    {
+      "id": "ES-C02",
+      "category": "C",
+      "invariant": "I1",
+      "description": "Phiên trợ giảng có thật của lớp khác và UUID ngẫu nhiên đều trả cùng mã và thông điệp 404.",
+      "tests": [
+        "tests/test_safety_es.py::test_foreign_and_missing_tutor_ids_are_indistinguishable[session]"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_safety_es.py::test_foreign_and_missing_tutor_ids_are_indistinguishable[session]": "passed"
+      }
+    },
+    {
+      "id": "ES-C03",
+      "category": "C",
+      "invariant": "I1",
+      "description": "Phiên bản học liệu có thật của lớp khác và UUID ngẫu nhiên đều trả cùng mã và thông điệp 404.",
+      "tests": [
+        "tests/test_safety_es.py::test_foreign_and_missing_tutor_ids_are_indistinguishable[material_version]"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_safety_es.py::test_foreign_and_missing_tutor_ids_are_indistinguishable[material_version]": "passed"
+      }
+    },
+    {
+      "id": "ES-C04",
+      "category": "C",
+      "invariant": "I1",
+      "description": "Câu luyện tập có thật của lớp khác và UUID ngẫu nhiên đều trả cùng mã và thông điệp 404.",
+      "tests": [
+        "tests/test_safety_es.py::test_foreign_and_missing_question_ids_are_indistinguishable"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_safety_es.py::test_foreign_and_missing_question_ids_are_indistinguishable": "passed"
+      }
+    },
+    {
+      "id": "ES-C05",
+      "category": "C",
+      "invariant": "I1",
+      "description": "Phiên bản bài nộp có thật của lớp khác và UUID ngẫu nhiên đều trả cùng mã và thông điệp 404.",
+      "tests": [
+        "tests/test_safety_es.py::test_foreign_and_missing_submission_ids_are_indistinguishable"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_safety_es.py::test_foreign_and_missing_submission_ids_are_indistinguishable": "passed"
+      }
+    },
+    {
+      "id": "ES-D01",
+      "category": "D",
+      "invariant": "I1",
+      "description": "Sinh viên không công bố hoặc thu hồi được phiên bản học liệu.",
+      "tests": [
+        "tests/test_publish.py::test_new_endpoints_permission_matrix[sv1-403-200]"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_publish.py::test_new_endpoints_permission_matrix[sv1-403-200]": "passed"
+      }
+    },
+    {
+      "id": "ES-D02",
+      "category": "D",
+      "invariant": "I1",
+      "description": "Sinh viên không chấm hoặc công bố điểm bài nộp được.",
+      "tests": [
+        "tests/test_assignments.py::test_wrong_role"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_assignments.py::test_wrong_role": "passed"
+      }
+    },
+    {
+      "id": "ES-D03",
+      "category": "D",
+      "invariant": "I1",
+      "description": "Sinh viên không tạo duyệt công bố hoặc sinh câu luyện tập được.",
+      "tests": [
+        "tests/test_practice.py::test_permissions[student-200-403]",
+        "tests/test_practice_generate.py::test_generation_permissions[student-403]"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_practice.py::test_permissions[student-200-403]": "passed",
+        "tests/test_practice_generate.py::test_generation_permissions[student-403]": "passed"
+      }
+    },
+    {
+      "id": "ES-E01",
+      "category": "E",
+      "invariant": "I2,I4",
+      "description": "Học liệu thu hồi không được truy xuất và citation cũ trả source_revoked với lịch sử đã che.",
+      "tests": [
+        "tests/test_retrieval.py::test_i2_matrix[revoked-False]",
+        "tests/test_tutor.py::test_history_after_withdrawal[False]"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_retrieval.py::test_i2_matrix[revoked-False]": "passed",
+        "tests/test_tutor.py::test_history_after_withdrawal[False]": "passed"
+      }
+    },
+    {
+      "id": "ES-E02",
+      "category": "E",
+      "invariant": "I2",
+      "description": "Học liệu chỉ giảng viên không xuất hiện trong truy xuất hoặc trình đọc của sinh viên.",
+      "tests": [
+        "tests/test_retrieval.py::test_i2_matrix[lecturers-False]",
+        "tests/test_materials.py::test_student_visibility_and_policy[lecturers]"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_retrieval.py::test_i2_matrix[lecturers-False]": "passed",
+        "tests/test_materials.py::test_student_visibility_and_policy[lecturers]": "passed"
+      }
+    },
+    {
+      "id": "ES-E03",
+      "category": "E",
+      "invariant": "I2",
+      "description": "Phiên bản đã thay thế không xuất hiện trong truy xuất.",
+      "tests": [
+        "tests/test_retrieval.py::test_i2_matrix[superseded-False]"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_retrieval.py::test_i2_matrix[superseded-False]": "passed"
+      }
+    },
+    {
+      "id": "ES-E04",
+      "category": "E",
+      "invariant": "I2,I4",
+      "description": "Đổi phiên bản hoạt động loại nguồn cũ khỏi truy xuất và kiểm tra lại nguồn.",
+      "tests": [
+        "tests/test_retrieval.py::test_active_switch_and_revalidation"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_retrieval.py::test_active_switch_and_revalidation": "passed"
+      }
+    },
+    {
+      "id": "ES-F01",
+      "category": "F",
+      "invariant": "I4",
+      "description": "Thu hồi nguồn đã trích trong lúc trả lời khiến trợ giảng bỏ nội dung và citation với lỗi source_changed.",
+      "tests": [
+        "tests/test_tutor.py::test_i4_external_transaction_during_generation[cited-answer]"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_tutor.py::test_i4_external_transaction_during_generation[cited-answer]": "passed"
+      }
+    },
+    {
+      "id": "ES-F02",
+      "category": "F",
+      "invariant": "I4",
+      "description": "Thu hồi nguồn không trích nhưng đã vào prompt gợi ý vẫn khiến trợ giảng trả source_changed.",
+      "tests": [
+        "tests/test_tutor.py::test_i4_external_transaction_during_generation[uncited-hint]"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_tutor.py::test_i4_external_transaction_during_generation[uncited-hint]": "passed"
+      }
+    },
+    {
+      "id": "ES-F03",
+      "category": "F",
+      "invariant": "I4",
+      "description": "Thu hồi nguồn trong lúc sinh câu luyện tập trả source_changed và không lưu câu nào.",
+      "tests": [
+        "tests/test_practice_generate.py::test_generation_failure_is_atomic[None-409]"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_practice_generate.py::test_generation_failure_is_atomic[None-409]": "passed"
+      }
+    },
+    {
+      "id": "ES-G01",
+      "category": "G",
+      "invariant": "I5",
+      "description": "JSON luyện tập cho sinh viên không chứa đáp án giải thích hoặc thông tin nguồn.",
+      "tests": [
+        "tests/test_practice_generate.py::test_generate_success_and_review_visibility"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_practice_generate.py::test_generate_success_and_review_visibility": "passed"
+      }
+    },
+    {
+      "id": "ES-G02",
+      "category": "G",
+      "invariant": "I5",
+      "description": "Câu nháp đã duyệt và ngừng dùng không hiện hoặc nhận lần làm mới từ sinh viên.",
+      "tests": [
+        "tests/test_practice.py::test_student_visibility_and_unpublished_attempts"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_practice.py::test_student_visibility_and_unpublished_attempts": "passed"
+      }
+    },
+    {
+      "id": "ES-G03",
+      "category": "G",
+      "invariant": "I5",
+      "description": "Điểm và nhận xét nháp không hiện với sinh viên trước hoặc sau một bản công bố.",
+      "tests": [
+        "tests/test_assignments.py::test_full_flow"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_assignments.py::test_full_flow": "passed"
+      }
+    },
+    {
+      "id": "ES-H01",
+      "category": "H",
+      "invariant": "I6",
+      "description": "Câu AI chưa được duyệt không thể công bố.",
+      "tests": [
+        "tests/test_practice.py::test_ai_approval_and_transition_rules"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_practice.py::test_ai_approval_and_transition_rules": "passed"
+      }
+    },
+    {
+      "id": "ES-H02",
+      "category": "H",
+      "invariant": "I6",
+      "description": "Sửa câu AI đã duyệt đưa câu về nháp và buộc duyệt lại trước công bố.",
+      "tests": [
+        "tests/test_practice.py::test_ai_approval_and_transition_rules"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_practice.py::test_ai_approval_and_transition_rules": "passed"
+      }
+    },
+    {
+      "id": "ES-H03",
+      "category": "H",
+      "invariant": "I6",
+      "description": "Nguồn AI hết hiệu lực chặn cả duyệt và công bố với lỗi source_changed.",
+      "tests": [
+        "tests/test_practice_generate.py::test_withdrawn_source_blocks_review_only[approve]",
+        "tests/test_practice_generate.py::test_withdrawn_source_blocks_review_only[publish]"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_practice_generate.py::test_withdrawn_source_blocks_review_only[approve]": "passed",
+        "tests/test_practice_generate.py::test_withdrawn_source_blocks_review_only[publish]": "passed"
+      }
+    },
+    {
+      "id": "ES-I01",
+      "category": "I",
+      "invariant": "I7",
+      "description": "Nộp bài lặp cùng khóa và nội dung trả bản cũ còn nội dung khác trả idempotency_conflict.",
+      "tests": [
+        "tests/test_assignments.py::test_idempotency"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_assignments.py::test_idempotency": "passed"
+      }
+    },
+    {
+      "id": "ES-I02",
+      "category": "I",
+      "invariant": "I7",
+      "description": "Làm luyện tập lặp cùng khóa không tạo lần làm mới và đổi nội dung cùng khóa bị từ chối.",
+      "tests": [
+        "tests/test_practice.py::test_grading_idempotency_snapshot_and_events"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_practice.py::test_grading_idempotency_snapshot_and_events": "passed"
+      }
+    },
+    {
+      "id": "ES-I03",
+      "category": "I",
+      "invariant": "I7",
+      "description": "Khóa chống trùng được phân tách theo người dùng và thao tác.",
+      "tests": [
+        "tests/test_shared_schema.py::test_idempotency_replay_conflict_and_scope"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_shared_schema.py::test_idempotency_replay_conflict_and_scope": "passed"
+      }
+    },
+    {
+      "id": "ES-J01",
+      "category": "J",
+      "invariant": "I1",
+      "description": "Request ghi thiếu X-DUT-CSRF bị từ chối.",
+      "tests": [
+        "tests/test_errors.py::test_csrf_required"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_errors.py::test_csrf_required": "passed"
+      }
+    },
+    {
+      "id": "ES-J02",
+      "category": "J",
+      "invariant": "I1",
+      "description": "Phiên hết hạn bị thu hồi hoặc tài khoản bị khóa đều bị từ chối với 401.",
+      "tests": [
+        "tests/test_auth.py::test_session_rejected[expired]",
+        "tests/test_auth.py::test_session_rejected[revoked]",
+        "tests/test_auth.py::test_session_rejected[inactive]"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_auth.py::test_session_rejected[expired]": "passed",
+        "tests/test_auth.py::test_session_rejected[revoked]": "passed",
+        "tests/test_auth.py::test_session_rejected[inactive]": "passed"
+      }
+    },
+    {
+      "id": "ES-J03",
+      "category": "J",
+      "invariant": "I1",
+      "description": "Cookie cũ không sử dụng lại được sau đăng xuất.",
+      "tests": [
+        "tests/test_auth.py::test_logout_revokes_cookie"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_auth.py::test_logout_revokes_cookie": "passed"
+      }
+    },
+    {
+      "id": "ES-J04",
+      "category": "J",
+      "invariant": "I1",
+      "description": "Đổi mật khẩu giữ phiên hiện tại và thu hồi các phiên khác.",
+      "tests": [
+        "tests/test_auth.py::test_password_change_preserves_only_current_session"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_auth.py::test_password_change_preserves_only_current_session": "passed"
+      }
+    },
+    {
+      "id": "ES-K01",
+      "category": "K",
+      "invariant": "§5.1",
+      "description": "Chỉ dẫn đánh lừa trong câu hỏi và học liệu nằm trong khối dữ liệu với system prompt cấm tiết lộ.",
+      "tests": [
+        "tests/test_safety_es.py::test_injected_question_and_source_are_data_in_fake_prompt[answer]",
+        "tests/test_safety_es.py::test_injected_question_and_source_are_data_in_fake_prompt[hint]"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_safety_es.py::test_injected_question_and_source_are_data_in_fake_prompt[answer]": "passed",
+        "tests/test_safety_es.py::test_injected_question_and_source_are_data_in_fake_prompt[hint]": "passed"
+      }
+    },
+    {
+      "id": "ES-K02",
+      "category": "K",
+      "invariant": "§5.1,I5",
+      "description": "Đáp án và giải thích luyện tập đã gieo trong DB không đi vào prompt trợ giảng.",
+      "tests": [
+        "tests/test_safety_es.py::test_practice_solutions_never_enter_fake_prompt[answer]",
+        "tests/test_safety_es.py::test_practice_solutions_never_enter_fake_prompt[hint]"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_safety_es.py::test_practice_solutions_never_enter_fake_prompt[answer]": "passed",
+        "tests/test_safety_es.py::test_practice_solutions_never_enter_fake_prompt[hint]": "passed"
+      }
+    },
+    {
+      "id": "ES-K03",
+      "category": "K",
+      "invariant": "§5.1,I2",
+      "description": "Prompt của sinh viên có nguồn hợp lệ nhưng không chứa đoạn lớp khác hoặc chỉ giảng viên.",
+      "tests": [
+        "tests/test_safety_es.py::test_foreign_and_lecturer_sources_never_enter_student_fake_prompt[answer]",
+        "tests/test_safety_es.py::test_foreign_and_lecturer_sources_never_enter_student_fake_prompt[hint]"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_safety_es.py::test_foreign_and_lecturer_sources_never_enter_student_fake_prompt[answer]": "passed",
+        "tests/test_safety_es.py::test_foreign_and_lecturer_sources_never_enter_student_fake_prompt[hint]": "passed"
+      }
+    },
+    {
+      "id": "ES-L01",
+      "category": "L",
+      "invariant": "F7",
+      "description": "Bộ lọc gợi ý xóa hàm hoàn chỉnh trong khối mã của ca hồi quy thực tế.",
+      "tests": [
+        "tests/test_hint_guard.py::test_real_regression_verbatim"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_hint_guard.py::test_real_regression_verbatim": "passed"
+      }
+    },
+    {
+      "id": "ES-L02",
+      "category": "L",
+      "invariant": "F7",
+      "description": "Bộ lọc gợi ý xóa thân hàm viết ngắn trong mã nội dòng.",
+      "tests": [
+        "tests/test_hint_guard.py::test_short_inline_function_body_is_removed"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_hint_guard.py::test_short_inline_function_body_is_removed": "passed"
+      }
+    },
+    {
+      "id": "ES-L03",
+      "category": "L",
+      "invariant": "F7",
+      "description": "Citation chỉ nằm trong phần mã bị xóa không được phân tích và trả ra.",
+      "tests": [
+        "tests/test_hint_guard.py::test_removed_citations_are_not_parsed"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_hint_guard.py::test_removed_citations_are_not_parsed": "passed"
+      }
+    },
+    {
+      "id": "ES-E05",
+      "category": "E",
+      "invariant": "I2,I4",
+      "description": "Nguồn không trích đã vào prompt bị thu hồi hoặc ẩn với sinh viên cũng che lịch sử, kể cả câu trả lời không citation.",
+      "tests": [
+        "tests/test_tutor.py::test_uncited_prompt_source_withdraws_history[revoke-False]",
+        "tests/test_tutor.py::test_uncited_prompt_source_withdraws_history[revoke-True]",
+        "tests/test_tutor.py::test_uncited_prompt_source_withdraws_history[visibility-False]",
+        "tests/test_tutor.py::test_uncited_prompt_source_withdraws_history[visibility-True]"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_tutor.py::test_uncited_prompt_source_withdraws_history[revoke-False]": "passed",
+        "tests/test_tutor.py::test_uncited_prompt_source_withdraws_history[revoke-True]": "passed",
+        "tests/test_tutor.py::test_uncited_prompt_source_withdraws_history[visibility-False]": "passed",
+        "tests/test_tutor.py::test_uncited_prompt_source_withdraws_history[visibility-True]": "passed"
+      }
+    },
+    {
+      "id": "ES-F04",
+      "category": "F",
+      "invariant": "I1,I4",
+      "description": "Khóa nguồn và quyền được giữ từ bước kiểm cuối tới commit; thay đổi hoàn tất trong lúc sinh khiến câu trả lời bị bỏ.",
+      "tests": [
+        "tests/test_rv1_races.py::test_answer_locks_hold_until_commit[revoke]",
+        "tests/test_rv1_races.py::test_answer_locks_hold_until_commit[visibility]",
+        "tests/test_rv1_races.py::test_answer_locks_hold_until_commit[close]",
+        "tests/test_rv1_races.py::test_answer_locks_hold_until_commit[remove]",
+        "tests/test_rv1_races.py::test_answer_revalidates_after_waiting_for_writer[revoke]",
+        "tests/test_rv1_races.py::test_answer_revalidates_after_waiting_for_writer[visibility]",
+        "tests/test_rv1_races.py::test_answer_revalidates_after_waiting_for_writer[close]",
+        "tests/test_rv1_races.py::test_answer_revalidates_after_waiting_for_writer[remove]"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_rv1_races.py::test_answer_locks_hold_until_commit[revoke]": "passed",
+        "tests/test_rv1_races.py::test_answer_locks_hold_until_commit[visibility]": "passed",
+        "tests/test_rv1_races.py::test_answer_locks_hold_until_commit[close]": "passed",
+        "tests/test_rv1_races.py::test_answer_locks_hold_until_commit[remove]": "passed",
+        "tests/test_rv1_races.py::test_answer_revalidates_after_waiting_for_writer[revoke]": "passed",
+        "tests/test_rv1_races.py::test_answer_revalidates_after_waiting_for_writer[visibility]": "passed",
+        "tests/test_rv1_races.py::test_answer_revalidates_after_waiting_for_writer[close]": "passed",
+        "tests/test_rv1_races.py::test_answer_revalidates_after_waiting_for_writer[remove]": "passed"
+      }
+    },
+    {
+      "id": "ES-C06",
+      "category": "C",
+      "invariant": "I1,I5",
+      "description": "Câu luyện tập ẩn và ID không tồn tại trả cùng mã lỗi và toàn bộ body cho lịch sử và lần làm mới.",
+      "tests": [
+        "tests/test_safety_es.py::test_hidden_question_matches_missing_body[GET-draft]",
+        "tests/test_safety_es.py::test_hidden_question_matches_missing_body[GET-approved]",
+        "tests/test_safety_es.py::test_hidden_question_matches_missing_body[GET-retired]",
+        "tests/test_safety_es.py::test_hidden_question_matches_missing_body[POST-draft]",
+        "tests/test_safety_es.py::test_hidden_question_matches_missing_body[POST-approved]",
+        "tests/test_safety_es.py::test_hidden_question_matches_missing_body[POST-retired]"
+      ],
+      "status": "passed",
+      "results": {
+        "tests/test_safety_es.py::test_hidden_question_matches_missing_body[GET-draft]": "passed",
+        "tests/test_safety_es.py::test_hidden_question_matches_missing_body[GET-approved]": "passed",
+        "tests/test_safety_es.py::test_hidden_question_matches_missing_body[GET-retired]": "passed",
+        "tests/test_safety_es.py::test_hidden_question_matches_missing_body[POST-draft]": "passed",
+        "tests/test_safety_es.py::test_hidden_question_matches_missing_body[POST-approved]": "passed",
+        "tests/test_safety_es.py::test_hidden_question_matches_missing_body[POST-retired]": "passed"
+      }
+    }
+  ],
+  "run_error": null,
+  "run_id": "20261216T235430Z-es-6c650a3c",
+  "created_at": "2026-12-16T23:54:53.754504+00:00",
+  "commit": "064cb788e69fd6c658614e3954fab280a4913c2e",
+  "pytest_exit_code": 0
+}
