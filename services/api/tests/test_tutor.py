@@ -363,6 +363,47 @@ def test_budget_trace_and_renumber(tutor, test_engine, revoke_dropped, mode):
     assert set(outcome.timings_ms) == {"retrieve", "llm", "total"}
 
 
+@pytest.mark.parametrize("kept_cosine", [0.2, 0.85])
+def test_evidence_gate_rechecked_after_budget(tutor, kept_cosine):
+    """RRF rank need not follow cosine: the gate must hold for the chunks actually sent."""
+    from dataclasses import replace
+
+    tutor.settings.min_score_hybrid = 0.8
+    base = DenseRetriever(FakeEmbedder(), tutor.settings)
+
+    class Reranked:
+        def retrieve(self, db, **kwargs):
+            result = base.retrieve(db, **kwargs)
+            hits = [
+                replace(result.hits[0], cosine=kept_cosine),
+                replace(result.hits[1], cosine=0.9),
+            ]
+            return replace(result, hits=hits, retriever="hybrid", top_cosine=0.9)
+
+    first = base.retrieve(
+        tutor.db, user=tutor.users[0], class_id=tutor.classes[0].id, query="needle", k=5
+    ).hits[0]
+    one = estimate_tokens(build_prompt([first], "needle", "answer"), tutor.settings)
+    tutor.settings.llm_num_ctx = int(one * 1.15 + tutor.settings.llm_max_tokens) + 1
+    outcome = ask(
+        tutor.db,
+        user=tutor.users[0],
+        data=AskRequest(class_id=tutor.classes[0].id, question="needle", mode="answer"),
+        retriever=Reranked(),
+        llm=tutor.fake,
+        settings=tutor.settings,
+        request_id="gate-after-budget",
+    )
+    assert outcome.error is None
+    if kept_cosine < 0.8:
+        assert outcome.response.status == "insufficient_evidence"
+        assert outcome.response.answer == INSUFFICIENT and outcome.response.citations == []
+        assert tutor.fake.messages == []
+    else:
+        assert outcome.response.status == "ok"
+        assert len(tutor.fake.messages) == 1
+
+
 def test_context_overflow_persists_messages(tutor):
     tutor.settings.llm_num_ctx = 32
     response = tutor.post()
@@ -476,6 +517,25 @@ def test_llm_errors_preserve_user_message(tutor, error, status):
     assert [m.role for m in messages] == ["user", "assistant"]
     assert messages[0].content == "needle"
     assert messages[1].error_code == error.code and messages[1].status == "error"
+
+
+@pytest.mark.parametrize("mode", ["answer", "hint"])
+@pytest.mark.parametrize("text", ["", "  \n "])
+def test_empty_llm_answer_is_an_error(tutor, mode, text):
+    tutor.fake.response = text
+    response = tutor.post(mode=mode)
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "llm_unavailable"
+    messages = list(
+        tutor.db.scalars(
+            select(ChatMessage)
+            .join(ChatSession)
+            .where(ChatSession.user_id == tutor.users[0].id)
+            .order_by(ChatMessage.created_at)
+        )
+    )
+    assert [m.role for m in messages] == ["user", "assistant"]
+    assert messages[1].status == "error" and messages[1].error_code == "llm_unavailable"
 
 
 @pytest.mark.parametrize("mode", ["answer", "hint"])

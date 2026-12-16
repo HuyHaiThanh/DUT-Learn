@@ -411,3 +411,12 @@ Sau rà soát giao diện (Codex chỉ đọc). Brief: `docs/engineering/tasks/R
 - Trình đọc: lỗi tải trang chỉ hiện trong khung tài liệu; trợ giảng và câu hỏi đang soạn được giữ. Lỗi quyền/thu hồi (403/404/410) từ văn bản hoặc PDF vẫn chặn toàn trang (Codex review lại chỉ ra thứ tự ưu tiên; đã sửa, có test bảo vệ — trong jsdom không tái hiện được lỗi trên bản trước).
 - Dialog AI đề xuất câu: đóng bằng Esc vẫn giữ trạng thái chờ/lỗi/0 câu ngoài dialog. Bộ đếm chờ của trợ giảng ra khỏi live region. Đổi mật khẩu: lỗi nối `aria-describedby`, focus trường sai. Luyện tập: lỗi `source_changed`/`invalid_transition` làm mới danh sách. Phương án có khối mã dài không tràn ngang.
 - Kiểm thật: Vitest 345/345 (14 test mới thất bại trên mã cũ); lint, typecheck, build đạt; E2E 20/20 trong 3 lượt, thêm 1 lượt sau sửa review.
+
+## Nghiệm thu RV8 — trợ giảng và thực nghiệm EX01 (17/12/2026)
+
+Sau rà soát chỉ đọc pipeline trợ giảng, sinh câu hỏi, script thực nghiệm và số liệu tiến độ. Brief: `docs/engineering/tasks/RV8.md`.
+
+- Trợ giảng: cổng đủ căn cứ được kiểm lại trên các đoạn thực sự còn trong prompt sau khi cắt theo ngân sách ngữ cảnh (với hybrid, thứ hạng RRF không theo cosine). Không còn đoạn đạt ngưỡng → `insufficient_evidence`, không gọi LLM.
+- Câu trả lời rỗng hoặc toàn khoảng trắng từ LLM → 503 `llm_unavailable`, tin nhắn lưu `status=error`. Kiểm ở dịch vụ trợ giảng, không ở parser chung (Codex review chỉ ra lời gọi làm nóng `max_tokens=1` có thể trả rỗng hợp lệ).
+- `evals/ex01/benchmark.py`: lượt stream lỗi/thiếu `done` được đánh dấu `ok=false` và loại khỏi thống kê (kèm mẫu số); VRAM lấy mẫu nền mỗi 0,2 s, gọi là "lớn nhất quan sát". Đo lại trên RTX 3060: 12/12 lượt thành công, câu trả lời giống hệt run 01/11; xem `evals/ex01/REPORT.md`.
+- Kiểm thật: pytest 1073 passed, 3 skipped; test EX01 6 passed; ruff, mypy đạt; E-S 45/45; E2E 20/20 trong 3 lượt. 11 test mới thất bại trên mã cũ (ca đối chứng của cổng căn cứ đạt trên cả hai bản, như dự kiến).

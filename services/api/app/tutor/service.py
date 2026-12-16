@@ -17,7 +17,7 @@ from app.materials.models import Chunk, Material, MaterialVersion
 from app.materials.policy import can_read_version
 from app.progress.events import record_event
 from app.rag.embedder import EmbeddingUnavailable
-from app.rag.llm import LLMClient, LLMError
+from app.rag.llm import LLMClient, LLMError, LLMUnavailable
 from app.rag.retriever import RetrievalResult, Retriever
 from app.rag.scope import versions_still_valid
 from app.rag.threshold import passes_evidence_gate
@@ -183,32 +183,41 @@ def ask(
     if passes_evidence_gate(retrieval, threshold):
         try:
             retrieval, messages, tokens = fit_prompt(retrieval, data.question, data.mode, settings)
-            source_version_ids = {h.version_id for h in retrieval.hits if h.used_in_prompt}
-            llm_started = perf_counter()
-            try:
-                result = llm.generate(
-                    messages, temperature=0, seed=42, max_tokens=settings.llm_max_tokens
+            used_scores = [h.cosine for h in retrieval.hits if h.used_in_prompt]
+            if used_scores and max(used_scores) >= threshold:
+                source_version_ids = {h.version_id for h in retrieval.hits if h.used_in_prompt}
+                llm_started = perf_counter()
+                try:
+                    result = llm.generate(
+                        messages, temperature=0, seed=42, max_tokens=settings.llm_max_tokens
+                    )
+                finally:
+                    timings["llm"] = (perf_counter() - llm_started) * 1000
+                if not result.text.strip():
+                    # An empty answer is a model failure, not a grounded reply.
+                    raise LLMUnavailable()
+                model = result.model
+                prompt_eval_count = result.prompt_tokens
+                logger.info(
+                    "tutor request_id=%s prompt_eval_count=%s", request_id, prompt_eval_count
                 )
-            finally:
-                timings["llm"] = (perf_counter() - llm_started) * 1000
-            model = result.model
-            prompt_eval_count = result.prompt_tokens
-            logger.info("tutor request_id=%s prompt_eval_count=%s", request_id, prompt_eval_count)
-            used = [h for h in retrieval.hits if h.used_in_prompt]
-            if not result.text.lstrip().startswith("KHONG_DU_CAN_CU"):
-                generated = result.text
-                if data.mode == "hint":
-                    guarded = enforce_hint(generated)
-                    generated = guarded.text
-                    if guarded.actions:
-                        logger.info(
-                            "tutor hint_guard request_id=%s actions=%s", request_id, guarded.actions
-                        )
-                answer, ordinals = parse_citations(generated, len(used))
-                status = "ok"
-                if not ordinals:
-                    limitation = LIMITATION
-            lock_answer_sources(db, user, data.class_id, asker_role, source_version_ids)
+                used = [h for h in retrieval.hits if h.used_in_prompt]
+                if not result.text.lstrip().startswith("KHONG_DU_CAN_CU"):
+                    generated = result.text
+                    if data.mode == "hint":
+                        guarded = enforce_hint(generated)
+                        generated = guarded.text
+                        if guarded.actions:
+                            logger.info(
+                                "tutor hint_guard request_id=%s actions=%s",
+                                request_id,
+                                guarded.actions,
+                            )
+                    answer, ordinals = parse_citations(generated, len(used))
+                    status = "ok"
+                    if not ordinals:
+                        limitation = LIMITATION
+                lock_answer_sources(db, user, data.class_id, asker_role, source_version_ids)
         except (APIError, LLMError) as exc:
             error = exc
             status = "error"

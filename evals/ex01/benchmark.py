@@ -13,6 +13,7 @@ import os
 import platform
 import subprocess
 import sys
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
@@ -60,22 +61,26 @@ def ask(question: str, passages: list[str]) -> dict:
             if not line:
                 continue
             msg = json.loads(line)
+            if "error" in msg:
+                raise RuntimeError(str(msg["error"]))
             piece = msg.get("message", {}).get("content", "")
             if piece and ttft is None:
                 ttft = time.perf_counter() - t0
             parts.append(piece)
-            if msg.get("done"):
+            if msg.get("done") is True:
                 final = msg
+    if not final:
+        raise RuntimeError("Stream ended without done=true")
     total = time.perf_counter() - t0
     eval_count = final.get("eval_count", 0)
-    eval_ns = final.get("eval_duration", 1)
+    eval_ns = final.get("eval_duration", 0)
     return {
         "answer": "".join(parts),
         "ttft_s": round(ttft or total, 3),
         "total_s": round(total, 3),
         "prompt_tokens": final.get("prompt_eval_count"),
         "output_tokens": eval_count,
-        "gen_tok_per_s": round(eval_count / (eval_ns / 1e9), 1) if eval_count else None,
+        "gen_tok_per_s": round(eval_count / (eval_ns / 1e9), 1) if eval_count and eval_ns else None,
         "load_s": round(final.get("load_duration", 0) / 1e9, 3),
     }
 
@@ -105,6 +110,73 @@ def bench_embedding(texts: list[str]) -> dict:
     }
 
 
+def safe_ask(case: dict) -> dict:
+    try:
+        return {**ask(case["question"], case["passages"]), "ok": True}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+
+
+def summarize(results: list[dict]) -> dict:
+    ok = [r for r in results if r["ok"]]
+    warm = sorted(r["total_s"] for r in ok if r["warm"])
+    speeds = [r["gen_tok_per_s"] for r in ok if r["warm"] and r.get("gen_tok_per_s") is not None]
+    cold = next((r for r in ok if not r["warm"]), {})
+    return {
+        "n_total": len(results),
+        "n_ok": len(ok),
+        "n_failed": len(results) - len(ok),
+        "cold_first_total_s": cold.get("total_s"),
+        "cold_load_s": cold.get("load_s"),
+        "cold_n": int(bool(cold)),
+        "warm_p50_total_s": warm[len(warm) // 2] if warm else None,
+        "warm_p95_total_s": warm[min(len(warm) - 1, int(len(warm) * 0.95))] if warm else None,
+        "warm_p50_n": len(warm),
+        "warm_p95_n": len(warm),
+        "warm_mean_tok_per_s": round(sum(speeds) / len(speeds), 1) if speeds else None,
+        "warm_mean_tok_per_s_n": len(speeds),
+    }
+
+
+class GPUSampler:
+    """Maximum observed at the sampling interval, not an absolute peak."""
+
+    def __init__(self, measure=gpu_mem_used_mib, interval=None):
+        self.measure = measure
+        self.interval = (
+            float(os.environ.get("DUT_GPU_SAMPLE_INTERVAL_S", "0.2"))
+            if interval is None
+            else interval
+        )
+        if self.interval <= 0:
+            raise ValueError("Sampling interval must be positive")
+        self.samples = []
+        self.stop_event = threading.Event()
+        self.thread = threading.Thread(target=self._run, daemon=True)
+
+    def sample(self):
+        value = self.measure()
+        if value is not None:
+            self.samples.append(value)
+
+    def _run(self):
+        while not self.stop_event.is_set():
+            self.sample()
+            self.stop_event.wait(self.interval)
+
+    def start(self):
+        self.thread.start()
+
+    def stop(self):
+        self.stop_event.set()
+        self.thread.join()
+        return {
+            "gpu_mem_max_observed_mib": max(self.samples, default=None),
+            "gpu_sample_interval_s": self.interval,
+            "gpu_samples": len(self.samples),
+        }
+
+
 def main() -> None:
     cases = json.loads((HERE / "cases.json").read_text(encoding="utf-8"))
     run_dir = HERE / "runs" / datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -121,41 +193,39 @@ def main() -> None:
         "gpu_mem_before_mib": gpu_mem_used_mib(),
     }
 
-    results = []
-    # Lần đầu đo cả thời gian nạp model (cold), sau đó warm.
-    for i, c in enumerate(cases):
-        r = ask(c["question"], c["passages"])
-        r.update({"id": c["id"], "kind": c["kind"], "question": c["question"], "warm": i > 0})
-        r["gpu_mem_mib"] = gpu_mem_used_mib()
-        results.append(r)
-        print(f"{c['id']}: ttft={r['ttft_s']}s total={r['total_s']}s tok/s={r['gen_tok_per_s']}")
+    sampler = GPUSampler()
+    sampler.start()
+    try:
+        results = []
+        # Lần đầu đo cả thời gian nạp model (cold), sau đó warm.
+        for i, c in enumerate(cases):
+            r = safe_ask(c)
+            r.update({"id": c["id"], "kind": c["kind"], "question": c["question"], "warm": i > 0})
+            r["gpu_mem_mib"] = gpu_mem_used_mib()
+            results.append(r)
+            print(c["id"], r)
 
-    warm = sorted(x["total_s"] for x in results if x["warm"])
-    summary = {
-        "n": len(results),
-        "cold_first_total_s": results[0]["total_s"],
-        "cold_load_s": results[0]["load_s"],
-        "warm_p50_total_s": warm[len(warm) // 2] if warm else None,
-        "warm_p95_total_s": warm[min(len(warm) - 1, int(len(warm) * 0.95))] if warm else None,
-        "warm_mean_tok_per_s": round(
-            sum(x["gen_tok_per_s"] or 0 for x in results if x["warm"]) / max(1, len(warm)), 1
-        ),
-        "gpu_mem_peak_mib": max((x["gpu_mem_mib"] or 0) for x in results),
-    }
-    # Hai request đồng thời (Ollama mặc định có thể xếp hàng hoặc chạy song song).
-    from concurrent.futures import ThreadPoolExecutor
+        summary = summarize(results)
+        # Hai request đồng thời (Ollama mặc định có thể xếp hàng hoặc chạy song song).
+        from concurrent.futures import ThreadPoolExecutor
 
-    t0 = time.perf_counter()
-    with ThreadPoolExecutor(max_workers=2) as ex:
-        conc = list(ex.map(lambda c: ask(c["question"], c["passages"]), cases[:2]))
-    summary["concurrent_2"] = {
-        "wall_s": round(time.perf_counter() - t0, 3),
-        "each_total_s": [x["total_s"] for x in conc],
-        "each_tok_per_s": [x["gen_tok_per_s"] for x in conc],
-    }
+        t0 = time.perf_counter()
+        with ThreadPoolExecutor(max_workers=2) as ex:
+            conc = list(ex.map(safe_ask, cases[:2]))
+        summary["concurrent_2"] = {
+            "wall_s": round(time.perf_counter() - t0, 3),
+            "results": conc,
+            "each_total_s": [x.get("total_s") for x in conc],
+            "each_tok_per_s": [x.get("gen_tok_per_s") for x in conc],
+        }
+    finally:
+        gpu = sampler.stop()
+    summary.update(gpu)
     emb = bench_embedding([p for c in cases for p in c["passages"]][:20])
 
-    (run_dir / "env.json").write_text(json.dumps(env, ensure_ascii=False, indent=2), encoding="utf-8")
+    (run_dir / "env.json").write_text(
+        json.dumps(env, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
     (run_dir / "generation.jsonl").write_text(
         "\n".join(json.dumps(x, ensure_ascii=False) for x in results), encoding="utf-8"
     )

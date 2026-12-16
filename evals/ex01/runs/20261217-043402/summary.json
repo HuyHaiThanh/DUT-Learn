@@ -1,0 +1,84 @@
+{
+  "generation": {
+    "n_total": 12,
+    "n_ok": 12,
+    "n_failed": 0,
+    "cold_first_total_s": 10.056,
+    "cold_load_s": 8.702,
+    "cold_n": 1,
+    "warm_p50_total_s": 0.877,
+    "warm_p95_total_s": 2.634,
+    "warm_p50_n": 11,
+    "warm_p95_n": 11,
+    "warm_mean_tok_per_s": 69.7,
+    "warm_mean_tok_per_s_n": 11,
+    "concurrent_2": {
+      "wall_s": 2.564,
+      "results": [
+        {
+          "answer": "Khóa chính trong một bảng quan hệ có những tính chất sau:\n\n1. Xác định duy nhất mỗi bộ trong quan hệ [1].\n2. Giá trị khóa chính không được trùng lặp và không được rỗng (NULL) [1].\n3. Mỗi quan hệ chỉ có một khóa chính, được chọn từ các khóa ứng viên [1].",
+          "ttft_s": 0.032,
+          "total_s": 1.164,
+          "prompt_tokens": 239,
+          "output_tokens": 77,
+          "gen_tok_per_s": 68.0,
+          "load_s": 0.002,
+          "ok": true
+        },
+        {
+          "answer": "Chuẩn hóa cơ sở dữ liệu đến dạng chuẩn 3 (3NF) giúp giảm thiểu dư thừa dữ liệu và tránh các dị thường khi thêm, sửa, xóa [1]. Đặc biệt, việc loại bỏ các thuộc tính không khóa phụ thuộc bắc cầu vào khóa chính giúp tránh tình trạng không nhất quán khi thay đổi dữ liệu, như ví dụ với bảng SinhVien lưu cả MaKhoa và TenKhoa [2].",
+          "ttft_s": 1.194,
+          "total_s": 2.563,
+          "prompt_tokens": 276,
+          "output_tokens": 93,
+          "gen_tok_per_s": 67.9,
+          "load_s": 0.003,
+          "ok": true
+        }
+      ],
+      "each_total_s": [
+        1.164,
+        2.563
+      ],
+      "each_tok_per_s": [
+        68.0,
+        67.9
+      ]
+    },
+    "gpu_mem_max_observed_mib": 5516,
+    "gpu_sample_interval_s": 0.2,
+    "gpu_samples": 98
+  },
+  "embedding": {
+    "model": "intfloat/multilingual-e5-small",
+    "device": "cpu",
+    "dim": 384,
+    "max_seq_length": 512,
+    "load_s": 9.02,
+    "passages": 400,
+    "passages_per_s": 115.0,
+    "sanity_top_passage_index": 0,
+    "sanity_scores": [
+      0.92,
+      0.88,
+      0.817,
+      0.809,
+      0.801,
+      0.8,
+      0.824,
+      0.801,
+      0.81,
+      0.775,
+      0.763,
+      0.789,
+      0.818,
+      0.831,
+      0.787,
+      0.787,
+      0.791,
+      0.8,
+      0.801,
+      0.819
+    ]
+  }
+}
