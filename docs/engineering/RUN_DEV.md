@@ -68,13 +68,71 @@ $response.Headers['X-Request-ID']
 $response.Content
 ```
 
-Compose đầy đủ (API tự migrate khi khởi động, web được build tĩnh qua nginx):
+## Chạy đầy đủ bằng Docker Compose
+
+Cần Docker Compose v2.24 trở lên để hỗ trợ `env_file.required: false`. Ollama chạy native trên máy chủ. API tự migrate khi khởi động; web được build tĩnh qua nginx:
 
 ```powershell
 docker compose -f infra/docker-compose.yml --profile full up -d --build
 ```
 
 Mở `http://127.0.0.1:8080`. Mật khẩu Compose là giá trị phát triển local; cổng DB/API/web chỉ bind loopback.
+
+Container API đọc cấu hình `DUT_*` (cookie, model, ngưỡng, timeout) từ `services/api/.env` nếu có — cùng file dùng khi chạy native; Compose ghi đè các giá trị phụ thuộc máy (URL DB nội bộ, `/data`, `HF_HOME`, `DUT_LLM_BASE_URL`). **Không** nạp `.env` ở gốc repo vào container (file đó có thể chứa khóa không liên quan). Địa chỉ LLM và cổng có thể đổi bằng biến môi trường của shell khi chạy `docker compose` (`DUT_LLM_BASE_URL`, `DUT_API_PORT`, `DUT_WEB_PORT`, `DUT_LLM_TIMEOUT_S`).
+
+Healthcheck API bằng Python chỉ yêu cầu `db == true`; Ollama tắt vẫn healthy. Web chờ API healthy. Khi Ollama tắt, các trang vẫn dùng được; trợ giảng báo “mô hình chưa sẵn sàng” (503 `llm_unavailable`); quá hạn trả 504 `llm_timeout`, bận trả 429 `llm_busy`. Ba dịch vụ dùng `restart: unless-stopped`. Cache e5 nằm trong volume `hf_cache` tại `/hf-cache`; lần đầu cần mạng để tải model, các lần sau dùng lại cache.
+
+Nginx cho phép body 60 MB, tự tính thời gian chờ từ `DUT_LLM_TIMEOUT_S` + `DUT_LLM_QUEUE_WAIT_S` + ít nhất 30 giây (mặc định 151 giây), giữ `X-Request-ID`. Các timeout dùng định dạng số thập phân dương thông thường. Xem trạng thái và log tại gốc repo:
+
+```powershell
+docker compose -f infra/docker-compose.yml --profile full ps
+docker compose -f infra/docker-compose.yml --profile full logs --tail 100 -f api web
+```
+
+## Sao lưu và khôi phục
+
+Thực hiện trong cửa sổ bảo trì: dừng API/worker và tránh mọi ghi DB/học liệu trong suốt sao lưu hoặc khôi phục. Dump và số dòng dùng cùng snapshot PostgreSQL; ZIP không có snapshot filesystem nên cần dừng ghi để nhất quán. Công cụ không khóa ứng dụng. Bản sao lưu chứa dữ liệu nhạy cảm: không đưa vào repo công khai, giới hạn quyền thư mục và lưu thêm một bản ở nơi an toàn.
+
+Cần `uv sync --frozen` trong `services/api`. Chạy lệnh dưới đây từ thư mục đó. Dùng PostgreSQL client 16 (`pg_dump`, `pg_restore`) trên PATH hoặc thêm `--container dut_main-db-1` vào cả ba lệnh để dùng công cụ trong container. `--container` không kèm tên chọn `dut_main-db-1`; bỏ hoàn toàn cờ này dùng PATH. SQLAlchemy vẫn cần kết nối DB qua URL host; container phải chứa đúng DB tương ứng và dùng cổng nội bộ 5432. Không đưa mật khẩu vào URL dòng lệnh: dùng URL không có mật khẩu cùng `PGPASSWORD` của môi trường; công cụ chỉ chuyển mật khẩu cho tiến trình PostgreSQL qua môi trường, với Docker là `-e PGPASSWORD` (tên biến).
+
+```powershell
+$env:DUT_DATABASE_URL = 'postgresql+psycopg://dutlearn@127.0.0.1:5433/dutlearn'
+# Đặt PGPASSWORD từ nguồn bí mật của phiên; không ghi vào lịch sử lệnh.
+$env:DUT_DATA_DIR = '../../data'
+$env:DUT_BACKUP_DIR = 'D:\DUTLearn-backups'
+uv run python -m app.ops.backup create --out $env:DUT_BACKUP_DIR --container dut_main-db-1
+$backup = 'D:\DUTLearn-backups\20261216T090000Z' # Thay bằng thư mục vừa tạo
+uv run python -m app.ops.backup verify $backup --container dut_main-db-1
+uv run python -m app.ops.backup restore $backup --database-url 'postgresql+psycopg://dutlearn@127.0.0.1:5437/dutlearn' --data-dir 'D:\DUTLearn-restore-data' --container dut_restore-db-1
+```
+
+Mặc định đích là `D:\DUTLearn-backups` hoặc `DUT_BACKUP_DIR`. Thư mục trong repo chỉ được dùng nếu Git xác minh đã bỏ qua; luôn cấm `apps/`, `services/`, `docs/`. Kết quả là thư mục UTC chứa `db.dump`, `materials.zip`, `manifest.json` (revision, commit nếu đọc được, số dòng, kích thước và SHA-256; không chứa URL hay mật khẩu). Thư mục `.partial` được xóa khi thao tác gặp lỗi; nếu máy mất điện/tiến trình bị kill, kiểm tra và xử lý phần dở trước khi chạy lại. Không ghi đè bản có sẵn. Exit 0 là đạt, 1 là lỗi; verify in bảng tóm tắt và kiểm tra cả `pg_restore --list` lẫn đường dẫn ZIP.
+
+Khôi phục chỉ nhận DB rỗng (không tính bảng của extension), revision có trong mã hiện tại và tệp học liệu không xung đột. DB trùng địa chỉ/cổng/tên với DB đang chạy bị từ chối cả khi đổi tài khoản. `--force` cho phép ghi đè bằng `pg_restore --clean --if-exists`; không dùng cho diễn tập. Dump được khôi phục trong một transaction, sau đó chạy `alembic upgrade head`, giải nén và so sánh số dòng. Khôi phục tổng thể DB + migration + filesystem không nguyên tử; nếu bước sau thất bại, giữ dịch vụ dừng, kiểm tra trước khi thử lại. Thiếu storage_key của bản ready/published/superseded/revoked được cảnh báo và liệt kê, vẫn exit 0; cần xử lý cảnh báo trước khi nghiệm thu mở học liệu.
+
+Diễn tập trên DB trống, tại gốc repo (không dùng `down -v` với dữ liệu đang chạy):
+
+```powershell
+$env:COMPOSE_PROJECT_NAME = 'dut_restore'
+$env:DUT_DB_PORT = '5437'
+$env:DUT_API_PORT = '8007'
+$env:DUT_WEB_PORT = '8087'
+docker compose -f infra/docker-compose.yml up -d db
+docker compose -f infra/docker-compose.yml ps
+# Đợi db healthy, rồi chạy restore như trên trước khi khởi động API.
+```
+
+Sau restore thành công, khởi động API native trỏ vào cổng 5437 và `DUT_DATA_DIR=D:\DUTLearn-restore-data`, rồi chạy web dev để kiểm tra đăng nhập và mở một học liệu. Nếu dùng profile full để kiểm tra web 8087, trước tiên chép nội dung thư mục dữ liệu diễn tập vào `data/` của một checkout sạch riêng (Compose bind `../data:/data`); chạy profile full trong checkout đó với cùng project/cổng. Không đổi dữ liệu checkout đang phục vụ. Đối chiếu manifest/số dòng và revision trước khi kết thúc diễn tập. Tên project mới tách volume, nhưng đường dẫn bind dữ liệu phải được tách bằng checkout riêng.
+
+Tại gốc repo có lớp bọc tương đương: `./scripts/backup.ps1 -Action create -Out D:\DUTLearn-backups -Container dut_main-db-1`, `./scripts/backup.ps1 -Action verify -BackupDir $backup -Container dut_main-db-1`, và `./scripts/restore.ps1 -BackupDir $backup -DatabaseUrl <URL-không-mật-khẩu> -DataDir <DIR> -Container dut_restore-db-1`. Dùng đường dẫn tuyệt đối cho tham số wrapper vì script chạy Python từ `services/api`.
+
+### Cài lại rút gọn từ checkout sạch
+
+1. Cài Python 3.11, uv, Node.js 22+, Docker Desktop và PostgreSQL client 16 (hoặc dùng client trong container); checkout mã có revision của bản sao lưu.
+2. Chọn project/cổng riêng và vị trí dữ liệu như diễn tập trên; khởi động riêng DB, đợi healthy. Chạy `uv sync --frozen` trong `services/api`.
+3. Lấy bản sao lưu từ nơi an toàn, chạy verify rồi restore vào DB trống. Không khởi động API/migration trước restore. Giữ cấu hình DB host riêng với cấu hình DB nội bộ Compose.
+4. Chạy API/web native theo các bước đầu tài liệu, hoặc đưa dữ liệu phục hồi vào `data/` của checkout riêng rồi `docker compose -f infra/docker-compose.yml --profile full up -d --build`. Ollama native là tùy chọn; cấu hình model/timeout/ngưỡng/cookie qua `.env` gốc repo khi chạy Compose.
+5. Mở web (8080 mặc định, 8087 trong diễn tập), đăng nhập bằng tài khoản đã khôi phục và mở một học liệu; kiểm tra `/api/health` có `db: true`. Nếu cài mới không có sao lưu, migrate và seed theo mục tài khoản mẫu bên dưới; không seed đè tài khoản khôi phục.
 
 Kiểm chứng ADR-09 từ đúng mạng Compose:
 
@@ -226,3 +284,13 @@ Kiểm tra tĩnh: `npm run lint`, `npm run typecheck`, `npm test`,
 **Nghiệm thu 16/12/2026:** `./scripts/e2e.ps1` đạt **18/18 hai lượt liên tiếp**
 (mỗi lượt ~2 phút, Edge, 1280×800 và 360×740), không còn expected failure; DB dev
 5433 không bị đụng. Vitest 305/305, build đạt.
+
+## Bằng chứng nghiệm thu T25 (16/12/2026)
+
+- `uv run pytest` trên PostgreSQL: 799 passed, 3 skipped. ruff, format, mypy: đạt. Trong đó `test_backup.py`: 23 passed, 1 skipped (ca dump thật cần `pg_dump` trên PATH; đã thay bằng diễn tập thật bên dưới).
+- Sao lưu thật DB dev (`dut_main`, qua `docker exec`): 2,4 s; `db.dump` 4,99 MB, `materials.zip` 1,20 MB. Manifest có revision `0007_chat_message_asker_role` và số dòng 13 bảng, không chứa URL hay mật khẩu. `verify` đạt.
+- Khôi phục vào DB trống `dut_restore` (cổng 5437): 3,0 s. Số dòng khớp, ví dụ users 15, chunks 2322, chat_messages 268, learning_events 52. Ba cảnh báo thiếu file là các phiên bản đã thu hồi hoặc bị thay mà dữ liệu dev gốc vốn không còn file (đúng thiết kế: chỉ cảnh báo). Chạy API trên bản khôi phục: đăng nhập được; `GET /material-versions/{id}/file` trả PDF có sha256 trùng file gốc.
+- Khôi phục đè DB đang chạy mà không có `--force`: bị từ chối (exit 1).
+- `--profile full up -d --build` trên project riêng (cổng DB 5439, API 8120, web 8090): build 16 phút lần đầu. Ba dịch vụ healthy; web 200; `/api` qua nginx hoạt động. Lần hỏi đầu tải E5 vào volume `hf_cache` (58 s), các lần sau dùng cache. Container gọi được Ollama native qua `host.docker.internal` (`llm: true`), trong khi Ollama vẫn chỉ nghe ở 127.0.0.1. `docker restart` API: healthy lại sau khoảng 9 s.
+- Image API không chứa `.env`, `tests/`, `/data` hay trọng số model. Image web chỉ chứa file tĩnh.
+- Hạn chế: image API 9,4 GB vì torch kèm CUDA (embedding chỉ cần CPU). Có thể giảm bằng torch bản CPU nếu cần chép image sang máy khác. Bản demo chính vẫn chạy native.
