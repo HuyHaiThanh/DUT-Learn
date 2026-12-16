@@ -270,3 +270,11 @@ Không xóa người dùng (giữ lịch sử học tập; dùng khóa). Mọi t
 - Giới hạn đã biết: chưa giới hạn theo IP (cần cấu hình proxy tin cậy theo triển khai).
   Khóa 5 lần sai/15 phút theo email có thể bị lợi dụng để khóa tạm tài khoản người khác.
   Semaphore áp dụng trong từng tiến trình; nhiều worker có tổng số slot lớn hơn.
+
+### Giới hạn sao lưu/khôi phục RV10
+
+- Restore không nguyên tử giữa DB và file: chỉ khôi phục vào DB rỗng và thư mục dữ liệu rỗng/riêng; `--force` ghi đè tại chỗ, lỗi giữa chừng cần khôi phục lại từ đầu.
+- Upload/xóa lỗi có thể để lại file mồ côi, không vào backup.
+- Hard kill khi backup có thể để lại `.partial` chứa dump; cần xóa tay.
+- Seed nhận diện theo tiêu đề/nội dung; chỉ chạy trên DB demo riêng, không sửa dữ liệu seed bằng tay rồi chạy lại.
+

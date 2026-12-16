@@ -6,6 +6,8 @@ param(
     [string]$Container
 )
 $ErrorActionPreference = 'Stop'
+if ($Out) { $Out = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Out) }
+if ($BackupDir) { $BackupDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($BackupDir) }
 $arguments = @('run', 'python', '-m', 'app.ops.backup', $Action)
 if ($Action -eq 'create') { $arguments += @('--out', $Out) }
 elseif ($BackupDir) { $arguments += $BackupDir }

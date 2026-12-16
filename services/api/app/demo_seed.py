@@ -320,7 +320,13 @@ def seed_assignments(
                     assignments.publish_grade(db, lecturer, grade["revision_id"])
             else:
                 history = assignments.revisions(db, version_id)
-                if (index == 0 or account == "sv.thao") and history[-1].status == "draft":
+                if (
+                    (index == 0 or account == "sv.thao")
+                    and len(history) == 1
+                    and history[0].status == "draft"
+                    and history[0].grade == Decimal(score)
+                    and history[0].comment == "Bài làm rõ ràng, cần chú ý điều kiện đầu vào."
+                ):
                     assignments.publish_grade(db, lecturer, history[-1].id)
         if index == 0 and item.status == "published":
             assignments.update_assignment(db, lecturer, item.id, AssignmentUpdate(status="closed"))

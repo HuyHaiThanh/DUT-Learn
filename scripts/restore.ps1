@@ -7,6 +7,8 @@ param(
     [switch]$Force
 )
 $ErrorActionPreference = 'Stop'
+if ($BackupDir) { $BackupDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($BackupDir) }
+if ($DataDir) { $DataDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($DataDir) }
 $arguments = @('run', 'python', '-m', 'app.ops.backup', 'restore', $BackupDir,
     '--database-url', $DatabaseUrl, '--data-dir', $DataDir)
 if ($Container) { $arguments += @('--container', $Container) }

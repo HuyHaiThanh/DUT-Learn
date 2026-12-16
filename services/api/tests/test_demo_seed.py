@@ -342,3 +342,30 @@ def test_demo_role_credentials(test_engine, db_client, demo_password):
             ).status_code
             == 401
         )
+
+
+def test_reseed_does_not_publish_lecturer_draft_grade(test_engine, demo_password):
+    """A draft revision the lecturer adds after seeding stays a draft on rerun (RV10)."""
+    from app.assignments import service as assignments
+    from app.assignments.schemas import GradeCreate
+
+    with Session(test_engine) as db:
+        demo_seed.seed(db)
+        lecturer = db.scalar(select(User).where(User.email == "gv.chau@demo.dutlearn.local"))
+        thao = db.scalar(select(User).where(User.email == "sv.thao@demo.dutlearn.local"))
+        version_id = db.scalar(
+            select(SubmissionVersion.id)
+            .join(Submission, Submission.id == SubmissionVersion.submission_id)
+            .join(GradeRevision, GradeRevision.submission_version_id == SubmissionVersion.id)
+            .where(Submission.student_id == thao.id, GradeRevision.status == "published")
+            .order_by(SubmissionVersion.submitted_at.desc())
+            .limit(1)
+        )
+        assert version_id is not None
+        draft = assignments.save_grade(
+            db, lecturer, version_id, GradeCreate(grade=Decimal("6.5"), comment="Chấm lại")
+        )
+        demo_seed.seed(db)
+        db.expire_all()
+        revision = db.get(GradeRevision, draft["revision_id"])
+        assert revision.status == "draft" and revision.published_at is None

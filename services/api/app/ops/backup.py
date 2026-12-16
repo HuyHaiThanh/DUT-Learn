@@ -12,7 +12,6 @@ import stat
 import subprocess
 import sys
 import zipfile
-from collections.abc import Iterable
 from datetime import UTC, datetime
 from io import TextIOWrapper
 from pathlib import Path, PureWindowsPath
@@ -160,6 +159,16 @@ def create(out: Path, url: str, data_dir: Path, container: str | None = None) ->
                 revision: str = connection.execute(
                     text("SELECT version_num FROM public.alembic_version")
                 ).scalar_one()
+                # Same snapshot as the dump: the archive holds exactly what the dump references.
+                materials: dict[str, str] = {
+                    str(key): str(checksum)
+                    for key, checksum in connection.execute(
+                        text(
+                            "SELECT storage_key, checksum_sha256 FROM public.material_versions "
+                            "ORDER BY storage_key"
+                        )
+                    )
+                }
                 row_counts = counts(connection)
                 argv, env = pg_command("pg_dump", url, container)
                 with (partial / "db.dump").open("wb") as stream:
@@ -175,12 +184,16 @@ def create(out: Path, url: str, data_dir: Path, container: str | None = None) ->
         with zipfile.ZipFile(partial / "materials.zip", "w", zipfile.ZIP_DEFLATED) as archive:
             if source.is_symlink():
                 raise BackupError("Thư mục học liệu không được là liên kết.")
-            for path in sorted(source.rglob("*")):
-                if path.is_symlink() or not path.resolve().is_relative_to(source):
-                    raise BackupError("Học liệu chứa liên kết không an toàn.")
-                if path.is_file():
-                    archive.write(path, path.relative_to(source).as_posix())
-                    material_files += 1
+            for key, checksum in materials.items():
+                path = checked_material(data_dir, key, checksum)
+                archive.write(path, path.relative_to(source).as_posix())
+                material_files += 1
+        unreferenced = sum(
+            path.is_file() and "materials/" + path.relative_to(source).as_posix() not in materials
+            for path in (source.rglob("*") if source.is_dir() else [])
+        )
+        if unreferenced:
+            print(f"Bỏ qua {unreferenced} tệp trong materials/ không được DB tham chiếu.")
         try:
             commit: str | None = (
                 run(["git", "-C", str(REPO_ROOT), "rev-parse", "HEAD"]).decode().strip()
@@ -190,7 +203,9 @@ def create(out: Path, url: str, data_dir: Path, container: str | None = None) ->
         except BackupError:
             commit = None
         manifest = {
-            "format": 1,
+            "format": 2,
+            "materials": materials,
+            "unreferenced_files": unreferenced,
             "created_at": now.isoformat(),
             "alembic_revision": revision,
             "app_commit": commit,
@@ -213,6 +228,31 @@ def create(out: Path, url: str, data_dir: Path, container: str | None = None) ->
     except BaseException:
         shutil.rmtree(partial)
         raise
+
+
+def checked_material(data_dir: Path, key: str, checksum: str) -> Path:
+    """Return the stored file for a version, refusing a missing, unsafe or altered file."""
+    root = data_dir.resolve()
+    try:
+        relative = safe_member(key)
+    except BackupError:
+        raise BackupError(f"Đường dẫn học liệu không hợp lệ: {key}") from None
+    path = root / relative
+    if relative.parts[0] != "materials" or any(
+        parent.is_symlink()
+        for parent in (path, *path.parents)
+        if parent.is_relative_to(root) and parent != root
+    ):
+        raise BackupError(f"Đường dẫn học liệu không an toàn: {key}")
+    if not path.resolve().is_relative_to(root) or not path.is_file():
+        raise BackupError(f"Thiếu tệp học liệu: {key}")
+    try:
+        actual = digest(path)
+    except OSError:
+        raise BackupError(f"Không đọc được tệp học liệu: {key}") from None
+    if actual != checksum:
+        raise BackupError(f"Tệp học liệu sai mã băm: {key}")
+    return path
 
 
 def safe_member(name: str) -> Path:
@@ -240,6 +280,10 @@ def zip_members(archive: zipfile.ZipFile) -> list[zipfile.ZipInfo]:
         if key in seen or stat.S_ISLNK(entry.external_attr >> 16):
             raise BackupError("ZIP chứa tên trùng hoặc liên kết không an toàn.")
         seen.add(key)
+    files = {Path(entry.filename).as_posix().casefold() for entry in members if not entry.is_dir()}
+    for entry in members:
+        if any(parent.as_posix().casefold() in files for parent in Path(entry.filename).parents):
+            raise BackupError("ZIP chứa tệp trùng tên với thư mục.")
     if archive.testzip() is not None:
         raise BackupError("ZIP bị hỏng.")
     return members
@@ -248,7 +292,7 @@ def zip_members(archive: zipfile.ZipFile) -> list[zipfile.ZipInfo]:
 def verify(backup: Path, container: str | None = None) -> dict[str, Any]:
     manifest = json.loads((backup / "manifest.json").read_text(encoding="utf-8"))
     if (
-        manifest.get("format") != 1
+        manifest.get("format") not in (1, 2)
         or set(manifest.get("files", {})) != set(FILES)
         or set(manifest.get("counts", {})) != set(TABLES)
         or any(type(value) is not int or value < 0 for value in manifest["counts"].values())
@@ -267,6 +311,24 @@ def verify(backup: Path, container: str | None = None) -> dict[str, Any]:
         print(f"{name}\t{info['bytes']}\tĐạt")
     with zipfile.ZipFile(backup / "materials.zip") as archive:
         members = zip_members(archive)
+        if manifest["format"] == 2:
+            materials = manifest.get("materials")
+            if not isinstance(materials, dict):
+                raise BackupError("Manifest thiếu danh sách học liệu.")
+            names = set(archive.namelist())
+            for key, checksum in materials.items():
+                relative = safe_member(key)
+                if relative.parts[0] != "materials" or len(relative.parts) < 2:
+                    raise BackupError(f"Đường dẫn học liệu không hợp lệ: {key}")
+                name = Path(*relative.parts[1:]).as_posix()
+                if name not in names:
+                    raise BackupError(f"ZIP thiếu tệp học liệu: {key}")
+                hasher = hashlib.sha256()
+                with archive.open(name) as stream:
+                    while block := stream.read(1024 * 1024):
+                        hasher.update(block)
+                if hasher.hexdigest() != checksum:
+                    raise BackupError(f"Tệp học liệu trong ZIP sai mã băm: {key}")
         if sum(not entry.is_dir() for entry in members) != manifest["material_files"]:
             raise BackupError("Số tệp học liệu không khớp manifest.")
     argv = ["pg_restore", "--list"]
@@ -409,20 +471,19 @@ def restore(
                     for name, (expected, observed) in differences.items():
                         print(f"{name}\t{expected}\t{observed}")
                     raise BackupError("Số dòng sau khôi phục không khớp.")
-                keys: Iterable[str] = connection.execute(
-                    text("""
-                    SELECT storage_key FROM public.material_versions
-                    WHERE status IN ('ready','published','superseded','revoked')
-                """)
-                ).scalars()
-                for key in keys:
+                failures: list[str] = []
+                for row_key, row_checksum in connection.execute(
+                    text("SELECT storage_key, checksum_sha256 FROM public.material_versions")
+                ):
                     try:
-                        path = data_dir.resolve() / safe_member(key)
+                        checked_material(data_dir, str(row_key), str(row_checksum))
                     except BackupError:
-                        print(f"Cảnh báo: đường dẫn học liệu không hợp lệ {key}")
-                        continue
-                    if not path.resolve().is_relative_to(data_dir.resolve()) or not path.is_file():
-                        print(f"Cảnh báo: thiếu tệp học liệu {key}")
+                        failures.append(str(row_key))
+                if failures:
+                    raise BackupError(
+                        f"{len(failures)} tệp học liệu thiếu hoặc sai mã băm sau khôi phục: "
+                        + ", ".join(failures[:20])
+                    )
         finally:
             engine.dispose()
 

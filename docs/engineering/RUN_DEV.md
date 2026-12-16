@@ -128,7 +128,7 @@ docker compose -f infra/docker-compose.yml ps
 
 Sau restore thành công, khởi động API native trỏ vào cổng 5437 và `DUT_DATA_DIR=D:\DUTLearn-restore-data`, rồi chạy web dev để kiểm tra đăng nhập và mở một học liệu. Nếu dùng profile full để kiểm tra web 8087, trước tiên chép nội dung thư mục dữ liệu diễn tập vào `data/` của một checkout sạch riêng (Compose bind `../data:/data`); chạy profile full trong checkout đó với cùng project/cổng. Không đổi dữ liệu checkout đang phục vụ. Đối chiếu manifest/số dòng và revision trước khi kết thúc diễn tập. Tên project mới tách volume, nhưng đường dẫn bind dữ liệu phải được tách bằng checkout riêng.
 
-Tại gốc repo có lớp bọc tương đương: `$dbContainer = docker compose -f infra/docker-compose.yml ps -q db`, rồi `./scripts/backup.ps1 -Action create -Out D:\DUTLearn-backups -Container $dbContainer`, `./scripts/backup.ps1 -Action verify -BackupDir $backup -Container $dbContainer`, `$restoreContainer = docker compose -f infra/docker-compose.yml -p dut_restore ps -q db`, và `./scripts/restore.ps1 -BackupDir $backup -DatabaseUrl <URL-không-mật-khẩu> -DataDir <DIR> -Container $restoreContainer`. Dùng đường dẫn tuyệt đối cho tham số wrapper vì script chạy Python từ `services/api`.
+Tại gốc repo có lớp bọc tương đương: `$dbContainer = docker compose -f infra/docker-compose.yml ps -q db`, rồi `./scripts/backup.ps1 -Action create -Out D:\DUTLearn-backups -Container $dbContainer`, `./scripts/backup.ps1 -Action verify -BackupDir $backup -Container $dbContainer`, `$restoreContainer = docker compose -f infra/docker-compose.yml -p dut_restore ps -q db`, và `./scripts/restore.ps1 -BackupDir $backup -DatabaseUrl <URL-không-mật-khẩu> -DataDir <DIR> -Container $restoreContainer`. Tham số đường dẫn của wrapper có thể tương đối theo thư mục đang đứng (RV10); riêng `DUT_DATA_DIR` trong môi trường vẫn tính từ `services/api`.
 
 ### Cài lại rút gọn từ checkout sạch
 
@@ -424,3 +424,14 @@ Sau rà soát chỉ đọc pipeline trợ giảng, sinh câu hỏi, script thự
 ## Nghiệm thu RV9 — tài liệu khớp mã (17/12/2026)
 
 Rà soát đối chiếu tài liệu – mã (Codex chỉ đọc): 9 sai lệch, đã sửa trong tài liệu và lời nhắc của `demo-warmup.ps1` (brief `docs/engineering/tasks/RV9.md`). Điểm cần nhớ khi demo: giữ mô hình trong GPU bằng `DUT_LLM_KEEP_ALIVE` của API, không phải `OLLAMA_KEEP_ALIVE`. Kiểm tra: tự chạy lại bộ lọc gợi ý với `x = 1;`/`x++;` (không đổi); script PowerShell parse được.
+
+## Nghiệm thu RV10 — sao lưu/khôi phục và seed (17/12/2026)
+
+Sau rà soát vận hành (Codex chỉ đọc). Brief: `docs/engineering/tasks/RV10.md`; giới hạn còn lại ghi ở cuối hợp đồng.
+
+- Backup lấy danh sách học liệu từ **cùng snapshot** với bản dump; nén đúng các tệp DB tham chiếu, mỗi tệp phải có và khớp `checksum_sha256`, nếu không backup thất bại. Tệp mồ côi/tệp tạm không vào ZIP (`unreferenced_files` trong manifest). Manifest `format: 2` có danh sách học liệu; `verify` đối chiếu từng tệp trong ZIP; bản `format: 1` cũ vẫn đọc được.
+- Restore từ chối ZIP có tệp trùng tên thư mục trước khi chạm DB; sau khôi phục, tệp thiếu/sai mã băm làm lệnh thất bại (trước đây chỉ cảnh báo).
+- Wrapper PowerShell nhận đường dẫn tương đối. Seed chạy lại không công bố bản chấm nháp giảng viên thêm sau seed.
+- Test round-trip với `pg_dump`/`pg_restore` thật: đặt `DUT_TEST_PG_CONTAINER=dut_main-db-1` khi máy không có công cụ PostgreSQL trên PATH.
+- Kiểm thật: pytest 1083 passed, 2 skipped; ruff, mypy đạt; E2E 20/20; Codex review lại không có phát hiện; test mới thất bại trên mã cũ; round-trip thật qua container đạt; chạy tay `backup.ps1 create/verify` và `restore.ps1` với đường dẫn tương đối từ ngoài repo trên DB demo tạm (2 tệp học liệu khôi phục đúng mã băm), rồi xóa DB/thư mục tạm.
+

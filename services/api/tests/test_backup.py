@@ -17,6 +17,8 @@ from alembic import command
 from app.ops import backup as ops
 
 URL = "postgresql+psycopg://dut:secret-password@127.0.0.1:5433/dutlearn"
+KEY_NAME = "tiếng Việt.txt"
+KEY = "materials/" + KEY_NAME
 
 
 @pytest.fixture
@@ -24,9 +26,12 @@ def mocked_backup(tmp_path: Path):
     data = tmp_path / "data" / "materials"
     data.mkdir(parents=True)
     (data / "tiếng Việt.txt").write_text("Học liệu", encoding="utf-8")
+    (data / "upload.tmp").write_text("chưa xong", encoding="utf-8")
     engine = MagicMock()
     connection = engine.connect.return_value.__enter__.return_value
     connection.execute.return_value.scalar_one.side_effect = ["snapshot", "0001"]
+    rows = [(KEY, ops.digest(data / KEY_NAME))]
+    connection.execute.return_value.__iter__.side_effect = lambda: iter(rows)
     calls = []
 
     def fake_run(argv, **kwargs):
@@ -46,6 +51,114 @@ def mocked_backup(tmp_path: Path):
         yield path, calls
 
 
+def sha(text: str) -> str:
+    import hashlib
+
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def create_with(tmp_path: Path, files: dict[str, str], rows: list[tuple[str, str]], data=None):
+    data = data or tmp_path / "data"
+    for name, content in files.items():
+        (data / "materials" / name).parent.mkdir(parents=True, exist_ok=True)
+        (data / "materials" / name).write_text(content, encoding="utf-8")
+    engine = MagicMock()
+    connection = engine.connect.return_value.__enter__.return_value
+    connection.execute.return_value.scalar_one.side_effect = ["snapshot", "0001"]
+    connection.execute.return_value.__iter__.side_effect = lambda: iter(rows)
+
+    def fake_run(argv, **kwargs):
+        if "pg_dump" in argv:
+            kwargs["stdout"].write(b"PGDMP-test")
+        return subprocess.CompletedProcess(argv, 0, b"a" * 40, b"")
+
+    with (
+        patch.object(ops, "create_engine", return_value=engine),
+        patch.object(ops, "counts", return_value=dict.fromkeys(ops.TABLES, 0)),
+        patch.object(ops.subprocess, "run", side_effect=fake_run),
+    ):
+        return ops.create(tmp_path / "backups", URL, data)
+
+
+@pytest.mark.parametrize(
+    ("files", "rows", "message"),
+    [
+        ({}, [("materials/m/v.pdf", sha("x"))], "Thiếu tệp học liệu: materials/m/v.pdf"),
+        ({"m/v.pdf": "khác"}, [("materials/m/v.pdf", sha("x"))], "sai mã băm: materials/m/v.pdf"),
+        ({"m/v.pdf": "x"}, [("../v.pdf", sha("x"))], "không hợp lệ"),
+    ],
+)
+def test_backup_refuses_missing_or_altered_material(tmp_path, files, rows, message):
+    (tmp_path / "data").mkdir()
+    with pytest.raises(ops.BackupError, match=message):
+        create_with(tmp_path, files, rows)
+    assert not (tmp_path / "backups").exists() or not any((tmp_path / "backups").iterdir())
+
+
+def test_backup_wrong_data_dir_fails_when_db_has_versions(tmp_path):
+    empty = tmp_path / "wrong"
+    empty.mkdir()
+    with pytest.raises(ops.BackupError, match="Thiếu tệp học liệu"):
+        create_with(tmp_path, {}, [("materials/m/v.pdf", sha("x"))], data=empty)
+
+
+def test_backup_archives_only_referenced_files(tmp_path, capsys):
+    (tmp_path / "data").mkdir()
+    path = create_with(
+        tmp_path,
+        {"m/v.pdf": "x", "m/orphan.pdf": "y", "m/.tmp-upload": "z"},
+        [("materials/m/v.pdf", sha("x"))],
+    )
+    listed = subprocess.CompletedProcess([], 0, b"", b"")
+    with patch.object(ops.subprocess, "run", return_value=listed):
+        manifest = ops.verify(path)
+    assert manifest["materials"] == {"materials/m/v.pdf": sha("x")}
+    assert manifest["unreferenced_files"] == 2 and manifest["material_files"] == 1
+    with zipfile.ZipFile(path / "materials.zip") as archive:
+        assert archive.namelist() == ["m/v.pdf"]
+    assert "Bỏ qua 2 tệp" in capsys.readouterr().out
+
+
+def rewrite_zip(path: Path, members: dict[str, bytes]):
+    with zipfile.ZipFile(path / "materials.zip", "w") as archive:
+        for name, content in members.items():
+            archive.writestr(name, content)
+
+
+def test_verify_detects_member_changed_with_consistent_file_hashes(mocked_backup):
+    path, _ = mocked_backup
+    rewrite_zip(path, {KEY_NAME: "Bị sửa".encode()})
+    update_manifest(path)
+    with pytest.raises(ops.BackupError, match="sai mã băm"):
+        ops.verify(path)
+    rewrite_zip(path, {"khác.txt": b"x"})
+    update_manifest(path)
+    with pytest.raises(ops.BackupError, match="ZIP thiếu tệp học liệu"):
+        ops.verify(path)
+
+
+def test_format_1_backup_still_verifies(mocked_backup):
+    path, _ = mocked_backup
+    manifest = json.loads((path / "manifest.json").read_text(encoding="utf-8"))
+    manifest["format"] = 1
+    del manifest["materials"], manifest["unreferenced_files"]
+    (path / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    assert ops.verify(path)["format"] == 1
+
+
+def test_restore_rejects_file_directory_conflict_before_database(mocked_backup, tmp_path):
+    path, _ = mocked_backup
+    rewrite_zip(path, {KEY_NAME: "Học liệu".encode(), "a": b"1", "a/b.pdf": b"2"})
+    manifest = json.loads((path / "manifest.json").read_text(encoding="utf-8"))
+    manifest["material_files"] = 3
+    (path / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    update_manifest(path)
+    with patch.object(ops, "create_engine") as engine:
+        with pytest.raises(ops.BackupError, match="trùng tên với thư mục"):
+            ops.restore(path, URL.replace("dutlearn", "restore_test"), tmp_path / "t", URL)
+        engine.assert_not_called()
+
+
 def update_manifest(path: Path):
     manifest = json.loads((path / "manifest.json").read_text(encoding="utf-8"))
     for name in ops.FILES:
@@ -59,7 +172,8 @@ def update_manifest(path: Path):
 def test_manifest_and_verify(mocked_backup):
     path, calls = mocked_backup
     manifest = ops.verify(path)
-    assert manifest["format"] == 1
+    assert manifest["format"] == 2
+    assert set(manifest["materials"]) == {KEY} and manifest["unreferenced_files"] == 1
     assert manifest["alembic_revision"] == "0001"
     assert manifest["material_files"] == 1
     assert set(manifest["counts"]) == set(ops.TABLES)
@@ -145,7 +259,11 @@ def test_restore_conflicting_materials(mocked_backup, tmp_path, force, capsys):
     engine = MagicMock()
     connection = engine.connect.return_value.__enter__.return_value
     connection.execute.return_value.scalar_one.return_value = False
-    connection.execute.return_value.scalars.return_value = ["materials/missing.pdf"]
+    restored_rows = [
+        (KEY, sha("Học liệu")),
+        ("materials/missing.pdf", "0" * 64),
+    ]
+    connection.execute.return_value.__iter__.side_effect = lambda: iter(restored_rows)
     connection.execute.return_value.one.return_value = ("123", "restore_test")
     with (
         patch.object(ops, "create_engine", return_value=engine),
@@ -156,14 +274,15 @@ def test_restore_conflicting_materials(mocked_backup, tmp_path, force, capsys):
                 ops.restore(path, URL.replace("dutlearn", "restore_test"), materials.parent, URL)
             upgrade.assert_not_called()
             return
-        ops.restore(
-            path,
-            URL.replace("dutlearn", "restore_test"),
-            materials.parent,
-            URL,
-            force=True,
-            container="restore-db",
-        )
+        with pytest.raises(ops.BackupError, match="1 tệp học liệu thiếu .*materials/missing.pdf"):
+            ops.restore(
+                path,
+                URL.replace("dutlearn", "restore_test"),
+                materials.parent,
+                URL,
+                force=True,
+                container="restore-db",
+            )
         upgrade.assert_called_once()
     assert (materials / "tiếng Việt.txt").read_text(encoding="utf-8") == "Học liệu"
     argv, kwargs = next((a, k) for a, k in calls if "--clean" in a)
@@ -171,7 +290,6 @@ def test_restore_conflicting_materials(mocked_backup, tmp_path, force, capsys):
     assert "--single-transaction" in argv
     assert "secret-password" not in str(argv)
     assert kwargs["env"]["PGPASSWORD"] == "secret-password"
-    assert "Cảnh báo: thiếu tệp học liệu materials/missing.pdf" in capsys.readouterr().out
 
 
 def test_restore_nonempty_database(mocked_backup, tmp_path):
@@ -238,8 +356,10 @@ def test_real_database_roundtrip(tmp_path: Path):
     test_url = os.environ.get("DUT_TEST_DATABASE_URL")
     if not test_url:
         pytest.skip("DUT_TEST_DATABASE_URL chưa được đặt; cần PostgreSQL riêng để diễn tập.")
-    if not all(shutil.which(tool) for tool in ("pg_dump", "pg_restore")):
-        pytest.skip("Cần pg_dump và pg_restore trên PATH để kiểm tra bản dump thật.")
+    # Without client tools on PATH, run them inside the test DB container (same server).
+    container = os.environ.get("DUT_TEST_PG_CONTAINER")
+    if not container and not all(shutil.which(tool) for tool in ("pg_dump", "pg_restore")):
+        pytest.skip("Cần pg_dump/pg_restore trên PATH hoặc DUT_TEST_PG_CONTAINER.")
     parsed = make_url(test_url)
     assert parsed.database and parsed.database.endswith("_test")
     admin = create_engine(test_url, isolation_level="AUTOCOMMIT")
@@ -259,25 +379,37 @@ def test_real_database_roundtrip(tmp_path: Path):
                 config = ops.migration_config()
                 config.attributes["connection"] = connection
                 command.upgrade(config, "head")
-                connection.execute(
-                    text("""
-                    INSERT INTO users (id,email,full_name,password_hash,system_role,is_active)
-                    VALUES (:id,'backup@example.test','Kiểm thử','unused','user',true)
-                """),
-                    {"id": uuid4()},
-                )
+                ids = {name: uuid4() for name in ("user", "course", "class", "material", "version")}
+                for statement in (
+                    """INSERT INTO users (id,email,full_name,password_hash,system_role,is_active)
+                    VALUES (:user,'backup@example.test','Kiểm thử','unused','user',true)""",
+                    "INSERT INTO courses (id,code,name) VALUES (:course,'BK','Kiểm thử')",
+                    """INSERT INTO classes (id,course_id,code,term,status)
+                    VALUES (:class,:course,'L1','test','open')""",
+                    """INSERT INTO materials (id,class_id,title,kind,visibility)
+                    VALUES (:material,:class,'Học liệu','text','students')""",
+                    """INSERT INTO material_versions
+                    (id,material_id,version_no,status,storage_key,checksum_sha256,created_by)
+                    VALUES (:version,:material,1,'ready',:key,:checksum,:user)""",
+                ):
+                    connection.execute(
+                        text(statement),
+                        {**ids, "key": "materials/học liệu.txt", "checksum": sha("Nội dung")},
+                    )
                 revision = connection.execute(
                     text("SELECT version_num FROM alembic_version")
                 ).scalar_one()
             materials = tmp_path / "source" / "materials"
             materials.mkdir(parents=True)
             (materials / "học liệu.txt").write_text("Nội dung", encoding="utf-8")
-            path = ops.create(tmp_path / "backups", urls[0], materials.parent)
-            manifest = ops.verify(path)
+            (materials / "mồ côi.txt").write_text("Không thuộc DB", encoding="utf-8")
+            path = ops.create(tmp_path / "backups", urls[0], materials.parent, container)
+            manifest = ops.verify(path, container)
             assert manifest["alembic_revision"] == revision
             assert manifest["counts"]["users"] == 1
+            assert manifest["unreferenced_files"] == 1
             restored = tmp_path / "restored"
-            ops.restore(path, urls[1], restored, urls[0])
+            ops.restore(path, urls[1], restored, urls[0], container=container)
             target = create_engine(urls[1])
             try:
                 with target.connect() as connection:
@@ -293,9 +425,13 @@ def test_real_database_roundtrip(tmp_path: Path):
             assert (restored / "materials" / "học liệu.txt").read_text(
                 encoding="utf-8"
             ) == "Nội dung"
+            assert not (restored / "materials" / "mồ côi.txt").exists()
             with pytest.raises(ops.BackupError, match="không rỗng"):
-                ops.restore(path, urls[1], restored, urls[0])
-            ops.restore(path, urls[1], restored, urls[0], force=True)
+                ops.restore(path, urls[1], restored, urls[0], container=container)
+            ops.restore(path, urls[1], restored, urls[0], force=True, container=container)
+            (restored / "materials" / "học liệu.txt").write_text("Bị sửa", encoding="utf-8")
+            with pytest.raises(ops.BackupError, match="xung đột"):
+                ops.restore(path, urls[1], restored, urls[0], container=container)
         finally:
             source.dispose()
     finally:
