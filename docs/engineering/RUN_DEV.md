@@ -356,3 +356,15 @@ Bằng chứng (project riêng `dut_rv2`, cổng DB 5441, API 8141, web 8181; đ
   - Vitest 319/319; lint, typecheck và build đạt. 3 test Reader mới và 3 test `AppQueryClient` mới đều thất bại trên mã cũ.
   - `test_build_space.ps1`: 9 ca cũ đạt. Junction trong nguồn bị từ chối, đích rỗng và đích đã có dữ liệu đều giữ nguyên. Ca file symlink bị bỏ qua vì cần quyền Administrator.
   - E2E 20/20, ba lượt liên tiếp.
+
+## Nghiệm thu T29 — cài lại từ đầu (16/12/2026)
+
+Clone sạch từ GitHub (commit `8b456e1`) vào thư mục mới, project Compose riêng (`dut_clean`, DB cổng 5444), làm đúng theo README và `DEMO_LOCAL.md`.
+
+- `uv sync --frozen` 5,5 s; migration và seed đạt; `npm ci` khoảng 10 s.
+- `check.ps1` với `DUT_TEST_DATABASE_URL`: pytest 944 passed. Vitest lộ một test chập chờn có từ T06e (`Reader.pdf.test.tsx`, 2/10 lượt hỏng): test kiểm chế độ văn bản trước khi effect chạy xong. Đã sửa bằng `waitFor`; sau đó 20/20 lượt đạt ở cả repo chính và bản clone.
+- `demo_seed --pdf` với giáo trình VOER mất khoảng 68 s: 6 tài khoản, 3 bài học, 1 học liệu, 3 bài tập, 6 câu luyện tập. Health báo db và llm đều sẵn sàng.
+- `demo-warmup.ps1` (mặc định đăng nhập tài khoản demo khi có `DUT_DEMO_PASSWORD`): câu trả lời có 1 trích dẫn sau 20,3 s.
+- Trình duyệt 1280 px, vai sinh viên: đăng nhập → lớp → đọc học liệu → hỏi "Con trỏ trong C dùng để làm gì?" → câu trả lời trích trang 133 và 150 → mở nguồn đúng trang 133, có tô sáng.
+- Thiếu sót tài liệu đã sửa trong README: pytest chỉ đọc `DUT_TEST_DATABASE_URL` từ môi trường; cần trỏ tới `DEMO_LOCAL.md` và nguồn PDF (kèm SHA-256); lưu ý trùng project/cổng; phím gửi câu hỏi là Ctrl+Enter.
+- Vận hành (sửa sau đợt rà soát RV4): `deploy_cloud_run.ps1` đặt `DUT_LLM_TIMEOUT_S`/`DUT_LLM_QUEUE_WAIT_S` và `--timeout` = 5 × (timeout + hàng đợi) + 31 s (631 s mặc định; vượt 3600 s thì dừng). `build_space.ps1` loại thêm `services/api/data`, `models`, `.cache`, các file trọng số (`*.safetensors`, `*.bin`, `*.pt`, `*.pth`) và ghi `.dockerignore` ở gốc Space. Đã thử bằng cách cài sẵn file giả `models/fake.bin` và `data/leak.txt`: cả hai không bị chép.

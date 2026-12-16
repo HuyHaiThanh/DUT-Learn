@@ -90,7 +90,22 @@ npm ci
 npm run dev # http://localhost:5173
 ```
 
-Kiểm tra toàn bộ: `./scripts/check.ps1`.
+Phím gửi câu hỏi cho trợ giảng là Ctrl+Enter (Enter chỉ xuống dòng).
+
+Kiểm tra toàn bộ: test API cần một cơ sở dữ liệu riêng và chỉ đọc biến môi trường
+(không đọc `services/api/.env`); DB `dutlearn_test` được tạo sẵn khi khởi tạo container:
+
+```powershell
+$env:DUT_TEST_DATABASE_URL = 'postgresql+psycopg://dutlearn:dutlearn@127.0.0.1:5433/dutlearn_test'
+./scripts/check.ps1
+```
+
+Nếu chạy nhiều bản repo cùng lúc, đặt `$env:COMPOSE_PROJECT_NAME` khác nhau và đổi cổng
+DB/API/web để không trùng. Dựng dữ liệu demo có học liệu thật: xem
+[docs/engineering/DEMO_LOCAL.md](docs/engineering/DEMO_LOCAL.md). Học liệu thí điểm là
+*Giáo trình Lập trình căn bản* trên VOER (<http://voer.edu.vn/c/ab1e3116>, CC BY 3.0,
+201 trang, SHA-256 `55cd43e78d0c156209a64bdb670535d37385cb8d91a43930958956bbc11e1241`);
+repo không kèm file PDF.
 
 ## Cấu trúc repository
 
