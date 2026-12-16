@@ -18,7 +18,7 @@ from app.assignments.schemas import (
 )
 from app.auth.models import User
 from app.courses.locking import recheck_class_role
-from app.courses.models import ClassMember, Lesson
+from app.courses.models import Class, ClassMember, Lesson
 from app.deps import ClassRole, class_role, require_class_member
 from app.errors import APIError
 from app.progress.events import record_event
@@ -42,7 +42,9 @@ def assignment(db: Session, user: User, id: UUID, role: ClassRole | None = None)
 
 def lesson_check(db: Session, class_id: UUID, lesson_id: UUID | None) -> None:
     if lesson_id is not None:
-        lesson = db.get(Lesson, lesson_id)
+        lesson = db.scalar(
+            select(Lesson).where(Lesson.id == lesson_id).with_for_update(read=True, key_share=True)
+        )
         if lesson is None or lesson.class_id != class_id:
             raise HTTPException(404)
 
@@ -231,6 +233,10 @@ def create_assignment(
     db: Session, user: User, class_id: UUID, body: AssignmentCreate
 ) -> AssignmentResponse:
     access(db, user, class_id, "lecturer")
+    # Class before lesson, like every insert that references a lesson: a lesson
+    # delete holds the class and then needs FOR UPDATE on the lesson row.
+    db.execute(select(Class.id).where(Class.id == class_id).with_for_update(key_share=True))
+    recheck_class_role(db, user, class_id)
     lesson_check(db, class_id, body.lesson_id)
     item = Assignment(**body.model_dump(), class_id=class_id, created_by=user.id, status="draft")
     db.add(item)
@@ -243,6 +249,8 @@ def update_assignment(
 ) -> AssignmentResponse:
     item = assignment(db, user, id, "lecturer")
     values = body.model_dump(exclude_unset=True)
+    db.execute(select(Class.id).where(Class.id == item.class_id).with_for_update(key_share=True))
+    recheck_class_role(db, user, item.class_id)
     if "lesson_id" in values:
         lesson_check(db, item.class_id, body.lesson_id)
     if "status" in values and (item.status, body.status) not in {

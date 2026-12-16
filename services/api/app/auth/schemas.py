@@ -8,6 +8,13 @@ class LoginInput(BaseModel):
     email: str = Field(min_length=1, max_length=320)
     password: str = Field(min_length=1, max_length=1024)
 
+    @field_validator("email", "password")
+    @classmethod
+    def reject_nul(cls, value: str) -> str:
+        if "\x00" in value:
+            raise ValueError("Dữ liệu không hợp lệ.")
+        return value
+
     @field_validator("email")
     @classmethod
     def normalize_email(cls, value: str) -> str:

@@ -372,3 +372,23 @@ def test_concurrent_submissions(db_client, data, test_engine, same_key):
     assert len(db_client.get(f"/api/assignments/{assignment_id}/submissions/me").json()) == (
         1 if same_key else 2
     )
+
+
+def test_nul_idempotency_key_returns_validation_error(db_client, data):
+    from app.assignments.models import Submission
+
+    assignment_id = create(db_client, data)
+    auth(db_client, data, "student")
+    response = db_client.post(
+        f"/api/assignments/{assignment_id}/submissions",
+        headers=CSRF,
+        json={"content": "answer", "idempotency_key": "bad-key-\x00"},
+    )
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == "validation_error"
+    assert (
+        data["db"].scalar(
+            select(Submission.id).where(Submission.assignment_id == UUID(assignment_id))
+        )
+        is None
+    )

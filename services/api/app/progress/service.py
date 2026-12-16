@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.assignments.models import Assignment, GradeRevision, Submission, SubmissionVersion
 from app.auth.models import User
+from app.courses.models import Class
 from app.deps import class_role, require_class_member
 from app.materials.models import Material, MaterialVersion
 from app.materials.policy import can_read_version
@@ -82,6 +83,10 @@ def receive_event(db: Session, user: User, data: EventInput) -> None:
         )
     if not valid:
         raise HTTPException(404)
+    # Acquire the class FK lock before the actor lock to match admin lock order.
+    db.execute(
+        select(Class.id).where(Class.id == data.class_id).with_for_update(read=True, key_share=True)
+    )
     # Serialize retries with FOR NO KEY UPDATE (key_share=True, read=False in
     # SQLAlchemy). Unlike FOR UPDATE it permits the FK KEY SHARE locks taken by
     # audit_events -> users, avoiding a lock upgrade deadlock with admin requests.
