@@ -1,5 +1,5 @@
 import { test, expect } from './fixtures';
-import { ask, cited, material, mode, reader } from './helpers';
+import { ask, cited, material, mode, reader, tutorResponse } from './helpers';
 
 test.use({ expectedHttpErrors: [503, 504] });
 test('Mô hình lỗi: mất kết nối, thử lại thành công và hết thời gian', async ({ page, request }, info) => {
@@ -9,7 +9,7 @@ test('Mô hình lỗi: mất kết nối, thử lại thành công và hết th�
   expect((await ask(page)).status()).toBe(503);
   await expect(page.getByRole('alert')).toContainText('Trợ giảng tạm thời không sẵn sàng.');
   await mode(request, 'ok');
-  const retried = page.waitForResponse(r => r.url().endsWith('/api/tutor/ask'));
+  const retried = tutorResponse(page);
   await page.getByRole('button', { name: 'Thử lại', exact: true }).click();
   expect((await retried).ok()).toBeTruthy();
   await cited(page);

@@ -67,9 +67,18 @@ export async function assistant(page: Page) {
   await expect(page.getByLabel('Câu hỏi cho trợ giảng', { exact: true })).toBeVisible();
 }
 
+/** Waits for the tutor answer; an aborted or failed request fails fast with its reason
+ * instead of surfacing as the 120 s test timeout (seen once on 17/12/2026). */
+export function tutorResponse(page: Page) {
+  const isAsk = (url: string) => url.endsWith('/api/tutor/ask');
+  const failed = page.waitForEvent('requestfailed', { predicate: r => isAsk(r.url()), timeout: 0 })
+    .then(r => { throw new Error(`/api/tutor/ask failed in the browser: ${r.failure()?.errorText ?? 'unknown'}`); });
+  return Promise.race([page.waitForResponse(r => isAsk(r.url())), failed]);
+}
+
 export async function ask(page: Page, question = questions.answer) {
   await page.getByLabel('Câu hỏi cho trợ giảng', { exact: true }).fill(question);
-  const response = page.waitForResponse(r => r.url().endsWith('/api/tutor/ask'));
+  const response = tutorResponse(page);
   await page.getByRole('button', { name: 'Hỏi', exact: true }).click();
   return response;
 }
