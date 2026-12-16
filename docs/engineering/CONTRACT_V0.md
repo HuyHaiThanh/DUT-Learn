@@ -30,7 +30,7 @@ services/api/app/
 services/api/alembic/   # migration: mỗi wave chỉ một agent tạo migration
 services/api/tests/
 apps/web/src/  api/ (client sinh từ OpenAPI)  pages/  components/  features/<module>/
-infra/docker-compose.yml   infra/backup.ps1   infra/restore.ps1
+infra/docker-compose.yml   scripts/backup.ps1   scripts/restore.ps1
 evals/   data/ (gitignore)
 ```
 
@@ -43,7 +43,7 @@ Mọi bảng có `id` (UUID v4, server sinh), `created_at`, `updated_at` (timest
 | users | email (unique, lower), full_name, password_hash, system_role `admin|user`, is_active | |
 | sessions | user_id, token_hash (unique, SHA-256 của token), expires_at, revoked_at, user_agent | Token gốc chỉ nằm trong cookie. |
 | courses | code (unique), name | |
-| classes | course_id, code, term, status `open|closed`, content_version INT default 0 | unique(course_id, code, term); content_version tăng trong cùng transaction với mọi publish/supersede/revoke/đổi visibility |
+| classes | course_id, code, term, status `open|closed`, content_version INT default 0 | unique(course_id, code, term); content_version tăng trong cùng transaction với mọi publish/supersede/đổi visibility và với revoke làm mất bản đang hiệu lực (revoke bản không active không tăng) |
 | class_members | class_id, user_id, role `lecturer|student` | unique(class_id, user_id) |
 | lessons | class_id, title, position, is_published | |
 | materials | class_id, lesson_id NULL, title, kind `pdf|text`, visibility `students|lecturers`, source_note, license_note, active_version_id NULL | active_version_id trỏ đến bản `published` duy nhất |
@@ -188,7 +188,7 @@ Prompt chống chỉ dẫn đánh lừa: nội dung học liệu và câu hỏi 
 I4 không đổi: vẫn kiểm mọi version `used_in_prompt` trước khi lọc. Citation chỉ nằm trong phần bị xóa thì không trả ra.
 
 **Giới hạn đã chấp nhận:**
-- Bộ lọc chỉ bảo đảm *không có mã*. Lời giải viết bằng văn xuôi (công thức truy hồi kèm điều kiện dừng, thuật toán kể bằng lời) không chặn được và được đo bằng chấm tay (T18).
+- Bộ lọc chỉ loại các dạng mã nhận diện được (khối rào, định nghĩa hàm, dòng có dấu hiệu cú pháp rõ); không bảo đảm loại mọi mã — một dòng lệnh đơn như `x = 1;` hay `x++;` có thể còn lại. Lời giải viết bằng văn xuôi (công thức truy hồi kèm điều kiện dừng, thuật toán kể bằng lời) không chặn được và được đo bằng chấm tay (T18).
 - `excerpt` của citation là nguyên văn học liệu, giữ nguyên ở cả hai chế độ.
 
 ### 5.2 Bài tập, luyện tập, tiến độ (đợt W-D, 24/11/2026)
@@ -236,7 +236,7 @@ Không xóa người dùng (giữ lịch sử học tập; dùng khóa). Mọi t
 
 ## 6 Ingest
 
-`uploaded → processing → ready|failed`. (T09, 17/11) Dòng chân trang chỉ gồm `số/số` bị loại ngay khi trích xuất (offset tính trên văn bản đã loại). Đoạn văn bản < 40 token kẹp giữa hai khối mã được ghép vào đoạn văn bản liền kề cùng trang; khi đó `char_start/char_end` là khoảng bao ngoài, có thể bao cả khối mã ở giữa — tô sáng rộng hơn là chấp nhận được. Một dòng mã đơn > 480 token làm version `failed`. Một worker thread; nhận job bằng `UPDATE … SET status='processing' WHERE id=? AND status IN ('uploaded','failed') RETURNING`. Bước: kiểm tra magic `%PDF` (PDF) hoặc giải mã UTF-8 hợp lệ (TXT/MD; mỗi "trang" = khối ~3000 ký tự, cắt ở ranh giới đoạn), lưu `data/materials/<material_id>/<version_id>.pdf` (tên do server sinh) → checksum → PyMuPDF trích theo trang, **khôi phục dấu cách theo khoảng cách ký tự** (`rawdict`: chèn khoảng trắng khi khoảng ngang giữa hai ký tự liên tiếp > 0,15 × cỡ chữ; học liệu VOER bị mất dấu cách sau một số âm tiết có dấu hỏi/ngã) → cảnh báo trang rỗng/ít chữ (quality_report: page_count, empty_pages, chars_per_page, sample, glued_tokens_before/after) → chia đoạn theo tokenizer e5: văn bản mục tiêu 350 token, chồng 50, không vượt trang. **Khối mã** (nhận diện bằng font đơn cách/thụt lề của PyMuPDF hoặc rào ``` trong TXT/MD): giữ nguyên khoảng trắng; nếu ≤ 480 token thì là một chunk `kind=code` (được phép kéo qua trang: `page_index` = trang bắt đầu, `page_index_end` = trang kết thúc); nếu dài hơn thì chia tại ranh giới dòng (ưu tiên dòng trống/dấu `}`), mỗi phần ≤ 480 token, cùng `code_block_id`, `part_no` tăng dần, lặp lại dòng khai báo hàm ở đầu mỗi phần nếu có. PDF nhiều cột: dùng thứ tự khối của PyMuPDF theo cột; ghi cảnh báo vào quality_report nếu thứ tự đọc bất thường → embedding batch `passage: ` → trong **một transaction**: xóa chunk cũ của version, ghi toàn bộ chunk mới, chuyển `ready`. Lỗi bất kỳ → `failed` + `error` (không có chunk dở vì chưa ghi). Publish chỉ bằng `UPDATE … WHERE status='ready'`. Khởi động app **và mỗi vòng quét của worker** (RV1): version `processing` quá 30 phút → `failed` (giữ fencing theo claim).
+`uploaded → processing → ready|failed`. (T09, 17/11) Dòng chân trang chỉ gồm `số/số` bị loại ngay khi trích xuất (offset tính trên văn bản đã loại). Đoạn văn bản < 40 token kẹp giữa hai khối mã được ghép vào đoạn văn bản liền kề cùng trang; khi đó `char_start/char_end` là khoảng bao ngoài, có thể bao cả khối mã ở giữa — tô sáng rộng hơn là chấp nhận được. Một dòng mã đơn > 480 token làm version `failed`. Một worker thread; nhận job bằng `UPDATE … SET status='processing' WHERE id=? AND status IN ('uploaded','failed') RETURNING`. Bước: kiểm tra magic `%PDF` (PDF) hoặc giải mã UTF-8 hợp lệ (TXT/MD; mỗi "trang" = khối ~3000 ký tự, cắt ở ranh giới đoạn), lưu `data/materials/<material_id>/<version_id>.pdf` (tên do server sinh) → checksum → PyMuPDF trích theo trang, **khôi phục dấu cách theo khoảng cách ký tự** (`rawdict`: chèn khoảng trắng khi khoảng ngang giữa hai ký tự liên tiếp > 0,15 × cỡ chữ; học liệu VOER bị mất dấu cách sau một số âm tiết có dấu hỏi/ngã) → cảnh báo trang rỗng/ít chữ (quality_report: page_count, empty_pages, chars_per_page, sample, glued_tokens_before/after) → chia đoạn theo tokenizer e5: văn bản mục tiêu 350 token, chồng 50, không vượt trang. **Khối mã** (nhận diện bằng font đơn cách/thụt lề của PyMuPDF hoặc rào ``` trong TXT/MD): giữ nguyên khoảng trắng; nếu ≤ 480 token thì là một chunk `kind=code` (được phép kéo qua trang: `page_index` = trang bắt đầu, `page_index_end` = trang kết thúc); nếu dài hơn thì chia tại ranh giới dòng (ưu tiên dòng trống/dấu `}`), mỗi phần ≤ 480 token, cùng `code_block_id`, `part_no` tăng dần, lặp lại dòng khai báo hàm ở đầu mỗi phần nếu có. PDF nhiều cột: PyMuPDF cung cấp văn bản và tọa độ, ứng dụng tự xác định thứ tự đọc (tách dải theo chiều dọc, cắt theo khoảng trống giữa cột — `_column_order`/`_column_band_split`); ghi cảnh báo vào quality_report nếu thứ tự đọc bất thường → embedding batch `passage: ` → trong **một transaction**: xóa chunk cũ của version, ghi toàn bộ chunk mới, chuyển `ready`. Lỗi bất kỳ → `failed` + `error` (không có chunk dở vì chưa ghi). Publish chỉ bằng `UPDATE … WHERE status='ready'`. Khởi động app **và mỗi vòng quét của worker** (RV1): version `processing` quá 30 phút → `failed` (giữ fencing theo claim).
 
 ## 7 Quy ước làm việc cho agent
 

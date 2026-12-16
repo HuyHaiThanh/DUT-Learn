@@ -80,7 +80,7 @@ Mở `http://127.0.0.1:8080`. Mật khẩu Compose là giá trị phát triển 
 
 Container API đọc cấu hình `DUT_*` (cookie, model, ngưỡng, timeout) từ `services/api/.env` nếu có — cùng file dùng khi chạy native; Compose ghi đè các giá trị phụ thuộc máy (URL DB nội bộ, `/data`, `HF_HOME`, `DUT_LLM_BASE_URL`). **Không** nạp `.env` ở gốc repo vào container (file đó có thể chứa khóa không liên quan). Địa chỉ LLM và cổng có thể đổi bằng biến môi trường của shell khi chạy `docker compose` (`DUT_LLM_BASE_URL`, `DUT_API_PORT`, `DUT_WEB_PORT`). API và web cùng đọc `DUT_LLM_TIMEOUT_S`/`DUT_LLM_QUEUE_WAIT_S` từ `services/api/.env`, mặc định 90/30 khi thiếu file; hai biến này không nội suy từ shell. File này chỉ chứa cấu hình dev; nginx chỉ dùng hai biến timeout.
 
-Healthcheck API bằng Python chỉ yêu cầu `db == true`; Ollama tắt vẫn healthy. Web chờ API healthy. Khi Ollama tắt, các trang vẫn dùng được; trợ giảng báo “mô hình chưa sẵn sàng” (503 `llm_unavailable`); quá hạn trả 504 `llm_timeout`, bận trả 429 `llm_busy`. Ba dịch vụ dùng `restart: unless-stopped`. Cache e5 nằm trong volume `hf_cache` tại `/hf-cache`; lần đầu cần mạng để tải model, các lần sau dùng lại cache.
+Healthcheck API bằng Python chỉ yêu cầu `db == true`; Ollama tắt vẫn healthy. Web chờ API healthy. Khi Ollama tắt, các trang vẫn dùng được; trợ giảng báo “Không kết nối được mô hình ngôn ngữ.” (503 `llm_unavailable`); quá hạn trả 504 `llm_timeout`, bận trả 429 `llm_busy`. Ba dịch vụ dùng `restart: unless-stopped`. Cache e5 nằm trong volume `hf_cache` tại `/hf-cache`; lần đầu cần mạng để tải model, các lần sau dùng lại cache.
 
 Nginx cho phép body 60 MB. Riêng `/api/classes/*/practice/generate` chờ ít nhất 5 × (`DUT_LLM_TIMEOUT_S` + `DUT_LLM_QUEUE_WAIT_S`) + 30 giây (mặc định 631 giây), vì mỗi câu là một lần gọi LLM và mỗi lần đều xếp hàng lại. Các API khác tự tính thời gian chờ từ `DUT_LLM_TIMEOUT_S` + `DUT_LLM_QUEUE_WAIT_S` + ít nhất 30 giây (mặc định 151 giây), giữ `X-Request-ID`. Các timeout dùng định dạng số thập phân dương thông thường. Xem trạng thái và log tại gốc repo:
 
@@ -201,7 +201,7 @@ Tại `services/api`, chạy bộ dev E-R với cùng lớp và người dùng �
 uv run python -m app.rag.retriever --class-id <UUID> --user-email <EMAIL> --questions <DEV_JSON> --retriever hybrid --out ../../evals/runs/<RUN_ID>
 ```
 
-Dùng `--retriever dense` để đối chiếu; bỏ cờ thì lấy `DUT_RETRIEVER`. Trace ghi cosine, BM25, RRF và `timings_ms.bm25` (gồm dựng chỉ mục khi cache lạnh); `thresholds.json` ghi cấu hình truy xuất. Chạy lại trong cùng tiến trình để đo cache ấm; mỗi lần mở CLI mới là cache lạnh. Chỉ dùng bộ dev, không xem tập test hoặc khóa ngưỡng trong bước kiểm chạy T16.
+Dùng `--retriever dense` để đối chiếu; bỏ cờ thì lấy `DUT_RETRIEVER`. Trace ghi cosine, BM25, RRF và `timings_ms.bm25` (gồm dựng chỉ mục khi cache lạnh); `thresholds.json` chỉ được ghi khi đầu vào có cả câu `e_r` và câu `unanswerable`: gồm hash bộ câu hỏi, tên retriever và kết quả quét ngưỡng/cảnh báo (không phải bản chụp đầy đủ cấu hình; `k`, model embedding, các hệ số cộng điểm xem trong trace và `.env`). Chạy lại trong cùng tiến trình để đo cache ấm; mỗi lần mở CLI mới là cache lạnh. Chỉ dùng bộ dev, không xem tập test hoặc khóa ngưỡng trong bước kiểm chạy T16.
 
 ### Bằng chứng nghiệm thu T16 (16/12/2026)
 
@@ -420,3 +420,7 @@ Sau rà soát chỉ đọc pipeline trợ giảng, sinh câu hỏi, script thự
 - Câu trả lời rỗng hoặc toàn khoảng trắng từ LLM → 503 `llm_unavailable`, tin nhắn lưu `status=error`. Kiểm ở dịch vụ trợ giảng, không ở parser chung (Codex review chỉ ra lời gọi làm nóng `max_tokens=1` có thể trả rỗng hợp lệ).
 - `evals/ex01/benchmark.py`: lượt stream lỗi/thiếu `done` được đánh dấu `ok=false` và loại khỏi thống kê (kèm mẫu số); VRAM lấy mẫu nền mỗi 0,2 s, gọi là "lớn nhất quan sát". Đo lại trên RTX 3060: 12/12 lượt thành công, câu trả lời giống hệt run 01/11; xem `evals/ex01/REPORT.md`.
 - Kiểm thật: pytest 1073 passed, 3 skipped; test EX01 6 passed; ruff, mypy đạt; E-S 45/45; E2E 20/20 trong 3 lượt. 11 test mới thất bại trên mã cũ (ca đối chứng của cổng căn cứ đạt trên cả hai bản, như dự kiến).
+
+## Nghiệm thu RV9 — tài liệu khớp mã (17/12/2026)
+
+Rà soát đối chiếu tài liệu – mã (Codex chỉ đọc): 9 sai lệch, đã sửa trong tài liệu và lời nhắc của `demo-warmup.ps1` (brief `docs/engineering/tasks/RV9.md`). Điểm cần nhớ khi demo: giữ mô hình trong GPU bằng `DUT_LLM_KEEP_ALIVE` của API, không phải `OLLAMA_KEEP_ALIVE`. Kiểm tra: tự chạy lại bộ lọc gợi ý với `x = 1;`/`x++;` (không đổi); script PowerShell parse được.

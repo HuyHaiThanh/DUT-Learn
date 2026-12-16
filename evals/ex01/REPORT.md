@@ -18,7 +18,7 @@ Run: `evals/ex01/runs/20261101-041858/` (env.json, generation.jsonl, summary.jso
 | Lần đầu (cold, gồm nạp model 51,5 s) | 92,1 s |
 | Warm p50 / p95 tổng thời gian trả lời (n = 11) | 1,67 s / 4,92 s |
 | Tốc độ sinh warm trung bình | 37,5 token/s |
-| Thời gian ra token đầu warm | 0,1–0,15 s |
+| Thời gian ra token đầu warm | 0,11–0,17 s |
 | VRAM lớn nhất quan sát (toàn GPU, đo sau mỗi request — không phải đỉnh trong lúc sinh) | 6.167 MiB / 12.288 MiB |
 | 2 request đồng thời | wall 4,78 s; mỗi request 36 token/s (chạy song song, không giảm tốc rõ) |
 | Embedding CPU | 58,9 đoạn/s (đoạn ngắn); nạp model 57,7 s lần đầu (gồm tải về) |
@@ -39,7 +39,7 @@ Câu trả lời ngắn (14–173 token) do ngữ cảnh nhỏ; với ngữ cả
 ## Kết luận và ảnh hưởng đến thiết kế
 
 1. **Chốt Qwen2.5-7B-Instruct Q4_K_M qua Ollama** theo đề cương: độ trễ warm và VRAM nằm xa giới hạn; còn ~5 GB VRAM dự phòng.
-2. Cold start ~1,5 phút → API gọi "làm nóng" model khi khởi động và đặt `keep_alive` dài; demo phải làm nóng trước.
+2. Cold start ~1,5 phút → demo phải làm nóng trước bằng `scripts/demo-warmup.ps1` (hoặc `uv run python -m app.rag.llm --warm`); API **không** tự làm nóng khi khởi động. Thời gian giữ model trong GPU do `DUT_LLM_KEEP_ALIVE` của API quyết định (mỗi request gửi giá trị này).
 3. Embedding CPU đủ cho corpus một môn (vài nghìn đoạn ≈ 1–2 phút ingest); chưa cần GPU cho e5.
 4. Hai request đồng thời không gây nghẽn → giữ semaphore 1 như ADR-03 là thận trọng; có thể nâng lên 2 sau khi đo trên ngữ cảnh thật.
 5. **C09 xác nhận rủi ro "trích dẫn có nhưng không hỗ trợ"**: cần (a) ngưỡng điểm truy xuất tối thiểu để trả `insufficient_evidence` không gọi LLM, (b) đánh giá mức hỗ trợ nguồn riêng (E-G), không coi có citation là đúng.

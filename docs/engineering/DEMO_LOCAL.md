@@ -51,7 +51,8 @@ Không dùng dữ liệu người thật. Học phần KTLT có sẵn sẽ đư�
 3. Khởi động API và web trong hai cửa sổ, cùng cấu hình DB ở bước 1:
 
    ```powershell
-   # Tại services/api
+   # Tại services/api; giữ mô hình trong GPU suốt buổi demo (mặc định 30m)
+   $env:DUT_LLM_KEEP_ALIVE = '3h'
    uv run uvicorn app.main:app --host 127.0.0.1 --port 8000
    ```
 

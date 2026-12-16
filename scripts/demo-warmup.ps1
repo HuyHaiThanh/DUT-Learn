@@ -58,9 +58,9 @@ try {
     Write-Host "    GPU: $util"
 } catch { Write-Host '    nvidia-smi not available' }
 & ollama ps
-# Each API request sends Ollama's default keep_alive (30 min), which overrides
-# the value above; the server-wide setting is what keeps the model resident.
-Write-Host "    Note: start Ollama with `$env:OLLAMA_KEEP_ALIVE='$KeepAlive' so API calls do not shorten residency to 30 min."
+# Each API request sends keep_alive from the API's DUT_LLM_KEEP_ALIVE (default 30m),
+# which overrides the value above; OLLAMA_KEEP_ALIVE alone does not change it.
+Write-Host "    Note: start the API with `$env:DUT_LLM_KEEP_ALIVE='$KeepAlive' so tutor requests do not shorten residency to 30 min."
 if ($secs -gt 10) {
     Write-Warning "Warm answer took $secs s (expected a few seconds). Close games/apps using the GPU, then run this script again."
 } else {
