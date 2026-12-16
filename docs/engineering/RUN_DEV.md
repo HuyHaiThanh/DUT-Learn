@@ -435,3 +435,13 @@ Sau rà soát vận hành (Codex chỉ đọc). Brief: `docs/engineering/tasks/R
 - Test round-trip với `pg_dump`/`pg_restore` thật: đặt `DUT_TEST_PG_CONTAINER=dut_main-db-1` khi máy không có công cụ PostgreSQL trên PATH.
 - Kiểm thật: pytest 1083 passed, 2 skipped; ruff, mypy đạt; E2E 20/20; Codex review lại không có phát hiện; test mới thất bại trên mã cũ; round-trip thật qua container đạt; chạy tay `backup.ps1 create/verify` và `restore.ps1` với đường dẫn tương đối từ ngoài repo trên DB demo tạm (2 tệp học liệu khôi phục đúng mã băm), rồi xóa DB/thư mục tạm.
 
+## Nghiệm thu RV11 — bài tập, chấm điểm và cache giao diện (17/12/2026)
+
+Sau rà soát logic giao diện (Codex chỉ đọc). Brief: `docs/engineering/tasks/RV11.md`; giới hạn ghi cuối hợp đồng.
+
+- Form chấm: chưa sửa thì tự cập nhật theo bản chấm mới nhất; đã sửa mà bản nháp đổi ở nơi khác thì cảnh báo và có nút "Dùng bản mới nhất" (trước đây lưu nháp âm thầm ghi đè).
+- Không mất nội dung chưa lưu: hỏi trước khi đổi sinh viên/phiên bản khi đang chấm dở, hỏi trước khi đóng hộp sửa bài tập có thay đổi; bài đang soạn của sinh viên giữ trong `sessionStorage` (xóa khi nộp thành công hoặc đăng xuất); trình duyệt cảnh báo khi tải lại/đóng tab lúc còn thay đổi.
+- Cache bài tập theo vai trò lớp; đổi vai trò xóa cache vai trò cũ; giao diện sinh viên không hiện bài nháp. Nộp bài, làm luyện tập, công bố điểm làm mới tiến độ.
+- Codex review lại chỉ ra 3 lỗi trong bản đầu (bấm lại cùng sinh viên làm mất bảo vệ, mốc so sánh sau khi lưu, khôi phục bài nháp mất khóa idempotency — nay lưu cả nội dung và khóa); đã sửa, có test.
+- Kiểm thật: lint, typecheck, build đạt; Vitest 356/356 (các test mới thất bại trên mã cũ, trừ test lưu đang chờ — TanStack v5 giữ options lúc `mutate` nên bản cũ cũng đúng ở ca này; giữ làm test hồi quy). E2E 7 lượt: 6 lượt 20/20; 1 lượt hỏng `08-model-error` (desktop, chờ phản hồi `/api/tutor/ask` quá 120 s dù máy chủ đã ghi `llm_timeout` sau 5 s) — vùng RV11 không chạm, không tái hiện ở 6 lượt còn lại, chưa rõ nguyên nhân (artefact bị lượt sau ghi đè). Theo dõi.
+

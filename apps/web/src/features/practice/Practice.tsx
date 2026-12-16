@@ -117,7 +117,8 @@ function OptionText({ text }: { text: string }) {
   return looksLikeCode && !text.includes('`') ? <code>{text}</code> : <QuestionStem text={text} />;
 }
 
-function StudentCard({ question }: { question: StudentQuestion }) {
+function StudentCard({ question, classId }: { question: StudentQuestion; classId: string }) {
+  const client = useQueryClient();
   const [response, setResponse] = useState('');
   const [count, setCount] = useState(question.my_attempts);
   const [result, setResult] = useState<AttemptResult | null>(null);
@@ -128,7 +129,7 @@ function StudentCard({ question }: { question: StudentQuestion }) {
   const id = useId();
   const mutation = useMutation({
     mutationFn: (body: { response: string; idempotency_key: string }) => apiFetch<AttemptResult>(`/practice/${question.id}/attempts`, { method: 'POST', body: JSON.stringify(body) }),
-    onSuccess: data => { setResult(data); setCount(n => Math.max(n, question.my_attempts, baseline.current + 1)); },
+    onSuccess: data => { void client.invalidateQueries({ queryKey: ['progress', classId] }); setResult(data); setCount(n => Math.max(n, question.my_attempts, baseline.current + 1)); },
     onSettled: () => { pending.current = false; },
   });
   function submit() {
@@ -158,6 +159,6 @@ function StudentCard({ question }: { question: StudentQuestion }) {
 export function StudentPractice({ classId, userId }: { classId: string; userId: string }) {
   const query = useQuery({ queryKey: ['practice', classId, userId, 'student'], queryFn: () => apiFetch<StudentQuestion[]>(`/classes/${classId}/practice`), retry: false });
   return <section className="practice-page"><h2 className="section-title">Luyện tập</h2>
-    {query.isPending ? <p role="status" className="state-panel loading-state"><span className="spinner" aria-hidden="true" />Đang tải câu luyện tập…</p> : query.isError ? <><PracticeError error={query.error} /><RetryError retry={() => void query.refetch()} /></> : query.data.length ? query.data.map(q => <StudentCard key={q.id} question={q} />) : <p className="state-panel">Giảng viên chưa công bố câu luyện tập nào.</p>}
+    {query.isPending ? <p role="status" className="state-panel loading-state"><span className="spinner" aria-hidden="true" />Đang tải câu luyện tập…</p> : query.isError ? <><PracticeError error={query.error} /><RetryError retry={() => void query.refetch()} /></> : query.data.length ? query.data.map(q => <StudentCard key={q.id} question={q} classId={classId} />) : <p className="state-panel">Giảng viên chưa công bố câu luyện tập nào.</p>}
   </section>;
 }

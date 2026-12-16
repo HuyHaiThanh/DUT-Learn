@@ -278,3 +278,8 @@ Không xóa người dùng (giữ lịch sử học tập; dùng khóa). Mọi t
 - Hard kill khi backup có thể để lại `.partial` chứa dump; cần xóa tay.
 - Seed nhận diện theo tiêu đề/nội dung; chỉ chạy trên DB demo riêng, không sửa dữ liệu seed bằng tay rồi chạy lại.
 
+### Giới hạn giao diện RV11
+
+- Ứng dụng dùng `BrowserRouter`; chuyển trang trong ứng dụng khi giảng viên đang chấm dở không có hộp xác nhận (chỉ có khi đổi sinh viên/phiên bản và khi tải lại/đóng tab). Bài đang soạn của sinh viên được giữ trong `sessionStorage` của tab và bị xóa khi đăng xuất.
+- Nhãn "Còn … ngày"/trạng thái hạn nộp tính lúc hiển thị, không tự đổi khi qua hạn lúc trang đang mở; máy chủ vẫn quyết định `is_late`.
+

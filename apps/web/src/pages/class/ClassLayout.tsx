@@ -1,3 +1,4 @@
+import { reconcileAssignmentRole } from '@/features/assignments/cache';
 import { reconcileMaterialRole } from '@/features/materials';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, NavLink, Outlet, useOutletContext, useParams } from 'react-router-dom';
@@ -14,7 +15,7 @@ export function ClassLayout() {
   const { classId = '' } = useParams();
   const me = useOutletContext<Me>();
   const client = useQueryClient();
-  const classroom = useQuery({ queryKey: ['class', classId], queryFn: async () => { const data = await apiFetch<ClassDetail>(`/classes/${classId}`); reconcileMaterialRole(client, data.id, data.role); return data; }, retry: false });
+  const classroom = useQuery({ queryKey: ['class', classId], queryFn: async () => { const data = await apiFetch<ClassDetail>(`/classes/${classId}`); reconcileAssignmentRole(client, data.id, data.role); reconcileMaterialRole(client, data.id, data.role); return data; }, retry: false });
   if (isUnauthorized(classroom.error)) return <LoginRedirect />;
   const back = classroom.data ? classroom.data.role === 'lecturer' ? '/giang-day' : '/hoc' : me.classes.find(c => c.class_id === classId)?.role === 'lecturer' ? '/giang-day' : homePath(me);
   const backLink = <Link to={back} aria-label="Quay lại danh sách lớp">← Lớp của tôi</Link>;

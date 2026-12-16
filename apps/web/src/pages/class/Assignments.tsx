@@ -18,10 +18,10 @@ export function Assignments() {
 }
 function List({ classroom }: Pick<ClassOutletContext, 'classroom'>) {
   const lecturer = classroom.role === 'lecturer';
-  const query = useQuery({ queryKey: ['assignments', classroom.id, 'list'], queryFn: () => apiFetch<Assignment[]>(`/classes/${classroom.id}/assignments`), retry: false });
+  const query = useQuery({ queryKey: ['assignments', classroom.id, 'list', classroom.role], queryFn: () => apiFetch<Assignment[]>(`/classes/${classroom.id}/assignments`), retry: false });
   return <><div className="admin-heading"><h2 className="section-title">Bài tập</h2>{lecturer && <AssignmentEditor classId={classroom.id} lessons={classroom.lessons} />}</div>
     {query.isPending && <p role="status" className="state-panel loading-state"><span className="spinner" aria-hidden="true" />Đang tải…</p>}<ErrorMessage error={query.error} retry={() => void query.refetch()} />
-    {query.data && (query.data.length ? <ul className="list-panel">{query.data.map(item => <li key={item.id}>
+    {query.data && (query.data.length ? <ul className="list-panel">{query.data.filter(item => lecturer || item.status !== 'draft').map(item => <li key={item.id}>
       <span className="feature-icon icon-warn"><Icon name="clipboard" /></span><h3 className="row-title"><Link to={`/lop/${classroom.id}/bai-tap/${item.id}`}>{item.title}</Link></h3><p className="metadata">Hạn nộp: {date(item.due_at)}</p><AssignmentStatus item={item} />
       {lecturer ? <><p>Số bài đã nộp: {item.submission_count}</p><div className="assignment-actions"><Confirm label={item.status === 'draft' ? 'Công bố' : item.status === 'published' ? 'Đóng nộp bài' : 'Mở lại'} description={item.title} action={() => request(`/assignments/${item.id}`, { status: item.status === 'published' ? 'closed' : 'published' }, 'PATCH')} />
         {item.status === 'draft' && item.submission_count === 0 && <ConfirmAction label="Xóa bài nháp" name={item.title} description={`Xóa vĩnh viễn bài tập “${item.title}”? Chỉ xóa được bản nháp chưa có bài nộp.`} action={() => request(`/assignments/${item.id}`, undefined, 'DELETE')} queryKeys={[[ 'assignments' ]]} />}
@@ -30,11 +30,11 @@ function List({ classroom }: Pick<ClassOutletContext, 'classroom'>) {
   </>;
 }
 function Detail({ id, classroom }: { id: string } & Pick<ClassOutletContext, 'classroom'>) {
-  const query = useQuery({ queryKey: ['assignments', id, 'detail'], queryFn: () => apiFetch<Assignment & { class_id: string }>(`/assignments/${id}`), retry: false });
+  const query = useQuery({ queryKey: ['assignments', classroom.id, 'detail', classroom.role, id], queryFn: () => apiFetch<Assignment & { class_id: string }>(`/assignments/${id}`), retry: false });
   if (query.isPending) return <p role="status" className="state-panel loading-state"><span className="spinner" aria-hidden="true" />Đang tải…</p>;
   if (query.isError) return <ErrorMessage error={query.error} retry={() => void query.refetch()} />;
   const item = query.data;
-  if (item.class_id !== classroom.id) return <p role="alert" className="state-panel">Không tìm thấy bài tập.</p>;
+  if ((classroom.role === 'student' && item.status === 'draft') || item.class_id !== classroom.id) return <p role="alert" className="state-panel">Không tìm thấy bài tập.</p>;
   return <><Link to={`/lop/${classroom.id}/bai-tap`}>Bài tập</Link><div className="admin-heading"><h2 className="section-title">{item.title}</h2>{classroom.role === 'lecturer' && <AssignmentEditor classId={classroom.id} lessons={classroom.lessons} item={item} />}</div>
     <section className="assignment-info"><p>Hạn nộp: {date(item.due_at)}</p><AssignmentStatus item={item} /><div className="assignment-info-grid"><section className="info-card"><h3 className="section-title">Hướng dẫn</h3><p className="assignment-content">{item.instructions}</p></section><section className="info-card"><h3 className="section-title">Tiêu chí chấm</h3><p className="assignment-content">{item.criteria}</p></section></div></section>
     {classroom.role === 'lecturer' ? <LecturerDetail item={item} /> : <StudentDetail item={item} />}

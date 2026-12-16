@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useParams } from 'react-router-dom';
 import { ApiError, apiFetch } from '@/api/client';
 import type { Lesson } from '@/api/types';
 import { LoginRedirect } from '@/components/feedback';
@@ -38,7 +39,8 @@ export function ErrorMessage({ error, retry }: { error: Error | null; retry?: ()
 }
 export function useRefresh() {
   const client = useQueryClient();
-  return () => client.invalidateQueries({ queryKey: ['assignments'] });
+  const { classId } = useParams();
+  return async () => { await client.invalidateQueries({ queryKey: ['assignments'] }); await client.invalidateQueries({ queryKey: ['progress', classId] }); };
 }
 export function Confirm({ label, description, action, disabled = false, primary = false }: { label: string; description: string; action: () => Promise<unknown>; disabled?: boolean; primary?: boolean }) {
   const [open, setOpen] = useState(false);
@@ -50,6 +52,7 @@ export function Confirm({ label, description, action, disabled = false, primary 
 }
 export function AssignmentEditor({ classId, lessons, item }: { classId: string; lessons: Lesson[]; item?: Assignment }) {
   const [open, setOpen] = useState(false);
+  const [dirty, setDirty] = useState(false);
   const id = useId();
   const refresh = useRefresh();
   const label = item ? 'Sửa' : 'Tạo bài tập';
@@ -57,8 +60,8 @@ export function AssignmentEditor({ classId, lessons, item }: { classId: string; 
     title: form.get('title'), instructions: form.get('instructions'), criteria: form.get('criteria'),
     due_at: form.get('due_at') ? new Date(`${form.get('due_at')}+07:00`).toISOString() : null, lesson_id: form.get('lesson_id') || null,
   }, item ? 'PATCH' : 'POST'), onSuccess: async () => { await refresh(); setOpen(false); } });
-  return <><Dialog title={label} description={item?.title ?? 'Bài tập'} open={open} onOpenChange={next => { setOpen(next); mutation.reset(); }} pending={mutation.isPending} trigger={<Button>{label}</Button>}>
-    <form aria-label={label} className="admin-form" onSubmit={e => { e.preventDefault(); if (!mutation.isPending) mutation.mutate(new FormData(e.currentTarget)); }}>
+  return <><Dialog title={label} description={item?.title ?? 'Bài tập'} open={open} onOpenChange={next => { if (!next && dirty && !window.confirm('Bỏ các thay đổi chưa lưu?')) return; setDirty(false); setOpen(next); mutation.reset(); }} pending={mutation.isPending} trigger={<Button>{label}</Button>}>
+    <form onChange={e => { const form = e.currentTarget; setDirty(Array.from(form.elements).some(element => { if (element instanceof HTMLInputElement || element instanceof HTMLTextAreaElement) return element.value !== element.defaultValue; if (element instanceof HTMLSelectElement) return element.value !== (item?.lesson_id ?? ''); return false; })); }} aria-label={label} className="admin-form" onSubmit={e => { e.preventDefault(); if (!mutation.isPending) mutation.mutate(new FormData(e.currentTarget)); }}>
       <fieldset disabled={mutation.isPending} className="assignment-fields">
         <Label htmlFor={`${id}-title`}>Tiêu đề</Label><Input id={`${id}-title`} name="title" defaultValue={item?.title} required minLength={1} maxLength={200} />
         <Label htmlFor={`${id}-instructions`}>Hướng dẫn</Label><textarea id={`${id}-instructions`} name="instructions" defaultValue={item?.instructions} maxLength={20000} />

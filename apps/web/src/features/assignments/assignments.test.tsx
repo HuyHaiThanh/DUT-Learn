@@ -1,24 +1,26 @@
-﻿import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+﻿import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Assignments } from '@/pages/class/Assignments';
 import type { ClassOutletContext } from '@/pages/class/ClassLayout';
+import { reconcileAssignmentRole } from './cache';
 import { date, localDate, type Assignment, type Grade, type Version } from './shared';
 
 const item: Assignment = { id: 'a1', title: 'Con trỏ', instructions: 'Viết chương trình', criteria: 'Đúng kết quả', due_at: null, lesson_id: null, status: 'published', submission_count: 1, my_versions: 0, my_grade_published: false };
 const version: Version = { id: 'v1', version_id: 'v1', version_no: 1, content: 'int main() {\n  return 0;\n}', submitted_at: '2026-11-12T16:59:00Z', is_late: false, grade: null };
 const grade: Grade = { revision_id: 'g1', revision_no: 1, status: 'draft', grade: 8.25, comment: 'Nhận xét nháp', criteria_snapshot: 'Đúng kết quả', published_at: null };
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
-function setup({ role = 'student', detail = true, assignment = item, versions = [] as Version[], revisions = () => [grade], write = async () => response({}) }:
-  { role?: 'student' | 'lecturer'; detail?: boolean; assignment?: Assignment; versions?: Version[]; revisions?: () => Grade[]; write?: (path: string, init: RequestInit) => Promise<Response> } = {}) {
+function setup({ role = 'student', detail = true, assignment = item, versions = [] as Version[], rosterVersions = [version], revisions = () => [grade], write = async () => response({}) }:
+  { role?: 'student' | 'lecturer'; detail?: boolean; assignment?: Assignment; versions?: Version[]; rosterVersions?: Version[]; revisions?: () => Grade[]; write?: (path: string, init: RequestInit) => Promise<Response> } = {}) {
   const mock = vi.fn(async (path: string, init: RequestInit = {}) => {
     if (init?.method) return write(path, init);
     if (path === '/api/classes/c1/assignments') return response([assignment]);
     if (path === '/api/assignments/a1') return response({ class_id: 'c1', ...assignment });
     if (path === '/api/assignments/a1/submissions/me') return response(versions);
-    if (path === '/api/assignments/a1/submissions') return response([{ student: { id: 's1', full_name: 'Nguyễn An', email: 'an@example.test' }, versions: [version], latest_grade: grade }]);
+    if (path === '/api/assignments/a1/submissions') return response([{ student: { id: 's1', full_name: 'Nguyễn An', email: 'an@example.test' }, versions: rosterVersions, latest_grade: grade }]);
     if (path === '/api/submission-versions/v1') return response({ ...version, revisions: revisions() });
+    if (path === '/api/submission-versions/v2') return response({ ...version, id: 'v2', version_id: 'v2', version_no: 2, revisions: [] });
     throw new Error(`Unexpected ${path}`);
   });
   vi.stubGlobal('fetch', mock);
@@ -26,9 +28,9 @@ function setup({ role = 'student', detail = true, assignment = item, versions = 
   const context = { classroom, me: { id: 'u1', full_name: 'Test', email: 'test@example.test', system_role: 'user', classes: [] } } satisfies ClassOutletContext;
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[`/lop/c1/bai-tap${detail ? '/a1' : ''}`]}><Routes><Route path="/lop/:classId" element={<Outlet context={context} />}><Route path="bai-tap/*" element={<Assignments />} /></Route></Routes></MemoryRouter></QueryClientProvider>);
-  return mock;
+  return Object.assign(mock, { client });
 }
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); sessionStorage.clear(); });
 
 it.each([204, 409])('xóa bài tập nháp chưa có bài nộp qua xác nhận, kết quả %s', async status => {
   const mock = setup({ role: 'lecturer', detail: false, assignment: { ...item, status: 'draft', submission_count: 0 }, write: async () => status === 204 ? new Response(null, { status }) : response({ error: { code: 'assignment_in_use', message: 'Bài tập đã có bài nộp.' } }, status) });
@@ -194,4 +196,146 @@ it.each(['student', 'lecturer'] as const)('rejects an assignment from another cl
   expect(screen.queryByText(item.title)).not.toBeInTheDocument();
   expect(screen.queryByLabelText('Bài làm')).not.toBeInTheDocument();
   expect(mock.mock.calls.some(([path]) => path.includes('/submissions'))).toBe(false);
+});
+
+it('restores a student draft and clears it after successful submission', async () => {
+  sessionStorage.setItem('dutlearn:draft:u1:a1', JSON.stringify({ content: 'Bài đang viết', key: 'k-saved' }));
+  const mock = setup({ write: async () => response({ version_id: 'v2' }, 201) });
+  expect(await screen.findByLabelText('Bài làm')).toHaveValue('Bài đang viết');
+  expect(screen.getByText('Đã khôi phục bài đang soạn.')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Nộp bài' }));
+  await screen.findByText('Đã nộp bài.');
+  const body = JSON.parse(String(mock.mock.calls.find(([, init]) => init?.method === 'POST')?.[1]?.body));
+  expect(body).toEqual({ content: 'Bài đang viết', idempotency_key: 'k-saved' });
+  expect(sessionStorage.getItem('dutlearn:draft:u1:a1')).toBeNull();
+});
+
+it('keeps the student draft across remounts and warns before unloading only while it exists', async () => {
+  sessionStorage.clear();
+  setup();
+  const input = await screen.findByLabelText('Bài làm');
+  fireEvent.change(input, { target: { value: 'Đang soạn' } });
+  expect(JSON.parse(sessionStorage.getItem('dutlearn:draft:u1:a1')!).content).toBe('Đang soạn');
+  const dirtyEvent = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(dirtyEvent);
+  expect(dirtyEvent.defaultPrevented).toBe(true);
+  cleanup();
+  setup();
+  expect(await screen.findByLabelText('Bài làm')).toHaveValue('Đang soạn');
+  fireEvent.change(screen.getByLabelText('Bài làm'), { target: { value: '' } });
+  expect(sessionStorage.getItem('dutlearn:draft:u1:a1')).toBeNull();
+  const cleanEvent = new Event('beforeunload', { cancelable: true });
+  window.dispatchEvent(cleanEvent);
+  expect(cleanEvent.defaultPrevented).toBe(false);
+});
+
+it('does not render draft assignments to students in the list or the detail', async () => {
+  const drafted = { ...item, status: 'draft' as const };
+  setup({ assignment: drafted });
+  expect(await screen.findByText('Không tìm thấy bài tập.')).toBeInTheDocument();
+  expect(screen.queryByLabelText('Bài làm')).not.toBeInTheDocument();
+  cleanup();
+  setup({ assignment: drafted, detail: false });
+  await waitFor(() => expect(screen.queryByRole('status')).not.toBeInTheDocument());
+  expect(screen.queryByRole('link', { name: item.title })).not.toBeInTheDocument();
+});
+
+it('refreshes an untouched grading form when a newer draft arrives', async () => {
+  let current = [grade];
+  const { client } = setup({ role: 'lecturer', revisions: () => current });
+  fireEvent.click(await screen.findByRole('button', { name: 'Nguyễn An' }));
+  expect(await screen.findByLabelText('Điểm')).toHaveValue('8,25');
+  current = [{ ...grade, grade: 9, comment: 'Bản mới' }];
+  await client.invalidateQueries({ queryKey: ['assignments'] });
+  await waitFor(() => expect(screen.getByLabelText('Điểm')).toHaveValue('9'));
+  expect(screen.getByLabelText('Nhận xét')).toHaveValue('Bản mới');
+  expect(screen.queryByText(/được cập nhật ở nơi khác/)).not.toBeInTheDocument();
+});
+
+it('keeps lecturer edits and warns when the draft changed elsewhere', async () => {
+  let current = [grade];
+  const { client } = setup({ role: 'lecturer', revisions: () => current });
+  fireEvent.click(await screen.findByRole('button', { name: 'Nguyễn An' }));
+  fireEvent.change(await screen.findByLabelText('Nhận xét'), { target: { value: 'Đang sửa' } });
+  current = [{ ...grade, grade: 9, comment: 'Bản mới' }];
+  await client.invalidateQueries({ queryKey: ['assignments'] });
+  expect(await screen.findByText(/được cập nhật ở nơi khác/)).toBeInTheDocument();
+  expect(screen.getByLabelText('Nhận xét')).toHaveValue('Đang sửa');
+  fireEvent.click(screen.getByRole('button', { name: 'Dùng bản mới nhất' }));
+  expect(screen.getByLabelText('Nhận xét')).toHaveValue('Bản mới');
+  expect(screen.getByLabelText('Điểm')).toHaveValue('9');
+});
+
+it('asks before switching submission while grading is unsaved', async () => {
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  setup({ role: 'lecturer', rosterVersions: [version, { ...version, id: 'v2', version_id: 'v2', version_no: 2 }] });
+  fireEvent.click(await screen.findByRole('button', { name: 'Nguyễn An' }));
+  fireEvent.change(await screen.findByLabelText('Nhận xét'), { target: { value: 'Chưa lưu' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Nguyễn An' }));
+  expect(confirm).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText('Phiên bản bài nộp'), { target: { value: 'v1' } });
+  expect(confirm).toHaveBeenCalledWith('Bỏ phần chấm chưa lưu?');
+  expect(screen.getByLabelText('Nhận xét')).toHaveValue('Chưa lưu');
+  confirm.mockReturnValue(true);
+  fireEvent.change(screen.getByLabelText('Phiên bản bài nộp'), { target: { value: 'v1' } });
+  expect(screen.getByLabelText('Phiên bản bài nộp')).toHaveValue('v1');
+  confirm.mockRestore();
+});
+
+it('detects a remote change that lands while the lecturer save is in flight', async () => {
+  let current = [grade];
+  let release!: () => void;
+  const saved = { ...grade, revision_id: 'g1', grade: 7, comment: 'Của tôi' };
+  const { client } = setup({ role: 'lecturer', revisions: () => current, write: () => new Promise(resolve => { release = () => resolve(response(saved)); }) });
+  fireEvent.click(await screen.findByRole('button', { name: 'Nguyễn An' }));
+  fireEvent.change(await screen.findByLabelText('Điểm'), { target: { value: '7' } });
+  fireEvent.change(screen.getByLabelText('Nhận xét'), { target: { value: 'Của tôi' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }));
+  current = [{ ...grade, grade: 9, comment: 'Người khác' }];
+  await client.invalidateQueries({ queryKey: ['assignments', 'a1', 'version'] });
+  release();
+  await screen.findByText('Đã lưu nháp.');
+  await waitFor(() => expect(screen.getByLabelText('Nhận xét')).toHaveValue('Người khác'));
+});
+
+it('asks before closing the assignment editor only when it has changes', async () => {
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false);
+  setup({ role: 'lecturer', detail: false });
+  fireEvent.click(await screen.findByRole('button', { name: 'Tạo bài tập' }));
+  fireEvent.keyDown(await screen.findByRole('dialog'), { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(confirm).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Tạo bài tập' }));
+  const title = await screen.findByLabelText('Tiêu đề');
+  fireEvent.change(title, { target: { value: 'Bài mới' } });
+  fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+  expect(confirm).toHaveBeenCalledWith('Bỏ các thay đổi chưa lưu?');
+  expect(screen.getByRole('dialog')).toBeInTheDocument();
+  expect(screen.getByLabelText('Tiêu đề')).toHaveValue('Bài mới');
+  fireEvent.change(title, { target: { value: '' } });
+  confirm.mockClear();
+  fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(confirm).not.toHaveBeenCalled();
+  confirm.mockRestore();
+});
+
+it('drops cached lecturer assignments when the class role becomes student', () => {
+  const client = new QueryClient();
+  client.setQueryData(['assignments', 'c1', 'list', 'lecturer'], [{ ...item, status: 'draft', title: 'Bài nháp bí mật' }]);
+  client.setQueryData(['assignments', 'c1', 'detail', 'lecturer', 'a1'], { ...item, status: 'draft' });
+  client.setQueryData(['assignments', 'c2', 'list', 'lecturer'], [item]);
+  reconcileAssignmentRole(client, 'c1', 'student');
+  expect(client.getQueryData(['assignments', 'c1', 'list', 'lecturer'])).toBeUndefined();
+  expect(client.getQueryData(['assignments', 'c1', 'detail', 'lecturer', 'a1'])).toBeUndefined();
+  expect(client.getQueryData(['assignments', 'c2', 'list', 'lecturer'])).toEqual([item]);
+});
+
+it('invalidates class progress after a successful submission', async () => {
+  const { client } = setup({ write: async () => response({ version_id: 'v2' }, 201) });
+  const spy = vi.spyOn(client, 'invalidateQueries');
+  fireEvent.change(await screen.findByLabelText('Bài làm'), { target: { value: 'int main() {}' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Nộp bài' }));
+  await screen.findByText('Đã nộp bài.');
+  expect(spy).toHaveBeenCalledWith({ queryKey: ['progress', 'c1'] });
 });

@@ -135,12 +135,16 @@ it('đăng xuất xóa cache và chuyển login', async () => {
     if (path === '/api/auth/me' && loggedOut) return new Response(JSON.stringify({ code: 'unauthorized' }), { status: 401, headers: { 'Content-Type': 'application/json' } });
     return base(path);
   });
+  sessionStorage.setItem('dutlearn:draft:u1:a1', 'Bài đang viết'); sessionStorage.setItem('other', 'giữ');
   vi.stubGlobal('fetch', fetchMock); const client = mount();
   const trigger = await screen.findByRole('button', { name: 'Nguyễn An' });
   fireEvent.keyDown(trigger, { key: 'Enter' });
   fireEvent.click(await screen.findByRole('menuitem', { name: 'Đăng xuất' }));
   await screen.findByRole('button', { name: 'Đăng nhập' });
   expect(client.getQueryData(['me'])).toBeUndefined();
+  expect(sessionStorage.getItem('dutlearn:draft:u1:a1')).toBeNull();
+  expect(sessionStorage.getItem('other')).toBe('giữ');
+  sessionStorage.clear();
   await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/auth/logout', expect.objectContaining({ method: 'POST', credentials: 'include' })));
 });
 it('404 tiếng Việt', () => {

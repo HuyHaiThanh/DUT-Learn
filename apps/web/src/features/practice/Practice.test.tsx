@@ -170,6 +170,16 @@ it.each([true, false])('SV chỉ thấy kết quả và giải thích sau nộp:
   expect(JSON.parse(String(mock.mock.calls.find(([, init]) => init?.method)?.[1]?.body)).response).toBe('1');
 });
 
+it('lượt làm thành công làm mới tiến độ của lớp', async () => {
+  const spy = vi.spyOn(QueryClient.prototype, 'invalidateQueries');
+  setup('student', [student], () => response(result));
+  fireEvent.click(await screen.findByRole('radio', { name: '2' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Nộp' }));
+  await screen.findByText('Đúng');
+  expect(spy).toHaveBeenCalledWith({ queryKey: ['progress', 'c1'] });
+  spy.mockRestore();
+});
+
 it('lỗi mạng giữ nguyên payload và key; Làm lại tạo key mới', async () => {
   let first = true;
   const mock = setup('student', [student], () => { if (first) { first = false; throw new TypeError('Failed to fetch'); } return response(result); });

@@ -34,8 +34,8 @@ function Shell() {
   const reader = useLocation().pathname.startsWith('/doc/');
   const logout = useMutation({
     mutationFn: () => apiFetch('/auth/logout', { method: 'POST' }),
-    onSuccess: async () => { await client.cancelQueries(); client.clear(); navigate('/login', { replace: true }); },
-    onError: async error => { if (isUnauthorized(error)) { await client.cancelQueries(); client.clear(); navigate('/login', { replace: true }); } },
+    onSuccess: async () => { await client.cancelQueries(); client.clear(); Object.keys(sessionStorage).filter(key => key.startsWith('dutlearn:draft:')).forEach(key => sessionStorage.removeItem(key)); navigate('/login', { replace: true }); },
+    onError: async error => { if (isUnauthorized(error)) { await client.cancelQueries(); client.clear(); Object.keys(sessionStorage).filter(key => key.startsWith('dutlearn:draft:')).forEach(key => sessionStorage.removeItem(key)); navigate('/login', { replace: true }); } },
   });
   if (isUnauthorized(me.error)) return <LoginRedirect />;
   if (me.isError) return <main className="standalone-page"><h1>Không thể tải tài khoản</h1><RetryError retry={() => void me.refetch()} /></main>;
