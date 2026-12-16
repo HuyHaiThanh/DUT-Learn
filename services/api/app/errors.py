@@ -38,7 +38,10 @@ def error_response(
 
 async def http_error(request: Request, exc: HTTPException) -> JSONResponse:
     if isinstance(exc, APIError):
-        return error_response(request, exc.status_code, exc.code, exc.message, exc.details)
+        response = error_response(request, exc.status_code, exc.code, exc.message, exc.details)
+        if exc.headers:
+            response.headers.update(exc.headers)
+        return response
     codes = {404: "not_found", 405: "method_not_allowed", 401: "unauthorized", 403: "forbidden"}
     messages = {
         404: "Không tìm thấy tài nguyên.",

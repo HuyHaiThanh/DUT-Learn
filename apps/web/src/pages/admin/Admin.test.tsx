@@ -31,7 +31,7 @@ function setup(options: { role?: 'user' | 'admin'; me?: () => Me; users?: AdminU
 }
 const change = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 function fillUser() {
-  change('Họ tên', thao.full_name); change('Email', thao.email); change('Mật khẩu tạm', 'x');
+  change('Họ tên', thao.full_name); change('Email', thao.email); change('Mật khẩu tạm', 'test-password');
 }
 function writes(mock: ReturnType<typeof setup>['mock'], method: string): [string, RequestInit][] {
   return mock.mock.calls.flatMap(([path, init]) => init?.method === method ? [[path, init] as [string, RequestInit]] : []);
@@ -219,7 +219,7 @@ it('tạo người dùng gửi body, CSRF, tải lại và không hiển thị m
   fireEvent.click(screen.getByRole('button', { name: 'Tạo người dùng' }));
   expect(await screen.findByRole('status')).toHaveTextContent(`Đã tạo tài khoản cho ${thao.full_name}.`);
   const [path, init] = writes(mock, 'POST')[0];
-  expect(path).toBe('/api/admin/users'); expect(JSON.parse(String(init.body))).toEqual({ full_name: thao.full_name, email: thao.email, password: 'x', system_role: 'user' });
+  expect(path).toBe('/api/admin/users'); expect(JSON.parse(String(init.body))).toEqual({ full_name: thao.full_name, email: thao.email, password: 'test-password', system_role: 'user' });
   expect(new Headers(init.headers).get('X-DUT-CSRF')).toBe('1');
   await waitFor(() => expect(mock.mock.calls.filter(([p]) => p === '/api/admin/users')).toHaveLength(3));
   expect(screen.queryByLabelText('Mật khẩu tạm')).not.toBeInTheDocument();
@@ -231,7 +231,7 @@ it('409 giữ dữ liệu tạo người dùng', async () => {
   fireEvent.click(screen.getByRole('button', { name: 'Thêm người dùng' })); fillUser();
   fireEvent.click(screen.getByRole('button', { name: 'Tạo người dùng' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('Email này đã có tài khoản.');
-  expect(screen.getByLabelText('Họ tên')).toHaveValue(thao.full_name); expect(screen.getByLabelText('Email')).toHaveValue(thao.email); expect(screen.getByLabelText('Mật khẩu tạm')).toHaveValue('x');
+  expect(screen.getByLabelText('Họ tên')).toHaveValue(thao.full_name); expect(screen.getByLabelText('Email')).toHaveValue(thao.email); expect(screen.getByLabelText('Mật khẩu tạm')).toHaveValue('test-password');
 });
 it('lọc tên có dấu không phân biệt hoa thường và có phân biệt dấu', async () => {
   setup(); await screen.findByText(thao.email);
@@ -373,4 +373,25 @@ it('focus ô đầu, Esc đóng và trả focus; đang gửi chặn đóng và g
   fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' }); expect(screen.getByRole('dialog')).toBeInTheDocument();
   fireEvent.submit(form); expect(writes(mock, 'POST')).toHaveLength(1);
   await act(async () => resolve(response(thao, 201))); await screen.findByRole('status');
+});
+
+it.each(['short', '          '])('blocks invalid temporary passwords: %s', async password => {
+  const { mock } = setup();
+  fireEvent.click(await screen.findByRole('button', { name: 'Thêm người dùng' }));
+  fillUser();
+  change('Mật khẩu tạm', password);
+  expect(screen.getByLabelText('Mật khẩu tạm')).toHaveAttribute('minlength', '10');
+  expect(screen.getByText(/Ít nhất 10 ký tự/)).toBeInTheDocument();
+  fireEvent.submit(screen.getByRole('form', { name: 'Thêm người dùng' }));
+  expect(writes(mock, 'POST')).toHaveLength(0);
+});
+
+it.each(['short', '          '])('blocks invalid reset passwords: %s', async password => {
+  const { mock } = setup();
+  fireEvent.click(await screen.findByRole('button', { name: `Đặt lại mật khẩu: ${duc.full_name}` }));
+  change('Mật khẩu mới', password);
+  expect(screen.getByLabelText('Mật khẩu mới')).toHaveAttribute('minlength', '10');
+  expect(screen.getByPlaceholderText('Ít nhất 10 ký tự')).toBeInTheDocument();
+  fireEvent.submit(screen.getByRole('form', { name: 'Đặt lại mật khẩu' }));
+  expect(writes(mock, 'POST')).toHaveLength(0);
 });

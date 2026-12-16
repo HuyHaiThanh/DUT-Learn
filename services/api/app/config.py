@@ -12,6 +12,8 @@ class Settings(BaseSettings):
     data_dir: Path = Path("../../data")
     session_ttl_hours: int = Field(default=12, gt=0)
     cookie_secure: bool = False
+    password_hash_concurrency: int = Field(default=2, gt=0)
+    password_hash_wait_s: float = Field(default=5, gt=0, allow_inf_nan=False)
     seed_password: str = "dutlearn-dev"
     # "ollama" (default, local model used for all experiments) or "openai":
     # any OpenAI-compatible chat API, used only for the hosted demo.

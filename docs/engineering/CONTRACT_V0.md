@@ -218,7 +218,7 @@ Bổ sung thao tác sửa/xóa còn thiếu. Chi tiết và test bắt buộc �
 | --- | --- | --- | --- |
 | PATCH | /admin/users/{id} | admin | `{full_name?, system_role?, is_active?}`; email bất biến. 409 `self_lockout` (tự hạ/tự khóa), 409 `last_admin`. Khóa → thu hồi mọi phiên |
 | POST | /admin/users/{id}/password | admin | `{password}` → 204; thu hồi mọi phiên của người đó |
-| POST | /auth/password | user | `{current_password, new_password}` → 204; sai → 400 `invalid_current_password`, chung bộ đếm 5 lần/15 phút với đăng nhập (429 `too_many_attempts`); thu hồi các phiên khác, giữ phiên hiện tại |
+| POST | /auth/password | user | `{current_password, new_password}` → 204; sai → 400 `invalid_current_password`, chung bộ đếm 5 lần/15 phút với đăng nhập (429 `too_many_attempts`); thu hồi các phiên khác, xoay token phiên hiện tại (giữ hạn dùng), đặt lại cookie cùng cờ đăng nhập |
 | PATCH / DELETE | /admin/courses/{id} | admin | sửa `{code?, name?}`; xóa chỉ khi không còn lớp, nếu không 409 `course_in_use` |
 | PATCH / DELETE | /admin/classes/{id} | admin | sửa `{code?, term?, status?}` (`course_id` bất biến; đổi `status` tăng `content_version`); xóa chỉ khi lớp không còn dữ liệu nào tham chiếu, nếu không 409 `class_in_use` |
 | PATCH | /admin/classes/{id}/members/{user_id} | admin | `{role}`; an toàn với lịch sử trợ giảng nhờ `chat_messages.asker_role` (§5.1 Đọc lịch sử) |
@@ -246,3 +246,27 @@ Không xóa người dùng (giữ lịch sử học tập; dùng khóa). Mọi t
 - Không commit `data/`, `.env`, model weights, học liệu riêng.
 - Bắt buộc chạy: `uv run ruff check . && uv run mypy app && uv run pytest` (backend), `npm run lint && npm run typecheck && npm test` (frontend) trước khi báo xong; dán output tóm tắt vào báo cáo.
 - Báo cáo cuối theo mẫu: Thay đổi / File / Kiểm thử đã chạy (lệnh + kết quả) / Chưa kiểm tra / Rủi ro / Đề xuất đổi hợp đồng.
+
+
+## 8 Gia cố bảo mật RV6 (17/12/2026)
+
+- Mật khẩu mới khi tạo tài khoản, admin đặt lại hoặc người dùng đổi: 10–1024 ký tự,
+  không được toàn khoảng trắng. Lỗi 422 theo định dạng chung; đăng nhập vẫn nhận 1–1024 ký tự.
+- Hash/verify mật khẩu dùng semaphore toàn tiến trình: `DUT_PASSWORD_HASH_CONCURRENCY=2`,
+  chờ tối đa `DUT_PASSWORD_HASH_WAIT_S=5`. Hết thời gian trả 429 `auth_busy`, thông báo
+  "Hệ thống đang bận, vui lòng thử lại sau ít phút." và `Retry-After` (giây).
+  Không ghi nhận lần đăng nhập sai khi hết thời gian chờ; thứ tự khóa email và dummy hash giữ nguyên.
+- Hai route upload `POST /classes/{uuid}/materials` và `POST /materials/{uuid}/versions`
+  kiểm CSRF (403) rồi phiên/cookie và trạng thái tài khoản (401 `unauthorized`) trước khi đọc body.
+  `Content-Length` vượt `DUT_MAX_UPLOAD_BYTES` (mặc định 50 MiB) + 1 MiB overhead multipart
+  bị từ chối trước khi đọc; body truyền từng phần được đếm cùng ngưỡng và dừng khi vượt,
+  trả 413 `file_too_large`. Giới hạn kích thước tệp và quyền lớp tại router giữ nguyên.
+- Đổi mật khẩu thu hồi mọi phiên khác, thay `token_hash` của phiên hiện tại, giữ hạn dùng
+  và đặt cookie mới với cùng cờ đăng nhập. Token cũ không còn dùng được.
+- nginx web (cả `/api`) và hosted demo trả mọi response với
+  `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, `X-Frame-Options: DENY`,
+  `Content-Security-Policy: frame-ancestors 'none'; base-uri 'self'; object-src 'none'`.
+  Không thêm `script-src`/`style-src`; HSTS do tầng HTTPS quyết định.
+- Giới hạn đã biết: chưa giới hạn theo IP (cần cấu hình proxy tin cậy theo triển khai).
+  Khóa 5 lần sai/15 phút theo email có thể bị lợi dụng để khóa tạm tài khoản người khác.
+  Semaphore áp dụng trong từng tiến trình; nhiều worker có tổng số slot lớn hơn.

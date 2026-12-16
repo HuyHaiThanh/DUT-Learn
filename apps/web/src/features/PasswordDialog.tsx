@@ -16,15 +16,17 @@ export function PasswordDialog({ open, onOpenChange, returnFocus }: { open: bool
     onOpenChange={next => { onOpenChange(next); setMismatch(false); mutation.reset(); }}>
     <form className="admin-form" aria-label="Đổi mật khẩu" onSubmit={e => {
       e.preventDefault(); if (mutation.isPending) return;
+      if (!e.currentTarget.reportValidity()) return;
       const data = new FormData(e.currentTarget);
       const password = String(data.get('new_password'));
       mutation.reset();
+      if (password.length < 10 || !password.trim()) return;
       if (password !== data.get('repeat_password')) { setMismatch(true); return; }
       setMismatch(false); mutation.mutate({ current_password: String(data.get('current_password')), new_password: password });
     }}><fieldset disabled={mutation.isPending}>
       <Field label="Mật khẩu hiện tại" name="current_password" type="password" autoComplete="current-password" required maxLength={1024} />
-      <Field label="Mật khẩu mới" name="new_password" type="password" autoComplete="new-password" required maxLength={1024} />
-      <Field label="Nhập lại mật khẩu mới" name="repeat_password" type="password" autoComplete="new-password" required maxLength={1024} aria-invalid={mismatch} />
+      <Field label="Mật khẩu mới" name="new_password" type="password" autoComplete="new-password" minLength={10} maxLength={1024} placeholder="Ít nhất 10 ký tự" required />
+      <Field label="Nhập lại mật khẩu mới" name="repeat_password" type="password" autoComplete="new-password" minLength={10} maxLength={1024} placeholder="Ít nhất 10 ký tự" required aria-invalid={mismatch} />
     </fieldset>{mismatch && <p role="alert" className="form-error">Mật khẩu nhập lại không khớp.</p>}<CrudError error={mutation.error} />
       <Button type="submit" disabled={mutation.isPending}>{mutation.isPending ? 'Đang lưu…' : 'Lưu mật khẩu'}</Button>
     </form>

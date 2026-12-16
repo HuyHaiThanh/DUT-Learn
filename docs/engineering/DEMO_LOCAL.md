@@ -28,14 +28,19 @@ Không dùng dữ liệu người thật. Học phần KTLT có sẵn sẽ đư�
 
    Nếu Ollama chưa chạy, mở `ollama serve` ở cửa sổ riêng. Seed không gọi mô hình sinh.
 
-2. Tại `services/api`, nhập mật khẩu riêng tối thiểu 10 ký tự; không ghi vào mã hay tài liệu:
+2. Tại `services/api`, nhập ba mật khẩu khác nhau đôi một, mỗi mật khẩu tối thiểu 10 ký tự; không ghi vào mã hay tài liệu:
 
    ```powershell
-   $secret = Read-Host 'Nhập mật khẩu demo (ít nhất 10 ký tự)' -AsSecureString
-   $env:DUT_DEMO_PASSWORD = [System.Net.NetworkCredential]::new('', $secret).Password
-   uv run python -m app.demo_seed --pdf D:\path\to\voer_giao_trinh_lap_trinh_can_ban.pdf
-   Remove-Item Env:DUT_DEMO_PASSWORD
-   Remove-Variable secret
+   foreach ($name in @('DUT_DEMO_ADMIN_PASSWORD', 'DUT_DEMO_LECTURER_PASSWORD', 'DUT_DEMO_PASSWORD')) {
+     $secret = Read-Host "Nhập $name (ít nhất 10 ký tự)" -AsSecureString
+     [Environment]::SetEnvironmentVariable($name, [System.Net.NetworkCredential]::new('', $secret).Password, 'Process')
+   }
+   try {
+     uv run python -m app.demo_seed --pdf D:\path\to\voer_giao_trinh_lap_trinh_can_ban.pdf
+   } finally {
+     Remove-Item Env:DUT_DEMO_ADMIN_PASSWORD, Env:DUT_DEMO_LECTURER_PASSWORD, Env:DUT_DEMO_PASSWORD
+     Remove-Variable secret
+   }
    ```
 
    PDF phải có lớp văn bản, được phép sử dụng. Có thể bỏ `--pdf`: seed cảnh báo và tạo
@@ -58,6 +63,8 @@ Không dùng dữ liệu người thật. Học phần KTLT có sẵn sẽ đư�
 
    Mở `http://127.0.0.1:5173`. Các email có đuôi `@demo.dutlearn.local`:
    `quantri` (quản trị), `gv.chau` (giảng viên), `sv.thao`, `sv.duc`, `sv.bao`, `sv.anh`.
+   `quantri` dùng `DUT_DEMO_ADMIN_PASSWORD`, `gv.chau` dùng `DUT_DEMO_LECTURER_PASSWORD`;
+   các sinh viên dùng `DUT_DEMO_PASSWORD`. Warm-up vẫn dùng `sv.bao` với mật khẩu sinh viên.
    Dùng tài khoản `sv.anh` để thao tác trực tiếp vì chưa có bài nộp hay lượt luyện tập.
    Quản trị không được ghi danh vào lớp. Điểm 7,0 của Đức ở Bài 1 là nháp;
    chỉ giảng viên thấy. Câu luyện tập do giảng viên tạo; không có lịch sử chat AI giả.

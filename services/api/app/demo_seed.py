@@ -110,11 +110,17 @@ QUESTIONS = [
 ]
 
 
-def demo_password() -> str:
-    password = os.environ.get("DUT_DEMO_PASSWORD", "")
-    if len(password) < 10:
-        raise ValueError("DUT_DEMO_PASSWORD bắt buộc có và dài ít nhất 10 ký tự.")
-    return password
+def demo_password() -> dict[str, str]:
+    names = ["DUT_DEMO_PASSWORD", "DUT_DEMO_ADMIN_PASSWORD", "DUT_DEMO_LECTURER_PASSWORD"]
+    values = {name: os.environ.get(name, "") for name in names}
+    for name, value in values.items():
+        if len(value) > 1024:
+            raise ValueError(f"{name} không được vượt quá 1024 ký tự.")
+        if len(value) < 10 or not value.strip():
+            raise ValueError(f"{name} bắt buộc có và dài ít nhất 10 ký tự.")
+    if len(set(values.values())) != 3:
+        raise ValueError("Ba mật khẩu demo phải khác nhau đôi một.")
+    return values
 
 
 def seed(db: Session, pdf: Path | None = None) -> UUID:
@@ -134,7 +140,7 @@ def seed(db: Session, pdf: Path | None = None) -> UUID:
             lock.commit()
 
 
-def seed_locked(db: Session, password: str, pdf: Path | None) -> UUID:
+def seed_locked(db: Session, password: dict[str, str], pdf: Path | None) -> UUID:
     users: dict[str, User] = {}
     for account, name, role in ACCOUNTS:
         email = f"{account}@demo.dutlearn.local"
@@ -144,7 +150,15 @@ def seed_locked(db: Session, password: str, pdf: Path | None) -> UUID:
                 email=email,
                 full_name=name,
                 system_role=role,
-                password_hash=hash_password(password),
+                password_hash=hash_password(
+                    password[
+                        "DUT_DEMO_ADMIN_PASSWORD"
+                        if account == "quantri"
+                        else "DUT_DEMO_LECTURER_PASSWORD"
+                        if account == "gv.chau"
+                        else "DUT_DEMO_PASSWORD"
+                    ]
+                ),
             )
             # The first synthetic administrator bootstraps its own audit entry.
             save_created(db, users.get("quantri", user), user, "user")

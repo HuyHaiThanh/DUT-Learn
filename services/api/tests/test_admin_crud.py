@@ -33,7 +33,7 @@ def operations(db):
     course = db.scalar(select(Course.id))
     return [
         ("PATCH", f"/admin/users/{uid}", {"full_name": "Changed"}),
-        ("POST", f"/admin/users/{uid}/password", {"password": "new"}),
+        ("POST", f"/admin/users/{uid}/password", {"password": "new-password"}),
         ("PATCH", f"/admin/courses/{course}", {"name": "Changed"}),
         ("DELETE", f"/admin/courses/{course}", None),
         ("PATCH", f"/admin/classes/{cid}", {"status": "closed"}),
@@ -483,7 +483,7 @@ def test_admin_missing_targets(db_client, auth_db):
     uid = uuid4()
     for method, path, body in [
         ("PATCH", f"/users/{uid}", {"full_name": "X"}),
-        ("POST", f"/users/{uid}/password", {"password": "new"}),
+        ("POST", f"/users/{uid}/password", {"password": "new-password"}),
         ("PATCH", f"/courses/{uid}", {"name": "X"}),
         ("DELETE", f"/courses/{uid}", None),
         ("PATCH", f"/classes/{uid}", {"code": "X"}),

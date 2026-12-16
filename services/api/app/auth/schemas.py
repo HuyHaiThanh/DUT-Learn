@@ -1,7 +1,18 @@
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator
+
+
+def validate_new_password(value: str) -> str:
+    if not value.strip():
+        raise ValueError("Mật khẩu không được toàn khoảng trắng.")
+    return value
+
+
+NewPassword = Annotated[
+    str, Field(min_length=10, max_length=1024), AfterValidator(validate_new_password)
+]
 
 
 class LoginInput(BaseModel):
@@ -31,13 +42,13 @@ class MembershipView(BaseModel):
 
 class PasswordInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    password: str = Field(min_length=1, max_length=1024)
+    password: NewPassword
 
 
 class PasswordChange(BaseModel):
     model_config = ConfigDict(extra="forbid")
     current_password: str = Field(min_length=1, max_length=1024)
-    new_password: str = Field(min_length=1, max_length=1024)
+    new_password: NewPassword
 
 
 class UserView(BaseModel):

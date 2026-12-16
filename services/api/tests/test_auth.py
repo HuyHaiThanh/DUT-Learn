@@ -386,7 +386,7 @@ def test_admin_invalid_references(db_client: TestClient, auth_db: Session):
 
 
 def test_password_change_permissions_and_csrf(db_client, auth_db):
-    payload = {"current_password": PASSWORD, "new_password": "changed"}
+    payload = {"current_password": PASSWORD, "new_password": "changed-password"}
     assert db_client.post("/api/auth/password", headers=CSRF, json=payload).status_code == 401
     login(db_client)
     assert db_client.post("/api/auth/password", json=payload).status_code == 403
@@ -400,21 +400,27 @@ def test_password_change_preserves_only_current_session(db_client, auth_db):
     response = db_client.post(
         "/api/auth/password",
         headers=CSRF,
-        json={"current_password": PASSWORD, "new_password": "changed"},
+        json={"current_password": PASSWORD, "new_password": "changed-password"},
     )
     assert response.status_code == 204
+    rotated = db_client.cookies["dut_session"]
+    assert rotated != current
+    assert "HttpOnly" in response.headers["set-cookie"]
+    assert "SameSite=lax" in response.headers["set-cookie"]
     assert db_client.get("/api/auth/me").status_code == 200
     use_cookie(db_client, first)
     assert db_client.get("/api/auth/me").status_code == 401
     use_cookie(db_client, current)
+    assert db_client.get("/api/auth/me").status_code == 401
+    use_cookie(db_client, rotated)
     assert db_client.get("/api/auth/me").status_code == 200
     assert login(db_client, password=PASSWORD).status_code == 401
-    assert login(db_client, password="changed").status_code == 200
+    assert login(db_client, password="changed-password").status_code == 200
 
 
 def test_password_failures_persist_and_share_login_counter(db_client, auth_db):
     login(db_client)
-    payload = {"current_password": "wrong", "new_password": "changed"}
+    payload = {"current_password": "wrong", "new_password": "changed-password"}
     for remaining in [4, 3, 2, 1, 0]:
         response = db_client.post("/api/auth/password", headers=CSRF, json=payload)
         assert response.status_code == 400
@@ -441,7 +447,7 @@ def test_login_failures_also_limit_password_change(db_client, auth_db):
     response = db_client.post(
         "/api/auth/password",
         headers=CSRF,
-        json={"current_password": PASSWORD, "new_password": "changed"},
+        json={"current_password": PASSWORD, "new_password": "changed-password"},
     )
     assert response.status_code == 429
 
@@ -548,7 +554,7 @@ def test_two_password_changes_accept_old_password_once(test_engine, auth_db):
             user, session = db.get(User, uid), db.get(SessionToken, sid)
             barrier.wait(timeout=10)
             try:
-                change_password(db, user, session, PASSWORD, f"changed-{index}")
+                change_password(db, user, session, PASSWORD, f"changed-password-{index}")
                 return 204
             except APIError as error:
                 return error.status_code

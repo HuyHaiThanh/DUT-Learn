@@ -846,3 +846,32 @@ def test_nul_material_title_returns_validation_error(db_client, material_db):
     assert response.json()["error"]["code"] == "validation_error"
     material_db.expire_all()
     assert "\x00" not in material_db.get(Material, UUID(material_id)).title
+
+
+@pytest.mark.parametrize("state", ["expired", "revoked", "inactive", "invalid_token"])
+def test_upload_invalid_session_never_parses(db_client, material_db, monkeypatch, state):
+    from starlette.formparsers import MultiPartParser
+
+    account(db_client, material_db)
+    token = db_client.cookies["dut_session"]
+    stored = material_db.scalar(
+        select(SessionToken).where(SessionToken.token_hash == token_hash(token))
+    )
+    if state == "expired":
+        stored.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+    elif state == "revoked":
+        stored.revoked_at = datetime.now(UTC)
+    elif state == "inactive":
+        material_db.get(User, stored.user_id).is_active = False
+    else:
+        db_client.cookies.clear()
+        db_client.cookies.set("dut_session", "invalid")
+    material_db.commit()
+
+    def forbidden_parser(*args, **kwargs):
+        pytest.fail("Multipart parser must not run for invalid sessions")
+
+    monkeypatch.setattr(MultiPartParser, "parse", forbidden_parser)
+    response = upload(db_client, material_db, content=PDF * 10000)
+    assert response.status_code == 401
+    assert response.json()["error"]["code"] == "unauthorized"

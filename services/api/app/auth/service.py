@@ -87,7 +87,7 @@ def revoke_sessions(db: Session, user_id: UUID, keep_id: UUID | None = None) -> 
 
 def change_password(
     db: Session, user: User, session: SessionToken, current_password: str, new_password: str
-) -> None:
+) -> str:
     lock_credentials(db, user.email)
     db.refresh(user)
     db.refresh(session)
@@ -110,7 +110,10 @@ def change_password(
         )
     user.password_hash = hash_password(new_password)
     revoke_sessions(db, user.id, session.id)
+    token = token_urlsafe(32)
+    session.token_hash = token_hash(token)
     db.commit()
+    return token
 
 
 def login(db: Session, email: str, password: str, user_agent: str | None) -> tuple[User, str]:

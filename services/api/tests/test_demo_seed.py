@@ -36,6 +36,8 @@ def no_background_worker(monkeypatch):
 def demo_password(monkeypatch):
     password = DEMO_PASSWORD
     monkeypatch.setenv("DUT_DEMO_PASSWORD", password)
+    monkeypatch.setenv("DUT_DEMO_ADMIN_PASSWORD", (password or "valid-password") + "-admin")
+    monkeypatch.setenv("DUT_DEMO_LECTURER_PASSWORD", (password or "valid-password") + "-lecturer")
     monkeypatch.setenv("DUT_INGEST_WORKER", "0")
     return password
 
@@ -107,7 +109,20 @@ def test_demo_repeatable_states_and_permissions(test_engine, db_client, demo_pas
             )
         }
         assert len(users) == 6
-        assert all(verify_password(demo_password, user.password_hash) for user in users.values())
+        assert all(
+            verify_password(
+                demo_password
+                + (
+                    "-admin"
+                    if account == "quantri"
+                    else "-lecturer"
+                    if account == "gv.chau"
+                    else ""
+                ),
+                user.password_hash,
+            )
+            for account, user in users.items()
+        )
         assert users["quantri"].system_role == "admin"
         assert all(user.system_role == "user" for key, user in users.items() if key != "quantri")
         lessons = list(
@@ -217,7 +232,7 @@ def test_demo_repeatable_states_and_permissions(test_engine, db_client, demo_pas
         assert len(response.json()) == 2
         assert response.json()[0]["grade"] is None
         assert response.json()[1]["grade"]["grade"] == 9
-        login(db_client, "quantri", demo_password)
+        login(db_client, "quantri", demo_password + "-admin")
         assert db_client.get(f"/api/assignments/{second.id}").status_code == 404
         assert db_client.get(f"/api/classes/{class_id}/practice").status_code == 404
 
@@ -261,9 +276,9 @@ def test_pdf_ingest_publish_repeat_and_revoke(
         assert db.get(Class, class_id).content_version == epoch
         login(db_client, "sv.anh", demo_password)
         assert db_client.get(f"/api/material-versions/{version.id}/file").status_code == 200
-        login(db_client, "quantri", demo_password)
+        login(db_client, "quantri", demo_password + "-admin")
         assert db_client.get(f"/api/material-versions/{version.id}/file").status_code == 404
-        login(db_client, "gv.chau", demo_password)
+        login(db_client, "gv.chau", demo_password + "-lecturer")
         assert (
             db_client.post(f"/api/material-versions/{version.id}/revoke", headers=CSRF).status_code
             == 200
@@ -278,6 +293,8 @@ def test_invalid_password_exits_before_db(monkeypatch, capsys, password):
         monkeypatch.delenv("DUT_DEMO_PASSWORD", raising=False)
     else:
         monkeypatch.setenv("DUT_DEMO_PASSWORD", password)
+    monkeypatch.setenv("DUT_DEMO_ADMIN_PASSWORD", (password or "valid-password") + "-admin")
+    monkeypatch.setenv("DUT_DEMO_LECTURER_PASSWORD", (password or "valid-password") + "-lecturer")
     factory = Mock(side_effect=AssertionError("Database must not be opened"))
     monkeypatch.setattr(demo_seed, "SessionLocal", factory)
     monkeypatch.setattr(sys, "argv", ["app.demo_seed"])
@@ -298,8 +315,30 @@ def test_invalid_password_leaves_database_unchanged(test_engine, monkeypatch, pa
         monkeypatch.delenv("DUT_DEMO_PASSWORD", raising=False)
     else:
         monkeypatch.setenv("DUT_DEMO_PASSWORD", password)
+    monkeypatch.setenv("DUT_DEMO_ADMIN_PASSWORD", (password or "valid-password") + "-admin")
+    monkeypatch.setenv("DUT_DEMO_LECTURER_PASSWORD", (password or "valid-password") + "-lecturer")
     with Session(test_engine) as db:
         before = counts(db)
         with pytest.raises(ValueError):
             demo_seed.seed(db)
         assert counts(db) == before
+
+
+def test_demo_role_credentials(test_engine, db_client, demo_password):
+    with Session(test_engine) as db:
+        demo_seed.seed(db)
+    login(db_client, "quantri", demo_password + "-admin")
+    login(db_client, "gv.chau", demo_password + "-lecturer")
+    login(db_client, "sv.bao", demo_password)
+    for wrong in [demo_password, demo_password + "-lecturer"]:
+        assert (
+            db_client.post(
+                "/api/auth/login",
+                headers=CSRF,
+                json={
+                    "email": "quantri@demo.dutlearn.local",
+                    "password": wrong,
+                },
+            ).status_code
+            == 401
+        )

@@ -41,7 +41,11 @@ export function EditAction({ label, short, name, description, children, action, 
   } });
   return <Dialog title={label} description={description ?? name} open={open} pending={mutation.isPending}
     onOpenChange={next => { setOpen(next); mutation.reset(); }} trigger={<Button variant="outline" aria-label={`${label}: ${name}`}>{short ?? label}</Button>}>
-    <form className="admin-form" aria-label={label} onSubmit={e => { e.preventDefault(); if (!mutation.isPending) mutation.mutate(new FormData(e.currentTarget)); }}>
+    <form className="admin-form" aria-label={label} onSubmit={e => { e.preventDefault(); if (mutation.isPending) return;
+      const data = new FormData(e.currentTarget);
+      const password = data.get('password');
+      if (typeof password === 'string' && (password.length < 10 || !password.trim())) return;
+      mutation.mutate(data); }}>
       <fieldset disabled={mutation.isPending}>{children}</fieldset><CrudError error={mutation.error} />
       <Button type="submit" disabled={mutation.isPending}>{mutation.isPending ? 'Đang lưu…' : 'Lưu thay đổi'}</Button>
     </form>

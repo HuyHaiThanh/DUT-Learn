@@ -391,3 +391,14 @@ Sửa sau đợt rà soát quyền và khóa (9 ý xác nhận, 2 ý có thể x
 - Model SQLAlchemy khai báo đủ CHECK/partial UNIQUE/index như migration. Test parity so CSDL sau migration với metadata (Alembic `compare_metadata` + tên CHECK); test này bắt thêm một UNIQUE thừa trên `reading_positions` (trùng khóa chính), đã bỏ khỏi model.
 - Kiểm thật: pytest 1019 passed, 3 skipped; ruff, mypy đạt; E-S 45/45; Vitest 324/324; lint, typecheck, build đạt; E2E 20/20 trong 3 lượt liên tiếp. Codex review lại: một ý (XY cut vẫn đệ quy theo phép cắt) — đã sửa, có test 3.000 khối.
 - Kiểm với mô hình thật sau RV4/RV5 (17/12, DB demo dùng một lần, đã `down -v`): `demo_seed --pdf` với giáo trình VOER; trình duyệt 1280 px, vai sinh viên. Qwen2.5-7B trả lời "Hàm đệ quy trong C cần điều kiện dừng để làm gì?" có trích dẫn trang 112, mở nguồn đúng trang có tô sáng. Câu hỏi 1.990 ký tự toàn mã C trả 200, không lỗi console. Lần này lộ lỗi in tiếng Việt khi chuyển hướng đầu ra của `demo_seed` trên Windows; đã sửa ở T29b.
+
+## Nghiệm thu RV6 — gia cố bảo mật (17/12/2026)
+
+Sau rà soát bảo mật (Codex chỉ đọc). Brief: `docs/engineering/tasks/RV6.md`.
+
+- Upload: middleware kiểm phiên đăng nhập và kích thước **trước** khi đọc body multipart (401/413). Codex review lại phát hiện hai đường vượt (ID không phải UUID, tiền tố `root_path` sau proxy); đã sửa: middleware khớp theo đường dẫn router thấy và chặn mọi dạng ID. Test cho từng đường vượt thất bại trên bản đầu.
+- Đăng nhập: giới hạn số phép kiểm mật khẩu Argon2 chạy đồng thời (mặc định 2, chờ tối đa 5 s), quá tải trả 429 có `Retry-After` và không cộng lần sai. Không có giới hạn theo IP (ghi giới hạn trong hợp đồng).
+- Mật khẩu mới tối thiểu 10 ký tự (tạo, đặt lại, đổi); form web chặn trước khi gửi. Đổi mật khẩu cấp lại mã phiên hiện tại, cookie mới; mã cũ hết hiệu lực.
+- Demo seed cần ba mật khẩu khác nhau cho quản trị, giảng viên, sinh viên (`DEMO_LOCAL.md`).
+- Header `nosniff`, `Referrer-Policy: same-origin`, `X-Frame-Options: DENY`, CSP `frame-ancestors 'none'; base-uri 'self'; object-src 'none'` trên nginx và `serve.py` (kể cả 404).
+- Kiểm thật: pytest 1067 passed, 3 skipped; ruff, mypy đạt; Vitest 330/330, lint, typecheck, build đạt; E2E 20/20 trong 3 lượt, thêm 1 lượt sau khi sửa middleware. Compose `--profile full` thật: header có trên `/`, `/api/health`, 404, 403; upload 3 MB không đăng nhập qua nginx trả 401 với cả ID hợp lệ và ID sai. Các test chỉ chạy được với DB đều thất bại trên mã cũ.

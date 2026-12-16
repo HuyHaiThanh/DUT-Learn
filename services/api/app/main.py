@@ -16,6 +16,7 @@ from starlette.exceptions import HTTPException
 from app.admin.router import router as admin_router
 from app.assignments.router import router as assignments_router
 from app.auth.router import router as auth_router
+from app.auth.upload_gate import UploadGate
 from app.config import get_settings
 from app.courses.router import router as courses_router
 from app.db import get_db
@@ -47,6 +48,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(title="DUTLearn API", version="0.1.0", lifespan=lifespan)
+app.add_middleware(UploadGate)
 app.add_exception_handler(HTTPException, http_error)  # type: ignore[arg-type]
 app.add_exception_handler(RequestValidationError, validation_error)  # type: ignore[arg-type]
 app.add_exception_handler(IntegrityError, related_data_conflict)  # type: ignore[arg-type]

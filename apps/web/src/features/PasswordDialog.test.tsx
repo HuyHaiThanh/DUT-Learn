@@ -19,16 +19,16 @@ function setup(status = 204) {
   render(<QueryClientProvider client={client}><MemoryRouter><Host /></MemoryRouter></QueryClientProvider>);
   return fetch;
 }
-function fill(repeat = 'new') {
+function fill(repeat = 'new-password') {
   fireEvent.change(screen.getByLabelText('Mật khẩu hiện tại'), { target: { value: 'old' } });
-  fireEvent.change(screen.getByLabelText('Mật khẩu mới'), { target: { value: 'new' } });
+  fireEvent.change(screen.getByLabelText('Mật khẩu mới'), { target: { value: 'new-password' } });
   fireEvent.change(screen.getByLabelText('Nhập lại mật khẩu mới'), { target: { value: repeat } });
   fireEvent.click(screen.getByRole('button', { name: 'Lưu mật khẩu' }));
 }
 afterEach(() => vi.unstubAllGlobals());
 
 it('không gửi mật khẩu mới khi nhập lại không khớp', () => {
-  const fetch = setup(); fill('different');
+  const fetch = setup(); fill('different-password');
   expect(screen.getByRole('alert')).toHaveTextContent('Mật khẩu nhập lại không khớp.');
   expect(fetch).not.toHaveBeenCalled();
 });
@@ -46,9 +46,20 @@ it('đổi thành công, gửi CSRF, đóng dialog và xóa giá trị mật kh�
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   const [path, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
   expect(path).toBe('/api/auth/password');
-  expect(JSON.parse(String(init.body))).toEqual({ current_password: 'old', new_password: 'new' });
+  expect(JSON.parse(String(init.body))).toEqual({ current_password: 'old', new_password: 'new-password' });
   expect(new Headers(init.headers).get('X-DUT-CSRF')).toBe('1');
   fireEvent.click(screen.getByRole('button', { name: 'Mở đổi mật khẩu' }));
   expect(screen.getByLabelText('Mật khẩu hiện tại')).toHaveValue('');
   expect(screen.getByLabelText('Mật khẩu mới')).toHaveValue('');
+});
+
+it.each(['short', '          '])('blocks invalid new passwords: %s', password => {
+  const fetch = setup();
+  fireEvent.change(screen.getByLabelText('Mật khẩu hiện tại'), { target: { value: 'old' } });
+  fireEvent.change(screen.getByLabelText('Mật khẩu mới'), { target: { value: password } });
+  fireEvent.change(screen.getByLabelText('Nhập lại mật khẩu mới'), { target: { value: password } });
+  expect(screen.getByLabelText('Mật khẩu mới')).toHaveAttribute('minlength', '10');
+  expect(screen.getByLabelText('Mật khẩu mới')).toHaveAttribute('placeholder', 'Ít nhất 10 ký tự');
+  fireEvent.submit(screen.getByRole('form', { name: 'Đổi mật khẩu' }));
+  expect(fetch).not.toHaveBeenCalled();
 });

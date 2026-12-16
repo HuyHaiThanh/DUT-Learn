@@ -31,3 +31,18 @@ Image đã đặt sẵn `DUT_LLM_PROVIDER=openai`, `DUT_COOKIE_SECURE=true`. Scr
 ## Kiểm tra sơ bộ mô hình demo (22/11/2026)
 
 Chạy 16 câu dev đã xác minh (14 trả lời được, 2 ngoài giáo trình) qua API thật, cùng CSDL và bộ truy xuất, mỗi câu cách 25 s để không chạm giới hạn token. Groq `qwen/qwen3.8-27b`: 11/14 câu trích đúng trang chấp nhận, 2/2 câu ngoài giáo trình bị từ chối, 0,6–3,1 s mỗi câu. Chỉ để chọn mô hình cho demo; không dùng làm số liệu thực nghiệm.
+
+
+### Header bảo mật (RV6)
+
+nginx web và `deploy/hf-space/serve.py` thêm `nosniff`, `Referrer-Policy: same-origin`,
+`X-Frame-Options: DENY` và CSP tối thiểu
+`frame-ancestors 'none'; base-uri 'self'; object-src 'none'` cho cả trang, tệp tĩnh và API.
+Không đặt HSTS trong ứng dụng: cấu hình ở tầng HTTPS theo môi trường triển khai.
+Tech Lead cần kiểm tra nginx bằng Compose thật (cả response lỗi và `/api`),
+và kiểm tra PDF.js trên bản triển khai sau thay đổi header.
+
+Xác thực chưa giới hạn theo IP; phải xác định proxy tin cậy trước khi triển khai cơ chế đó.
+Khóa theo email có thể bị lợi dụng để khóa tạm tài khoản người khác.
+Giới hạn hash mật khẩu mặc định 2 slot/tiến trình, chờ 5 giây;
+điều chỉnh bằng `DUT_PASSWORD_HASH_CONCURRENCY` và `DUT_PASSWORD_HASH_WAIT_S`.

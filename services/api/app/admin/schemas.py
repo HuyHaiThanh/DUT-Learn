@@ -3,10 +3,11 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.auth.schemas import LoginInput, UserView
+from app.auth.schemas import LoginInput, NewPassword, UserView
 
 
 class UserCreate(LoginInput):
+    password: NewPassword
     full_name: str = Field(min_length=1, max_length=200)
     system_role: Literal["admin", "user"] = "user"
 
