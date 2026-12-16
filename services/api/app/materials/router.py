@@ -12,6 +12,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.auth.models import User
+from app.courses.locking import recheck_class_role
 from app.courses.models import Class, Lesson
 from app.db import get_db
 from app.deps import class_role, require_class_lecturer, require_class_member, require_user
@@ -20,7 +21,13 @@ from app.ingest import queue
 from app.ingest.extract import Document, extract_pdf, extract_text
 from app.materials.models import Chunk, Material, MaterialVersion, Visibility
 from app.materials.policy import can_read_version
-from app.materials.publication import change_publication, delete_material, patch_material
+from app.materials.publication import (
+    change_publication,
+    delete_material,
+    lock_material,
+    lock_publication_class,
+    patch_material,
+)
 from app.materials.schemas import (
     LecturerMaterial,
     MaterialUpdate,
@@ -282,7 +289,10 @@ def reprocess_version(
     user: User = Depends(require_user),
 ) -> VersionDetail:
     version = find_version(db, version_id)
-    lecturer_material(db, user, version.material_id)
+    lock_publication_class(db, user, version.material_id)
+    material = lock_material(db, user, version.material_id)
+    db.execute(select(MaterialVersion.id).where(MaterialVersion.id == version_id).with_for_update())
+    recheck_class_role(db, user, material.class_id)
     changed = db.scalar(
         update(MaterialVersion)
         .where(MaterialVersion.id == version_id, MaterialVersion.status == "failed")

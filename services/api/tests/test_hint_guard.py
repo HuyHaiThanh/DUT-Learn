@@ -189,12 +189,18 @@ def test_removed_citations_are_not_parsed():
 @pytest.mark.parametrize(
     "signature",
     [
+        "int static f(int n)",
+        "unsigned static long g(void)",
+        "const char *static_name(void)",
         "static int f(int n)",
         "inline int f(int n)",
         "extern int f(int n)",
         "const unsigned long f(int n)",
         "signed short f(int n)",
         "struct Node *f(int n)",
+        "int* f(int n)",
+        "char*g(void)",
+        "struct node* make(int v)",
         "int *f(int n)",
         "char **g(int n)",
         "static\ninline\nunsigned long long\nf(\nint n\n)",
@@ -218,6 +224,7 @@ def test_qualified_c_functions_are_removed(signature, multiline):
         "Gợi ý 1: Xem phần tử `a[i]` [1].",
         "Gợi ý 1: Kiểm tra liên kết `p->next` [1].",
         "Consider the unsigned integer and the long function name.",
+        "The words int static describe declaration specifiers.",
         "Gợi ý 1: Hàm static có phạm vi trong tệp; hãy tự xét điều kiện dừng [1].",
     ],
 )

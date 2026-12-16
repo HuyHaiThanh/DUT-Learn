@@ -99,8 +99,9 @@ def member_question(
 def delete_question(
     question: PracticeQuestion = Depends(lecturer_question),
     db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
 ) -> None:
-    service.delete_question(db, question)
+    service.delete_question(db, user, question)
 
 
 @router.patch("/practice/{question_id}", response_model=LecturerQuestion)

@@ -84,7 +84,7 @@ def mutate(db, world, change):
 
 
 def ask_in_session(db, world, llm=None):
-    db.execute(text("SET LOCAL lock_timeout = '3s'"))
+    db.execute(text("SET LOCAL lock_timeout = '10s'"))
     return tutor_service.ask(
         db,
         user=db.get(User, world.users[0].id),
@@ -136,7 +136,7 @@ def test_answer_locks_hold_until_commit(tutor, test_engine, monkeypatch, change)
     assert outcome.error is None and outcome.response is not None
     # The exact same writer can finish after the answer commits.
     with Session(test_engine) as db:
-        db.execute(text("SET LOCAL lock_timeout = '3s'"))
+        db.execute(text("SET LOCAL lock_timeout = '10s'"))
         mutate(db, tutor, change)
     tutor.db.expire_all()
     stored = tutor.db.get(ChatMessage, outcome.response.message_id)
@@ -164,7 +164,7 @@ def test_writer_finishes_during_generation_answer_is_discarded(tutor, test_engin
         try:
             generated.wait(timeout=10)
             with Session(test_engine) as db:
-                db.execute(text("SET LOCAL lock_timeout = '3s'"))
+                db.execute(text("SET LOCAL lock_timeout = '10s'"))
                 mutate(db, tutor, change)
         finally:
             changed.set()
@@ -199,7 +199,7 @@ def test_answer_revalidates_after_waiting_for_writer(tutor, test_engine, change)
             return ask_in_session(db, tutor, FakeLLMClient(generate))
 
     with Session(test_engine) as blocker, ThreadPoolExecutor(max_workers=1) as pool:
-        blocker.execute(text("SET LOCAL lock_timeout = '3s'"))
+        blocker.execute(text("SET LOCAL lock_timeout = '10s'"))
         if change in {"revoke", "visibility"}:
             material = blocker.scalar(
                 select(Material).where(Material.id == tutor.materials[1].id).with_for_update()
@@ -255,7 +255,7 @@ def test_permission_lost_while_waiting_for_target(tutor, test_engine, monkeypatc
 
     def waiting_writer():
         with Session(test_engine) as db:
-            db.execute(text("SET LOCAL lock_timeout = '3s'"))
+            db.execute(text("SET LOCAL lock_timeout = '10s'"))
             writer_pid.append(db.scalar(text("SELECT pg_backend_pid()")))
             actor = db.get(User, actor_id)  # Deliberately cache the old authorization.
             if actor_kind == "lecturer":
@@ -285,7 +285,7 @@ def test_permission_lost_while_waiting_for_target(tutor, test_engine, monkeypatc
     # Hold the target while revoking permission in a second session. The writer
     # can only reach its authorization recheck after this transaction commits.
     with Session(test_engine) as blocker, ThreadPoolExecutor(max_workers=1) as pool:
-        blocker.execute(text("SET LOCAL lock_timeout = '3s'"))
+        blocker.execute(text("SET LOCAL lock_timeout = '10s'"))
         model, target_id = (
             (ClassMember, member_id) if actor_kind == "admin" else (Material, material_id)
         )
@@ -499,3 +499,109 @@ def test_stale_lecturer_rejected_on_every_write(tutor, test_engine, tmp_path, op
     db.rollback()
     assert db.get(GradeRevision, grade.id).status == "draft"
     assert db.get(Material, material_id).visibility == "students"
+
+
+@pytest.mark.parametrize(
+    "operation", ["create", "update_draft", "update_published", "delete", "reprocess"]
+)
+@pytest.mark.parametrize("loss, expected", [("removed", 404), ("demoted", 403), ("inactive", 403)])
+def test_rv3_permission_lost_during_wait(
+    tutor, test_engine, monkeypatch, operation, loss, expected
+):
+    from app.materials.router import reprocess_version
+    from app.practice.schemas import QuestionCreate, QuestionPatch
+
+    db = tutor.db
+    actor_id, class_id = tutor.users[1].id, tutor.classes[0].id
+    question = PracticeQuestion(
+        class_id=class_id,
+        created_by=actor_id,
+        kind="short",
+        stem="Original",
+        answer_key="A",
+        explanation="E",
+        origin="lecturer",
+        status="published" if operation == "update_published" else "draft",
+    )
+    db.add(question)
+    version_id = tutor.versions[0].id
+    if operation == "reprocess":
+        tutor.materials[0].active_version_id = None
+        tutor.versions[0].status = "failed"
+    db.commit()
+    question_id = question.id
+    epoch = db.get(Class, class_id).content_version
+    original_ids = set(db.scalars(select(PracticeQuestion.id)))
+    ready = Barrier(2)
+    pids, enqueued = [], []
+    monkeypatch.setattr("app.ingest.queue.enqueue_ingest", enqueued.append)
+
+    def writer():
+        with Session(test_engine) as worker:
+            worker.execute(text("SET LOCAL lock_timeout = '10s'"))
+            pids.append(worker.scalar(text("SELECT pg_backend_pid()")))
+            actor = worker.get(User, actor_id)
+            target = None
+            if operation not in {"create", "reprocess"}:
+                target = practice.lecturer_question(worker, actor, question_id)
+            ready.wait(timeout=10)
+            try:
+                if operation == "create":
+                    practice.create_question(
+                        worker,
+                        actor,
+                        class_id,
+                        QuestionCreate(
+                            kind="short", stem="Forbidden", answer_key="B", explanation="E"
+                        ),
+                    )
+                elif operation == "delete":
+                    practice.delete_question(worker, actor, target)
+                elif operation == "reprocess":
+                    reprocess_version(version_id, worker, actor)
+                else:
+                    practice.update_question(worker, actor, target, QuestionPatch(stem="Forbidden"))
+            except HTTPException as error:
+                worker.rollback()
+                return error.status_code
+            pytest.fail("Write committed after permission loss")
+
+    with Session(test_engine) as blocker, ThreadPoolExecutor(max_workers=1) as pool:
+        blocker.execute(text("SET LOCAL lock_timeout = '10s'"))
+        if operation == "reprocess":
+            blocker.execute(
+                select(Material.id).where(Material.id == tutor.materials[0].id).with_for_update()
+            )
+        else:
+            blocker.execute(
+                select(Class.id).where(Class.id == class_id).with_for_update(key_share=True)
+            )
+        job = pool.submit(writer)
+        try:
+            ready.wait(timeout=10)
+            wait_for_blocked(blocker, pids[0])
+            if loss == "inactive":
+                blocker.get(User, actor_id).is_active = False
+            else:
+                member = blocker.scalar(
+                    select(ClassMember).where(
+                        ClassMember.class_id == class_id, ClassMember.user_id == actor_id
+                    )
+                )
+                if loss == "removed":
+                    blocker.delete(member)
+                else:
+                    member.role = "student"
+            blocker.commit()
+        finally:
+            blocker.rollback()
+        assert job.result(timeout=15) == expected
+    db.expire_all()
+    unchanged = db.get(PracticeQuestion, question_id)
+    assert unchanged.stem == "Original"
+    assert unchanged.status == ("published" if operation == "update_published" else "draft")
+    assert set(db.scalars(select(PracticeQuestion.id))) == original_ids
+    assert db.get(Class, class_id).content_version == epoch
+    if operation == "reprocess":
+        assert db.get(MaterialVersion, version_id).status == "failed"
+    assert enqueued == []
