@@ -207,8 +207,9 @@ def seed_locked(db: Session, password: dict[str, str], pdf: Path | None) -> UUID
             lesson = create_lesson(
                 db, lecturer, classroom, LessonCreate(title=title, position=index)
             )
-            if index < 2:
-                update_lesson(db, lecturer, lesson, LessonUpdate(is_published=True))
+        # Reconcile on every run: an interrupted earlier run may have left a draft.
+        if index < 2 and not lesson.is_published:
+            update_lesson(db, lecturer, lesson, LessonUpdate(is_published=True))
         lessons.append(lesson)
     seed_assignments(db, lecturer, classroom, lessons, users)
     seed_practice(db, lecturer, classroom, lessons, users)

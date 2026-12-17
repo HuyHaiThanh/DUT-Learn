@@ -423,3 +423,19 @@ def test_lesson_deleted_between_validation_and_write(
     assert response.json()["error"]["message"] == (
         "Dữ liệu liên quan vừa thay đổi. Vui lòng tải lại trang."
     )
+
+
+@pytest.mark.parametrize("later_role,closed", [(None, False), ("student", True)])
+def test_detail_membership_change_after_check_is_404(
+    db_client, lesson_data, monkeypatch, later_role, closed
+):
+    """RV17: losing access between the dependency check and the reread is a 404, not 500."""
+    from app.courses import service
+
+    db, classroom, *_ = lesson_data
+    if closed:
+        classroom.status = "closed"
+        db.commit()
+    authenticate(db_client, lesson_data, "lecturer")
+    monkeypatch.setattr(service, "class_role", lambda *_args: later_role)
+    assert db_client.get(f"/api/classes/{classroom.id}").status_code == 404

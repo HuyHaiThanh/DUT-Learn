@@ -26,11 +26,24 @@ export function greetingName(fullName: string): string {
   return /^\p{L}+$/u.test(last) && words.length > 1 ? last : fullName.trim();
 }
 
+/** /classes lists open classes only; /auth/me also keeps closed ones. */
+function sameMemberships(rows: ClassSummary[], memberships: Me['classes']): boolean {
+  const key = (id: string, role: ClassRole) => `${id}:${role}`;
+  const known = new Set(memberships.map(m => key(m.class_id, m.role)));
+  return rows.every(c => known.has(key(c.id, c.role)));
+}
+
 export function Classes({ role }: { role: ClassRole }) {
   const me = useOutletContext<Me>();
   const client = useQueryClient();
-  const classes = useQuery({ queryKey: ['classes', me.id], queryFn: async () => { const data = await apiFetch<ClassSummary[]>('/classes'); data.forEach(row => (reconcileAssignmentRole(client, row.id, row.role), reconcileMaterialRole(client, row.id, row.role))); return data; }, retry: false });
-  const rows = classes.data?.filter(c => c.role === role && c.status === 'open' && me.classes.some(m => m.class_id === c.id && m.role === role)) ?? [];
+  const classes = useQuery({ queryKey: ['classes', me.id], queryFn: async () => {
+    const data = await apiFetch<ClassSummary[]>('/classes');
+    data.forEach(row => (reconcileAssignmentRole(client, row.id, row.role), reconcileMaterialRole(client, row.id, row.role)));
+    // The class list is fresher than the shell's /auth/me; refresh it when memberships differ.
+    if (!sameMemberships(data, me.classes)) void client.invalidateQueries({ queryKey: ['me'] });
+    return data;
+  }, retry: false });
+  const rows = classes.data?.filter(c => c.role === role && c.status === 'open') ?? [];
   const assignments = useQueries({ queries: role === 'student' ? rows.map(c => ({ queryKey: ['assignments', c.id, 'list', c.role], queryFn: () => apiFetch<Assignment[]>(`/classes/${c.id}/assignments`), retry: false as const })) : [] });
   if (isUnauthorized(classes.error)) return <LoginRedirect />;
   const memberships = me.classes.filter(m => m.role === role);

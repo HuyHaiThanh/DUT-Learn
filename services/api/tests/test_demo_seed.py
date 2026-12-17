@@ -369,3 +369,22 @@ def test_reseed_does_not_publish_lecturer_draft_grade(test_engine, demo_password
         db.expire_all()
         revision = db.get(GradeRevision, draft["revision_id"])
         assert revision.status == "draft" and revision.published_at is None
+
+
+def test_reseed_publishes_lessons_left_draft_by_interrupted_run(test_engine, demo_password):
+    """RV17: a run stopped between creating and publishing a lesson is repaired."""
+    with Session(test_engine) as db:
+        class_id = demo_seed.seed(db)
+        lessons = {
+            lesson.title: lesson
+            for lesson in db.scalars(select(Lesson).where(Lesson.class_id == class_id))
+        }
+        # The state an interrupted run leaves: lessons committed, not yet published.
+        for title in demo_seed.LESSONS[:2]:
+            lessons[title].is_published = False
+        db.commit()
+        demo_seed.seed(db)
+        db.expire_all()
+        assert {title: lessons[title].is_published for title in demo_seed.LESSONS} == {
+            title: index < 2 for index, title in enumerate(demo_seed.LESSONS)
+        }

@@ -98,14 +98,15 @@ it('hiển thị hai điều hướng khi có hai vai trò', async () => {
   expect(await screen.findByRole('link', { name: 'Giảng dạy' })).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Học tập' })).toBeInTheDocument();
 });
-it('lọc đúng lớp, vai trò và trạng thái sinh viên', async () => {
+it('lọc đúng vai trò và trạng thái sinh viên', async () => {
+  // /classes is authoritative for membership (server-side); the page filters role and status.
   vi.stubGlobal('fetch', mockApi(student, [
     { ...classSummary, code: 'ĐÃ ĐÓNG', term: '2026', status: 'closed' },
-    { ...classSummary, id: 'other', code: 'NGOÀI LỚP', term: '2026', status: 'open' },
+    { ...classSummary, id: 'taught', code: 'GIẢNG DẠY', term: '2026', status: 'open', role: 'lecturer' },
   ])); mount('/hoc');
   await screen.findByText('Các lớp của bạn đã kết thúc.');
-  expect(screen.queryByText('NGOÀI LỚP')).not.toBeInTheDocument();
-  expect(screen.queryByText('ĐÃ ĐÓNG')).not.toBeInTheDocument();
+  expect(screen.queryByText(/GIẢNG DẠY/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/ĐÃ ĐÓNG/)).not.toBeInTheDocument();
 });
 it('lỗi mạng và thử lại danh sách lớp', async () => {
   const normalApi = mockApi();
@@ -344,4 +345,35 @@ it('a 429 without a known code shows a generic rate-limit message and does not l
   mount('/login'); submit();
   expect(await screen.findByText('Có quá nhiều yêu cầu. Vui lòng thử lại sau ít phút.')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: 'Đăng nhập' })).toBeEnabled();
+});
+
+it('lớp mới ghi danh hiện ngay và làm mới thông tin tài khoản cũ', async () => {
+  const added: ClassSummary = { ...classSummary, id: 'c2', code: 'KTLT-02', course_name: 'Cấu trúc dữ liệu' };
+  const fresh: Me = { ...student, classes: [...student.classes, { class_id: 'c2', role: 'student' }] };
+  let meCalls = 0;
+  const base = mockApi(student, [classSummary, added]);
+  const mock = vi.fn(async (path: string) => {
+    if (path === '/api/auth/me') return response(meCalls++ === 0 ? student : fresh);
+    if (path === '/api/classes/c2/assignments') return response([]);
+    return base(path);
+  });
+  vi.stubGlobal('fetch', mock); mount();
+  expect(await screen.findByRole('link', { name: /Cấu trúc dữ liệu/ })).toHaveAttribute('href', '/lop/c2');
+  await waitFor(() => expect(meCalls).toBe(2));
+});
+
+it('không tải lại tài khoản khi danh sách lớp khớp (lớp đã đóng chỉ có trong tài khoản)', async () => {
+  const withClosed: Me = { ...student, classes: [...student.classes, { class_id: 'old', role: 'student' }] };
+  const mock = mockApi(withClosed, [classSummary]);
+  vi.stubGlobal('fetch', mock); mount();
+  await screen.findByRole('link', { name: /Kỹ thuật lập trình/ });
+  await new Promise(resolve => setTimeout(resolve, 50));
+  expect(mock.mock.calls.filter(([path]) => path === '/api/auth/me')).toHaveLength(1);
+});
+
+it('đổi vai trò trong lớp cũng làm mới thông tin tài khoản', async () => {
+  const promoted: ClassSummary = { ...classSummary, role: 'lecturer' };
+  const mock = mockApi(student, [promoted]);
+  vi.stubGlobal('fetch', mock); mount('/giang-day');
+  await waitFor(() => expect(mock.mock.calls.filter(([path]) => path === '/api/auth/me').length).toBeGreaterThanOrEqual(2));
 });

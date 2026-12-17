@@ -83,8 +83,10 @@ def my_classes(db: Session, user: User) -> list[MyClassView]:
 def class_detail(db: Session, user: User, classroom: Class) -> ClassDetail:
     course = db.get(Course, classroom.course_id)
     assert course is not None
+    # Re-read: the membership may have been removed or demoted after the dependency check.
     role = class_role(db, user, classroom.id)
-    assert role is not None  # require_class_member has already checked access.
+    if role is None or (role == "student" and classroom.status != "open"):
+        raise HTTPException(404)
     query = select(Lesson).where(Lesson.class_id == classroom.id)
     if role == "student":
         query = query.where(Lesson.is_published.is_(True))
