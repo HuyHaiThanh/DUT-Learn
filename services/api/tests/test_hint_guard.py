@@ -117,6 +117,18 @@ def test_three_steps_and_continuations(prefix):
     assert "trường hợp 4" not in result.text
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "size_t represents the size of an object.\nbool represents a truth value.",
+        "bool represents a truth value.\nx = 1;",
+    ],
+)
+def test_type_names_in_prose_are_kept(text):
+    result = enforce_hint(text)
+    assert result.text == text and result.actions == []
+
+
 def test_valid_text_is_byte_identical():
     text = (
         "  Cùng suy nghĩ nhé.\n\nGợi ý 1: Hãy xét điều kiện dừng [1];\n"

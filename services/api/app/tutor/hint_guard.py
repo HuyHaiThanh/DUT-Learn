@@ -22,8 +22,10 @@ VIETNAMESE = "àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêề�
 ACCENTED = re.compile(f"[{VIETNAMESE}{VIETNAMESE.upper()}\u0300-\u036f]")
 KEYWORD = re.compile(
     r"^(?:#include\b|def\s|return\b|for\s|while\s|if\s|elif\s|else\b|"
-    r"(?:int|long|void|float|double|char|struct|import|bool|_Bool|size_t|unsigned|short|"
-    r"[A-Za-z_]\w*_t)\s|(?:print|printf|scanf)\()"
+    r"(?:int|long|void|float|double|char|struct|import)\s|(?:print|printf|scanf)\(|"
+    # Newer type names count only with declaration syntax, so English prose such as
+    # "size_t represents the size" is not mistaken for code (Codex review of RV28).
+    r"(?:bool|_Bool|size_t|unsigned|short|[A-Za-z_]\w*_t)\s+\**\s*[A-Za-z_]\w*\s*[=;(\[,])"
 )
 EXPRESSION = re.compile(r"^[A-Za-z_]\w*\s*(?:=(?!=).+|\(.*\)\s*;?)$")
 SENTINEL = re.compile(r"[ \t]*\bKHONG_DU_CAN_CU\b[.:]?")
