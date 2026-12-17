@@ -441,3 +441,20 @@ it('keeps a newer grading draft when an earlier save finishes late', async () =>
   expect(JSON.parse(sessionStorage.getItem('dutlearn:draft:u1:grade:v1')!).comment).toBe('Bản B');
   expect(screen.getByLabelText('Nhận xét')).toHaveValue('Bản B');
 });
+
+it('keeps a retyped grading draft on a newer baseline when an old save finishes late', async () => {
+  let finish: (value: Response) => void = () => undefined;
+  const write = () => new Promise<Response>(resolve => { finish = resolve; });
+  setup({ role: 'lecturer', write });
+  fireEvent.click(await screen.findByRole('button', { name: 'Nguyễn An' }));
+  fireEvent.change(await screen.findByLabelText('Nhận xét'), { target: { value: 'Bản A' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }));
+  await waitFor(() => expect(screen.getByLabelText('Nhận xét')).toBeDisabled());
+  cleanup(); // Meanwhile a colleague saved B; the lecturer takes B as the base and types A again.
+  setup({ role: 'lecturer', revisions: () => [{ ...grade, revision_id: 'g9', revision_no: 2, comment: 'Bản B' }] });
+  fireEvent.click(await screen.findByRole('button', { name: 'Dùng bản mới nhất' }));
+  fireEvent.change(screen.getByLabelText('Nhận xét'), { target: { value: 'Bản A' } });
+  finish(response({ ...grade, revision_id: 'g2', revision_no: 2, comment: 'Bản A' }));
+  await new Promise(resolve => setTimeout(resolve, 20));
+  expect(JSON.parse(sessionStorage.getItem('dutlearn:draft:u1:grade:v1')!).comment).toBe('Bản A');
+});

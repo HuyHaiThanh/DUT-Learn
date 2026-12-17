@@ -357,3 +357,21 @@ it.each([[503, true], [403, false]] as const)('nạp lại lỗi %s: giữ câu 
   else expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   focusManager.setFocused(undefined);
 });
+
+it('mất quyền rồi lỗi máy chủ vẫn ẩn danh sách cũ', async () => {
+  const mock = setup('lecturer', [lecturer]);
+  await screen.findByRole('button', { name: 'Sửa' });
+  const refetchWith = async (status: number) => {
+    const before = mock.mock.calls.length;
+    mock.mockImplementation(async () => response({ error: { code: 'x', message: 'Lỗi.' } }, status));
+    act(() => { focusManager.setFocused(false); focusManager.setFocused(true); });
+    await waitFor(() => expect(mock.mock.calls.length).toBeGreaterThan(before));
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Thử lại' }).length).toBeGreaterThan(0));
+  };
+  await refetchWith(403);
+  expect(screen.queryByRole('button', { name: 'Sửa' })).not.toBeInTheDocument();
+  await refetchWith(503);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  expect(screen.queryByRole('button', { name: 'Sửa' })).not.toBeInTheDocument();
+  focusManager.setFocused(undefined);
+});
