@@ -176,7 +176,7 @@ def main() -> None:
         text=True,
     ).stdout.strip()
     dirty = subprocess.run(
-        ["git", "status", "--porcelain"],
+        ["git", "status", "--porcelain", "--untracked-files=no"],
         cwd=ROOT,
         check=True,
         capture_output=True,
@@ -191,6 +191,7 @@ def main() -> None:
         cases_sha256=hashlib.sha256(CASES.read_bytes()).hexdigest(),
         started_at=started.isoformat(),
         base_url=args.base_url,
+        cases_snapshot="cases_snapshot.json",
     )
     with httpx.Client(
         base_url=args.base_url.rstrip("/"),
@@ -204,6 +205,9 @@ def main() -> None:
         ).raise_for_status()
         output.mkdir(parents=True, exist_ok=False)
         write_judge(output / "judge.md", cases)
+        # Keep the exact case file next to the results; git_commit only names the
+        # runner's checkout, which must be the one serving the API at base_url.
+        (output / "cases_snapshot.json").write_bytes(CASES.read_bytes())
         metadata_path = output / "run.json"
         metadata_path.write_text(
             json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8"

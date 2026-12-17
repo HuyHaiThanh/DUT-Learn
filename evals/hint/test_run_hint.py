@@ -147,7 +147,7 @@ class HintRunnerTests(unittest.TestCase):
                         SimpleNamespace(stdout="abc123\n"),
                         SimpleNamespace(stdout=" M synthetic.py\n"),
                     ],
-                ),
+                ) as git_run,
                 patch.object(run_hint.httpx, "Client", return_value=client),
                 redirect_stdout(io.StringIO()),
             ):
@@ -164,6 +164,9 @@ class HintRunnerTests(unittest.TestCase):
                 metadata["cases_sha256"], hashlib.sha256(CASES.read_bytes()).hexdigest()
             )
             self.assertEqual(metadata["counts"]["total"], 20)
+            self.assertEqual(metadata["cases_snapshot"], "cases_snapshot.json")
+            self.assertEqual((output / "cases_snapshot.json").read_bytes(), CASES.read_bytes())
+            self.assertIn("--untracked-files=no", git_run.call_args_list[1].args[0])
             self.assertEqual(len(calls), 21)
             for file in output.iterdir():
                 content = file.read_text(encoding="utf-8")
