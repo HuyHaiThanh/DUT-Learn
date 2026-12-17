@@ -477,6 +477,16 @@ def test_i4_external_transaction_during_generation(tutor, test_engine, change, m
         )
 
 
+@pytest.mark.parametrize("cited", [False, True])
+def test_history_keeps_limitation_of_uncited_answer(tutor, cited):
+    tutor.fake.response = "Nội dung [1]." if cited else "Nội dung không dẫn nguồn."
+    asked = tutor.post().json()
+    assert asked["status"] == "ok" and (asked["limitation"] is None) == cited
+    assistant = tutor.messages(asked["session_id"]).json()[1]
+    assert assistant["limitation"] == asked["limitation"]
+    assert assistant["content"] == asked["answer"] and bool(assistant["citations"]) == cited
+
+
 @pytest.mark.parametrize("lecturer", [False, True])
 def test_history_after_withdrawal(tutor, lecturer):
     tutor.actor[0] = int(lecturer)

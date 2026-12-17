@@ -437,6 +437,7 @@ def list_messages(db: Session, user: User, session_id: UUID) -> list[MessageResp
             and student
             and (message.asker_role != "student" or not source_ids[message.id] <= valid)
         )
+        citations = [] if withdrawn else by_message.get(message.id, [])
         response.append(
             MessageResponse(
                 id=message.id,
@@ -447,10 +448,15 @@ def list_messages(db: Session, user: User, session_id: UUID) -> list[MessageResp
                 status="source_withdrawn" if withdrawn else message.status,
                 error_code=message.error_code,
                 created_at=message.created_at,
-                citations=[]
-                if withdrawn
-                else [_citation_view(*row) for row in by_message.get(message.id, [])],
+                citations=[_citation_view(*row) for row in citations],
                 notice=WITHDRAWN if withdrawn else None,
+                # Same rule as when answering: an ok answer with no valid citation.
+                limitation=LIMITATION
+                if message.role == "assistant"
+                and not withdrawn
+                and message.status == "ok"
+                and not citations
+                else None,
             )
         )
     return response

@@ -67,6 +67,7 @@ class MessageResponse(BaseModel):
     citations: list[CitationResponse]
     notice: str | None = None
     model: str | None = None
+    limitation: str | None = None
 
 
 class CitationOpenResponse(BaseModel):
