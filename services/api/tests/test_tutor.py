@@ -685,7 +685,7 @@ def test_migration_roundtrip(test_engine):
             if c["name"] == "source_version_ids"
         )
         assert not sources["nullable"] and "{}" in sources["default"]
-        command.downgrade(config, "-1")
+        command.downgrade(config, "0007_chat_message_asker_role")
         assert "source_version_ids" not in {
             c["name"] for c in inspect(connection).get_columns("chat_messages", schema=schema)
         }
