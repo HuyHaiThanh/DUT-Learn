@@ -395,6 +395,9 @@ it('lỗi máy chủ khi nạp lại giữ trang lớp đang mở và báo mất
   await refocus(api);
   expect(screen.getByRole('heading', { name: 'Kỹ thuật lập trình' })).toBeInTheDocument();
   expect(await screen.findAllByText(/Mất kết nối máy chủ/)).toHaveLength(1);
+  api.mockImplementation(ok); // The server is back: one retry clears both failed queries.
+  fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
+  await waitFor(() => expect(screen.queryByText(/Mất kết nối máy chủ/)).not.toBeInTheDocument());
   focusManager.setFocused(undefined);
 });
 
