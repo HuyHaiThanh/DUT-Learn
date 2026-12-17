@@ -140,7 +140,7 @@ def endpoints(data, id, version, revision):
         ("GET", f"/assignments/{id}/submissions", None),
         ("GET", f"/submission-versions/{version}", None),
         ("POST", f"/submission-versions/{version}/grades", {"grade": 5}),
-        ("POST", f"/grade-revisions/{revision}/publish", None),
+        ("POST", f"/grade-revisions/{revision}/publish", {"grade": 5}),
     ]
 
 
@@ -160,9 +160,17 @@ def test_full_flow(db_client, data):
     me = f"/api/assignments/{id}/submissions/me"
     assert [v["grade"] for v in db_client.get(me).json()] == [None, None]
     auth(db_client, data, "lecturer")
-    published = write(db_client, "POST", f"/grade-revisions/{draft['revision_id']}/publish")
+    publish = f"/grade-revisions/{draft['revision_id']}/publish"
+    # The lecturer reviewed 7.25 but another tab saved 8 on the same draft: refuse.
+    stale = write(db_client, "POST", publish, {"grade": 7.25, "comment": "Good"}, expected=409)
+    assert stale["error"]["code"] == "grade_changed"
+    assert (
+        write(db_client, "POST", publish, {"grade": 8, "comment": "Good"}, 409)["error"]["code"]
+        == "grade_changed"
+    )
+    published = write(db_client, "POST", publish, {"grade": "8.00", "comment": "Better"})
     assert published["published_at"] and published["published_by"]
-    write(db_client, "POST", f"/grade-revisions/{draft['revision_id']}/publish", expected=409)
+    write(db_client, "POST", publish, {"grade": 8, "comment": "Better"}, expected=409)
     write(db_client, "PATCH", f"/assignments/{id}", {"criteria": "New criteria"})
     revision = write(db_client, "POST", path, {"grade": 9, "comment": "Revised"})
     assert revision["revision_no"] == 2 and revision["criteria_snapshot"] == "New criteria"
@@ -174,7 +182,12 @@ def test_full_flow(db_client, data):
     assert own[1]["grade"]["revision_id"] == draft["revision_id"]
     assert "criteria_snapshot" not in own[1]["grade"]
     auth(db_client, data, "lecturer")
-    write(db_client, "POST", f"/grade-revisions/{revision['revision_id']}/publish")
+    write(
+        db_client,
+        "POST",
+        f"/grade-revisions/{revision['revision_id']}/publish",
+        {"grade": 9, "comment": "Revised"},
+    )
     roster = db_client.get(f"/api/assignments/{id}/submissions").json()
     assert [s["student"]["full_name"] for s in roster] == ["student", "student_b", "unsubmitted"]
     assert roster[-1]["versions"] == []
@@ -220,7 +233,7 @@ def test_draft_refreshes_criteria_snapshot(db_client, data):
     write(db_client, "PATCH", f"/assignments/{id}", {"criteria": "Updated criteria"})
     saved = write(db_client, "POST", f"/submission-versions/{version}/grades", {"grade": 8.5})
     assert saved["revision_id"] == revision
-    published = write(db_client, "POST", f"/grade-revisions/{revision}/publish")
+    published = write(db_client, "POST", f"/grade-revisions/{revision}/publish", {"grade": 8.5})
     assert published["criteria_snapshot"] == "Updated criteria"
     write(db_client, "PATCH", f"/assignments/{id}", {"criteria": "Later criteria"})
     write(db_client, "POST", f"/submission-versions/{version}/grades", {"grade": 9})

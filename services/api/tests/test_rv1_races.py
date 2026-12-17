@@ -16,7 +16,7 @@ from app.admin import service as admin
 from app.admin.schemas import ClassUpdate, MemberUpdate, UserUpdate
 from app.assignments import service as assignments
 from app.assignments.models import Assignment, GradeRevision, Submission, SubmissionVersion
-from app.assignments.schemas import GradeCreate
+from app.assignments.schemas import GradeCreate, GradePublish
 from app.auth.models import User
 from app.courses.models import Class, ClassMember
 from app.materials.models import Material, MaterialVersion
@@ -491,7 +491,9 @@ def test_stale_lecturer_rejected_on_every_write(tutor, test_engine, tmp_path, op
         elif operation == "save_grade":
             assignments.save_grade(db, actor, version.id, GradeCreate(grade=8))
         elif operation == "publish_grade":
-            assignments.publish_grade(db, actor, grade.id)
+            assignments.publish_grade(
+                db, actor, grade.id, GradePublish(grade=grade.grade, comment=grade.comment)
+            )
         else:
             generate_questions(
                 db,

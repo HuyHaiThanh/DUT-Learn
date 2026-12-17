@@ -20,6 +20,7 @@ from app.assignments.schemas import (
     AssignmentCreate,
     AssignmentUpdate,
     GradeCreate,
+    GradePublish,
     SubmissionCreate,
 )
 from app.auth.models import User
@@ -318,7 +319,12 @@ def seed_assignments(
                     ),
                 )
                 if index == 0 or account == "sv.thao":
-                    assignments.publish_grade(db, lecturer, grade["revision_id"])
+                    assignments.publish_grade(
+                        db,
+                        lecturer,
+                        grade["revision_id"],
+                        GradePublish(grade=grade["grade"], comment=grade["comment"]),
+                    )
             else:
                 history = assignments.revisions(db, version_id)
                 if (
@@ -328,7 +334,12 @@ def seed_assignments(
                     and history[0].grade == Decimal(score)
                     and history[0].comment == "Bài làm rõ ràng, cần chú ý điều kiện đầu vào."
                 ):
-                    assignments.publish_grade(db, lecturer, history[-1].id)
+                    assignments.publish_grade(
+                        db,
+                        lecturer,
+                        history[-1].id,
+                        GradePublish(grade=history[-1].grade, comment=history[-1].comment),
+                    )
         if index == 0 and item.status == "published":
             assignments.update_assignment(db, lecturer, item.id, AssignmentUpdate(status="closed"))
 

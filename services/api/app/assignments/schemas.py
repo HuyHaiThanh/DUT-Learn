@@ -46,6 +46,12 @@ class SubmissionCreate(BaseModel):
     idempotency_key: str = Field(min_length=8, max_length=100)
 
 
+class GradePublish(BaseModel):
+    # The grade and comment the lecturer reviewed; publishing anything else is refused.
+    grade: Decimal | None = Field(default=None, ge=0, le=10, decimal_places=2)
+    comment: str = Field(default="", max_length=5000)
+
+
 class GradeCreate(BaseModel):
     grade: Decimal | None = Field(default=None, ge=0, le=10, decimal_places=2)
     comment: str = Field(default="", max_length=5000)

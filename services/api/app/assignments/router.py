@@ -12,6 +12,7 @@ from app.assignments.schemas import (
     AssignmentResponse,
     AssignmentUpdate,
     GradeCreate,
+    GradePublish,
     SubmissionCreate,
 )
 from app.auth.models import User
@@ -152,6 +153,9 @@ def save_grade(
 
 @router.post("/grade-revisions/{id}/publish")
 def publish_grade(
-    id: UUID, db: Session = Depends(get_db), user: User = Depends(get_current_user)
+    id: UUID,
+    body: GradePublish,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
-    return service.publish_grade(db, user, id)
+    return service.publish_grade(db, user, id, body)

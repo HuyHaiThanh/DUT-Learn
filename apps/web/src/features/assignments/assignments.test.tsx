@@ -137,6 +137,9 @@ it('requires confirmation before publishing a grade and allows cancellation', as
   dialog = screen.getByRole('dialog');
   fireEvent.click(within(dialog).getByRole('button', { name: 'Xác nhận' }));
   await waitFor(() => expect(mock.mock.calls.some(([path, init]) => path === '/api/grade-revisions/g1/publish' && init?.method === 'POST')).toBe(true));
+  // The server compares these with the saved draft, so a stale view cannot publish another grade.
+  const [, init] = mock.mock.calls.find(([path]) => path === '/api/grade-revisions/g1/publish')!;
+  expect(JSON.parse(String(init?.body))).toEqual({ grade: 8.25, comment: 'Nhận xét nháp' });
 });
 
 it('hides submission controls when closed', async () => {

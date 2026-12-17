@@ -45,7 +45,8 @@ export function useRefresh() {
 export function Confirm({ label, description, action, disabled = false, primary = false }: { label: string; description: string; action: () => Promise<unknown>; disabled?: boolean; primary?: boolean }) {
   const [open, setOpen] = useState(false);
   const refresh = useRefresh();
-  const mutation = useMutation({ mutationFn: action, onSuccess: async () => { await refresh(); setOpen(false); } });
+  // A refused action (e.g. 409 after another tab changed the data) still refreshes what is shown.
+  const mutation = useMutation({ mutationFn: action, onSuccess: async () => { await refresh(); setOpen(false); }, onError: () => { void refresh(); } });
   return <><Dialog title={label} description={description} trigger={<Button variant={primary ? 'default' : 'outline'} disabled={disabled}>{label}</Button>} open={open} onOpenChange={next => { setOpen(next); mutation.reset(); }} pending={mutation.isPending} focusCancel>
     <ErrorMessage error={mutation.error} /><Button disabled={mutation.isPending} onClick={() => mutation.mutate()}>{mutation.isPending ? 'Đang gửi…' : 'Xác nhận'}</Button>
   </Dialog>{mutation.isSuccess && <p role="status">Đã lưu thay đổi.</p>}</>;

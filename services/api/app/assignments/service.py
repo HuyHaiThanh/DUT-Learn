@@ -14,6 +14,7 @@ from app.assignments.schemas import (
     AssignmentResponse,
     AssignmentUpdate,
     GradeCreate,
+    GradePublish,
     SubmissionCreate,
 )
 from app.auth.models import User
@@ -323,7 +324,7 @@ def update_assignment(
     return summary(db, user, item)
 
 
-def publish_grade(db: Session, user: User, id: UUID) -> dict[str, Any]:
+def publish_grade(db: Session, user: User, id: UUID, body: GradePublish) -> dict[str, Any]:
     revision = db.get(GradeRevision, id)
     if revision is None:
         raise HTTPException(404)
@@ -332,6 +333,14 @@ def publish_grade(db: Session, user: User, id: UUID) -> dict[str, Any]:
     db.refresh(revision)
     if revision.status != "draft":
         raise APIError(409, "invalid_transition", "Bản chấm đã được công bố.")
+    # version_access holds the submission version FOR UPDATE, so this compares
+    # against the latest saved draft, not a copy that another tab edited.
+    if revision.grade != body.grade or revision.comment != body.comment:
+        raise APIError(
+            409,
+            "grade_changed",
+            "Bản chấm vừa được sửa ở nơi khác. Hãy xem lại điểm và nhận xét trước khi công bố.",
+        )
     revision.status = "published"
     revision.published_at = datetime.now(UTC)
     revision.published_by = user.id
