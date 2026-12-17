@@ -212,16 +212,25 @@ class HybridRetriever(DenseRetriever):
         scope_key = "lecturer" if role == "lecturer" else "student"
 
         def build(source: Select[Chunk] = scope) -> tuple[BM25Index, list[UUID]]:
-            fetched = db.execute(
-                source.add_columns(Material.id).order_by(Chunk.version_id, Chunk.ordinal)
-            )
-            rows: list[tuple[Chunk, UUID]] = [(row[0], row[1]) for row in fetched]
-            index = BM25Index([c.text for c, _ in rows])
+            # Lexical scoring needs text and citation metadata only; skip the
+            # embedding column, which dominates the row size on a cache miss.
+            rows = db.execute(
+                source.with_only_columns(
+                    Chunk.id,
+                    Chunk.version_id,
+                    Chunk.ordinal,
+                    Material.id,
+                    Chunk.page_index,
+                    Chunk.page_index_end,
+                    Chunk.text,
+                ).order_by(Chunk.version_id, Chunk.ordinal)
+            ).all()
+            index = BM25Index([text for *_, text in rows])
             index.metadata = {
-                c.id: (c.version_id, c.ordinal, mid, c.page_index, c.page_index_end)
-                for c, mid in rows
+                cid: (version_id, ordinal, mid, start, end)
+                for cid, version_id, ordinal, mid, start, end, _ in rows
             }
-            return index, [c.id for c, _ in rows]
+            return index, [row[0] for row in rows]
 
         # Do not populate a shared cache with a deliberately narrowed empty scope.
         if role is None or (asker_role is not None and role != asker_role) or version is None:

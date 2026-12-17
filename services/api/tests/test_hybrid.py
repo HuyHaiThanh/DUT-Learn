@@ -5,6 +5,7 @@ from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
+from query_count import count_queries
 from sqlalchemy import select
 from test_retrieval import world as world
 from test_retrieval_cli import StubRetriever, hit, result
@@ -263,6 +264,19 @@ def test_cache_versions_and_stale_recheck(world):
     assert result.hits[0].bm25_score is not None
     new.status = "revoked"  # Deliberately violate content_version invalidation.
     assert retrieve(world).hits == []
+
+
+def test_cache_miss_build_skips_embeddings(world):
+    db, _, _, material = world
+    _, _, chunk = material()
+    chunk.text = "needle"
+    db.flush()
+    with count_queries(db.get_bind()) as counter:
+        result = retrieve(world)
+    assert [h.chunk_id for h in result.hits] == [chunk.id]
+    lexical = [s for s in counter.statements if "chunks.text" in s and "<=>" not in s]
+    assert len(lexical) == 1
+    assert "chunks.embedding" not in lexical[0]
 
 
 def test_recheck_does_not_refill(world, monkeypatch):
