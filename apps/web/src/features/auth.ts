@@ -3,7 +3,9 @@ import { apiFetch, ApiError } from '@/api/client';
 import type { Me } from '@/api/types';
 
 export function useMe() {
-  return useQuery({ queryKey: ['me'], queryFn: () => apiFetch<Me>('/auth/me'), retry: false });
+  // The error screen itself uses this query (RetryError). Retrying on mount would refetch, turn
+  // the query back to pending, unmount that screen and mount it again: a request storm.
+  return useQuery({ queryKey: ['me'], queryFn: () => apiFetch<Me>('/auth/me'), retry: false, retryOnMount: false });
 }
 export function isUnauthorized(error: unknown) { return error instanceof ApiError && error.status === 401; }
 export function homePath(me: Me) {

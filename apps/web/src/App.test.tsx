@@ -415,3 +415,16 @@ it('lớp đã mất quyền vẫn ẩn khi lần nạp sau lỗi máy chủ', a
   expect(screen.queryByRole('heading', { name: 'Kỹ thuật lập trình' })).not.toBeInTheDocument();
   focusManager.setFocused(undefined);
 });
+
+it('máy chủ lỗi khi tải tài khoản lần đầu không gọi lại liên tục', async () => {
+  const api = vi.fn(async () => response({ error: { code: 'x', message: 'Lỗi.' } }, 503));
+  vi.stubGlobal('fetch', api);
+  mount('/hoc');
+  expect(await screen.findByText('Không thể tải tài khoản')).toBeInTheDocument();
+  await new Promise(resolve => setTimeout(resolve, 200));
+  expect(api.mock.calls.filter(([path]) => path === '/api/auth/me')).toHaveLength(1);
+  fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
+  await waitFor(() => expect(api.mock.calls.filter(([path]) => path === '/api/auth/me')).toHaveLength(2));
+  await new Promise(resolve => setTimeout(resolve, 200));
+  expect(api.mock.calls.filter(([path]) => path === '/api/auth/me')).toHaveLength(2);
+});
