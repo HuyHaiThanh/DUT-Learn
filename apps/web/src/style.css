@@ -345,6 +345,8 @@ input[aria-invalid="true"] { border: 2px solid var(--danger); }
 .material-read { padding: 10px 16px; border: 1px solid var(--line-2); border-radius: 12px; font-weight: 700; }
 .material-status { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 700; border-radius: 999px; padding: 4px 10px; }
 .material-status .icon { width: 16px; height: 16px; }
+.draft-lesson-note { display: flex; align-items: flex-start; gap: 8px; color: var(--warn); background: var(--warn-soft); border-radius: 8px; padding: 8px 10px; }
+.draft-lesson-note .icon { flex-shrink: 0; width: 16px; height: 16px; margin-top: 2px; }
 .quality-report { background: var(--sky-2); border: 0; border-radius: var(--r-md); padding: 16px; }
 .admin-select, .material-fields select { border-radius: 12px; }
 .status-failed, .status-revoked { color: var(--bad); background: var(--bad-soft); }
