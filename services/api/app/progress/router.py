@@ -8,7 +8,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.auth.models import User
-from app.courses.locking import lock_reader
+from app.courses.locking import lock_actor
 from app.courses.models import Class, ClassMember, Course
 from app.db import get_db
 from app.deps import class_role, require_class_lecturer, require_class_member, require_user
@@ -92,6 +92,11 @@ class ContinueResponse(PositionInput):
 def save_position(
     data: PositionInput, db: Session = Depends(get_db), user: User = Depends(require_user)
 ) -> Response:
+    # Lock order (RV38): class, material, version, membership, account. Publication
+    # takes the class before the material, so the class must come first here too.
+    class_id = db.scalar(select(Material.class_id).where(Material.id == data.material_id))
+    if class_id is not None:
+        db.execute(select(Class.id).where(Class.id == class_id).with_for_update(read=True))
     # Shared locks keep publication/revocation from changing the source before commit.
     material = db.scalar(
         select(Material).where(Material.id == data.material_id).with_for_update(read=True)
@@ -104,7 +109,12 @@ def save_position(
     if material is not None:
         # Hold the reader's access through commit (RV38, I1): removal, closure and
         # deactivation wait for these locks, so the check below stays current.
-        lock_reader(db, user, material.class_id)
+        db.execute(
+            select(ClassMember.id)
+            .where(ClassMember.class_id == material.class_id, ClassMember.user_id == user.id)
+            .with_for_update(read=True)
+        )
+        lock_actor(db, user)
     if (
         material is None
         or version is None

@@ -28,17 +28,20 @@ def receive_event(db: Session, user: User, data: EventInput) -> None:
     # Serialize retries with FOR NO KEY UPDATE (key_share=True, read=False in
     # SQLAlchemy). Unlike FOR UPDATE it permits the FK KEY SHARE locks taken by
     # audit_events -> users, avoiding a lock upgrade deadlock with admin requests.
+    # Membership before the account: admin membership writers hold the member
+    # row, then share-lock their own account (recheck_admin), so an admin who is
+    # also a class member must not hold the account while waiting for it.
+    db.execute(
+        select(ClassMember.id)
+        .where(ClassMember.class_id == data.class_id, ClassMember.user_id == user.id)
+        .with_for_update(read=True)
+    )
     db.execute(select(User.id).where(User.id == user.id).with_for_update(key_share=True))
     # Validate under the locks, held through commit (RV38, I1): deactivation waits
     # for the account lock, removal and role changes for the membership lock, and
     # class status changes for the class lock, so the reads below stay current.
     if not db.scalar(select(User.is_active).where(User.id == user.id)):
         raise HTTPException(403)
-    db.execute(
-        select(ClassMember.id)
-        .where(ClassMember.class_id == data.class_id, ClassMember.user_id == user.id)
-        .with_for_update(read=True)
-    )
     require_class_member(data.class_id, db, user)
     ref_type = "material"
     valid = False

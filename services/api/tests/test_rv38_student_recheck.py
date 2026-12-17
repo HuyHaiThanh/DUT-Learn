@@ -196,10 +196,16 @@ def test_reading_writes_recheck_after_wait(tutor, test_engine, operation, loss, 
 
     with Session(test_engine) as blocker, ThreadPoolExecutor(max_workers=1) as pool:
         blocker.execute(text("SET LOCAL lock_timeout = '10s'"))
-        # Admin closure locks the class; deactivation the account. Hold the row the
-        # real admin write would hold, so the writer waits behind it.
+        # Hold the row the real admin write holds (class for closure, membership for
+        # removal, account for deactivation), so the writer waits behind it.
         if loss == "closed":
             held = blocker.scalar(select(Class).where(Class.id == class_id).with_for_update())
+        elif loss == "removed":
+            held = blocker.scalar(
+                select(ClassMember)
+                .where(ClassMember.class_id == class_id, ClassMember.user_id == student_id)
+                .with_for_update()
+            )
         else:
             held = blocker.scalar(select(User).where(User.id == student_id).with_for_update())
         job = pool.submit(writer)
@@ -211,16 +217,122 @@ def test_reading_writes_recheck_after_wait(tutor, test_engine, operation, loss, 
             elif loss == "closed":
                 held.status = "closed"
             else:
-                blocker.delete(
-                    blocker.scalar(
-                        select(ClassMember).where(
-                            ClassMember.class_id == class_id, ClassMember.user_id == student_id
-                        )
-                    )
-                )
+                blocker.delete(held)
             blocker.commit()
         finally:
             blocker.rollback()
         assert job.result(timeout=15) == expected
     db.expire_all()
     assert snapshot() == before
+
+
+def test_event_and_admin_removing_own_membership_do_not_deadlock(tutor, test_engine, monkeypatch):
+    """Admin membership writers hold the member row, then share-lock their account."""
+    from app.admin import router as admin_router
+    from app.admin import service as admin
+    from app.progress import service as progress
+    from app.progress.schemas import EventInput
+
+    admin_id, class_id = tutor.users[4].id, tutor.classes[0].id
+    material_id = tutor.materials[0].id
+    tutor.db.add(ClassMember(class_id=class_id, user_id=admin_id, role="student"))
+    tutor.db.commit()
+    ready, pids = Barrier(2), []
+    original = admin.recheck_admin
+
+    def after_member_lock(db, actor):
+        ready.wait(timeout=10)
+        wait_for_blocked(db, pids[0])
+        original(db, actor)
+
+    monkeypatch.setattr(admin, "recheck_admin", after_member_lock)
+
+    def event():
+        with Session(test_engine) as db:
+            db.execute(text("SET LOCAL lock_timeout = '10s'"))
+            pids.append(db.scalar(text("SELECT pg_backend_pid()")))
+            actor = db.get(User, admin_id)
+            ready.wait(timeout=10)
+            try:
+                progress.receive_event(
+                    db,
+                    actor,
+                    EventInput(class_id=class_id, type="material_opened", ref_id=material_id),
+                )
+            except HTTPException as error:
+                return error.status_code
+            return 204
+
+    with Session(test_engine) as db, ThreadPoolExecutor(max_workers=1) as pool:
+        db.execute(text("SET LOCAL lock_timeout = '10s'"))
+        job = pool.submit(event)
+        admin_router.delete_member(class_id, admin_id, db, db.get(User, admin_id))
+        assert job.result(timeout=15) == 404
+    tutor.db.expire_all()
+    assert (
+        tutor.db.scalar(
+            select(ClassMember.id).where(
+                ClassMember.class_id == class_id, ClassMember.user_id == admin_id
+            )
+        )
+        is None
+    )
+
+
+def test_reading_position_and_publication_do_not_deadlock(tutor, test_engine, monkeypatch):
+    """Publication locks the class before the material; saving a position must too."""
+    from app.materials import publication
+    from app.materials.models import MaterialVersion
+    from app.progress.router import PositionInput, save_position
+
+    student_id, lecturer_id = tutor.users[0].id, tutor.users[1].id
+    material_id, old_id = tutor.materials[0].id, tutor.versions[0].id
+    tutor.versions[0].page_count = 3
+    new = MaterialVersion(
+        material_id=material_id,
+        version_no=2,
+        status="ready",
+        storage_key="synthetic-2.txt",
+        checksum_sha256="1" * 64,
+        created_by=lecturer_id,
+        page_count=3,
+    )
+    tutor.db.add(new)
+    tutor.db.commit()
+    new_id = new.id
+    ready, pids = Barrier(2), []
+    original = publication.lock_material
+
+    def after_class_lock(db, user, material_id):
+        ready.wait(timeout=10)
+        wait_for_blocked(db, pids[0])
+        return original(db, user, material_id)
+
+    monkeypatch.setattr(publication, "lock_material", after_class_lock)
+
+    def reader():
+        with Session(test_engine) as db:
+            db.execute(text("SET LOCAL lock_timeout = '10s'"))
+            pids.append(db.scalar(text("SELECT pg_backend_pid()")))
+            actor = db.get(User, student_id)
+            ready.wait(timeout=10)
+            try:
+                save_position(
+                    PositionInput(material_id=material_id, version_id=old_id, page_index=1),
+                    db,
+                    actor,
+                )
+            except HTTPException as error:
+                return error.status_code
+            return 204
+
+    with Session(test_engine) as db, ThreadPoolExecutor(max_workers=1) as pool:
+        db.execute(text("SET LOCAL lock_timeout = '10s'"))
+        job = pool.submit(reader)
+        publication.change_publication(
+            db, db.get(User, lecturer_id), db.get(MaterialVersion, new_id), publish=True
+        )
+        # The old version was superseded while the reader waited for the class.
+        assert job.result(timeout=15) == 404
+    tutor.db.expire_all()
+    assert tutor.db.get(MaterialVersion, new_id).status == "published"
