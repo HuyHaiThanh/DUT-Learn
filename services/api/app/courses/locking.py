@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.auth.models import User
-from app.courses.models import ClassMember
+from app.courses.models import Class, ClassMember
 from app.deps import ClassRole, require_class_lecturer, require_class_member
 
 
@@ -27,6 +27,26 @@ def recheck_admin(db: Session, user: User) -> None:
     # Check the row read under the shared lock: the caller's instance may belong
     # to another session (tests) or carry stale attributes.
     if lock_actor(db, user).system_role != "admin":
+        raise HTTPException(403)
+
+
+def recheck_student(db: Session, user: User, class_id: UUID) -> None:
+    """Re-read a student's access under shared locks held through commit.
+
+    Same order as tutor answers: account, class, membership. Deactivation, class
+    status changes and membership removal wait for these locks, so a student
+    write commits only while the account, open class and enrolment still stand.
+    """
+    lock_actor(db, user)
+    status = db.scalar(select(Class.status).where(Class.id == class_id).with_for_update(read=True))
+    role = db.scalar(
+        select(ClassMember.role)
+        .where(ClassMember.class_id == class_id, ClassMember.user_id == user.id)
+        .with_for_update(read=True)
+    )
+    if role is None or status != "open":
+        raise HTTPException(404)
+    if role != "student":
         raise HTTPException(403)
 
 

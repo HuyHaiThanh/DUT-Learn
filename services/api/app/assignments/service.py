@@ -18,7 +18,7 @@ from app.assignments.schemas import (
     SubmissionCreate,
 )
 from app.auth.models import User
-from app.courses.locking import recheck_class_role
+from app.courses.locking import recheck_class_role, recheck_student
 from app.courses.models import Class, ClassMember, Lesson
 from app.deps import ClassRole, class_role, require_class_member
 from app.errors import APIError
@@ -158,6 +158,7 @@ def revision_batches(
 
 
 def submit(db: Session, user: User, item: Assignment, body: SubmissionCreate) -> dict[str, Any]:
+    recheck_student(db, user, item.class_id)
     payload = {"assignment_id": str(item.id), "content": body.content}
     existing = idempotency.find(db, user.id, "submission", body.idempotency_key, payload)
     if existing:

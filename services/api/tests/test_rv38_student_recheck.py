@@ -1,0 +1,146 @@
+"""RV38: student writes re-check access under locks held through commit (I1)."""
+
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
+import pytest
+from fastapi import HTTPException
+from sqlalchemy import select, text
+from sqlalchemy.orm import Session
+from test_practice import MCQ
+from test_rv1_races import wait_for_blocked
+from test_tutor import tutor as tutor
+
+from app.assignments import service as assignments
+from app.assignments.models import Assignment, SubmissionVersion
+from app.assignments.schemas import SubmissionCreate
+from app.auth.models import User
+from app.courses.models import Class, ClassMember
+from app.practice import service as practice
+from app.practice.models import PracticeAttempt, PracticeQuestion
+from app.practice.schemas import AttemptCreate
+from app.progress.models import LearningEvent
+
+
+def published_question(world) -> PracticeQuestion:
+    question = PracticeQuestion(
+        **MCQ,
+        class_id=world.classes[0].id,
+        created_by=world.users[1].id,
+        origin="lecturer",
+        status="published",
+    )
+    world.db.add(question)
+    world.db.commit()
+    return question
+
+
+@pytest.mark.parametrize("operation", ["practice", "submission"])
+@pytest.mark.parametrize("loss, expected", [("removed", 404), ("closed", 404), ("inactive", 403)])
+def test_student_write_rechecks_after_wait(tutor, test_engine, operation, loss, expected):
+    db = tutor.db
+    student_id, class_id = tutor.users[0].id, tutor.classes[0].id
+    question = published_question(tutor)
+    item = Assignment(
+        class_id=class_id,
+        created_by=tutor.users[1].id,
+        title="Bài 1",
+        instructions="",
+        criteria="",
+        status="published",
+    )
+    db.add(item)
+    db.commit()
+    question_id, assignment_id = question.id, item.id
+    before = {
+        model: set(db.scalars(select(model.id)))
+        for model in (PracticeAttempt, SubmissionVersion, LearningEvent)
+    }
+    ready = Barrier(2)
+    pids: list[int] = []
+
+    def writer():
+        with Session(test_engine) as worker:
+            worker.execute(text("SET LOCAL lock_timeout = '10s'"))
+            pids.append(worker.scalar(text("SELECT pg_backend_pid()")))
+            actor = worker.get(User, student_id)
+            # The route dependencies (target lock + access read) run before the loss.
+            if operation == "practice":
+                target = practice.question_for_member(worker, actor, question_id)
+            else:
+                target = assignments.assignment(worker, actor, assignment_id, "student")
+            ready.wait(timeout=10)
+            try:
+                if operation == "practice":
+                    practice.submit_attempt(
+                        worker, actor, target, AttemptCreate(response="1", idempotency_key="k" * 12)
+                    )
+                else:
+                    assignments.submit(
+                        worker,
+                        actor,
+                        target,
+                        SubmissionCreate(content="Bài làm", idempotency_key="k" * 12),
+                    )
+            except HTTPException as error:
+                worker.rollback()
+                return error.status_code
+            pytest.fail("Student write committed after access loss")
+
+    with Session(test_engine) as blocker, ThreadPoolExecutor(max_workers=1) as pool:
+        blocker.execute(text("SET LOCAL lock_timeout = '10s'"))
+        # Hold the account row so the writer waits at its first re-check lock.
+        account = blocker.scalar(select(User).where(User.id == student_id).with_for_update())
+        job = pool.submit(writer)
+        try:
+            ready.wait(timeout=10)
+            wait_for_blocked(blocker, pids[0])
+            if loss == "inactive":
+                account.is_active = False
+            elif loss == "closed":
+                blocker.scalar(
+                    select(Class).where(Class.id == class_id).with_for_update()
+                ).status = "closed"
+            else:
+                blocker.delete(
+                    blocker.scalar(
+                        select(ClassMember).where(
+                            ClassMember.class_id == class_id, ClassMember.user_id == student_id
+                        )
+                    )
+                )
+            blocker.commit()
+        finally:
+            blocker.rollback()
+        assert job.result(timeout=15) == expected
+    db.expire_all()
+    for model, ids in before.items():
+        assert set(db.scalars(select(model.id))) == ids
+
+
+def test_attempt_time_is_taken_after_locks(tutor, test_engine):
+    """An attempt whose transaction began earlier but committed later is the latest."""
+    question = published_question(tutor)
+    student_id, question_id = tutor.users[0].id, question.id
+    with Session(test_engine) as early:
+        # Start the transaction (fixing PostgreSQL now()) before the other attempt.
+        early.scalar(text("SELECT now()"))
+        with Session(test_engine) as other:
+            actor = other.get(User, student_id)
+            target = practice.question_for_member(other, actor, question_id)
+            practice.submit_attempt(
+                other, actor, target, AttemptCreate(response="0", idempotency_key="a" * 12)
+            )
+        actor = early.get(User, student_id)
+        target = practice.question_for_member(early, actor, question_id)
+        practice.submit_attempt(
+            early, actor, target, AttemptCreate(response="1", idempotency_key="b" * 12)
+        )
+    db = tutor.db
+    db.expire_all()
+    rows = db.scalars(
+        select(PracticeAttempt)
+        .where(PracticeAttempt.question_id == question_id)
+        .order_by(PracticeAttempt.submitted_at, PracticeAttempt.id)
+    ).all()
+    assert [row.response for row in rows] == ["0", "1"]

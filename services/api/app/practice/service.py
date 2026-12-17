@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app import idempotency
 from app.auth.models import User
-from app.courses.locking import recheck_class_role
+from app.courses.locking import recheck_class_role, recheck_student
 from app.courses.models import Class, Lesson
 from app.deps import class_role, require_class_lecturer, require_class_member
 from app.errors import APIError
@@ -284,6 +284,7 @@ def submit_attempt(
     db: Session, user: User, question: PracticeQuestion, data: AttemptCreate
 ) -> AttemptResult:
     require_student(db, user, question)
+    recheck_student(db, user, question.class_id)
     payload = {"question_id": str(question.id), "response": data.response}
 
     def replay() -> AttemptResult | None:
@@ -320,6 +321,9 @@ def submit_attempt(
             )
         },
         is_correct=data.response == question.answer_key if question.kind == "mcq" else None,
+        # Wall-clock time once the locks are held: the column default is the
+        # transaction start, which can predate an attempt committed meanwhile.
+        submitted_at=datetime.now(UTC),
     )
     try:
         db.add(attempt)
