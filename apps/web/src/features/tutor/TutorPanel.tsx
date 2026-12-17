@@ -29,11 +29,14 @@ function errorText(error: unknown) {
   return ({ 404: 'Học liệu hoặc lớp này không còn hiệu lực với bạn (có thể vừa bị thu hồi). Hãy quay lại trang lớp.', 409: 'Học liệu vừa được thay đổi, hãy hỏi lại.', 429: 'Trợ giảng đang bận, vui lòng thử lại sau ít phút.', 503: 'Trợ giảng tạm thời không sẵn sàng.', 504: 'Trợ giảng phản hồi quá lâu, hãy thử lại.' } as Record<number, string>)[error.status] ?? 'Không thể gửi câu hỏi. Hãy thử lại.';
 }
 
-export function TutorPanel({ context, pageIndex, readingMode = 'pdf', readingMaterialId }: { context: Context; pageIndex: number; readingMode?: 'pdf' | 'text'; readingMaterialId?: string }) {
+export function TutorPanel({ context, pageIndex, readingMode = 'pdf', readingMaterialId, userId }: { context: Context; pageIndex: number; readingMode?: 'pdf' | 'text'; readingMaterialId?: string; userId?: string }) {
   const navigate = useNavigate();
   const location = useLocation();
   const id = useId();
-  const [question, setQuestion] = useState('');
+  // The question being typed survives the panel unmounting (a failed context refetch hides it).
+  const draftKey = userId ? `dutlearn:draft:${userId}:tutor:${context.material_id}` : null;
+  const [question, setQuestion] = useState(() => (draftKey && sessionStorage.getItem(draftKey)) || '');
+  useEffect(() => { if (!draftKey) return; if (question) sessionStorage.setItem(draftKey, question); else sessionStorage.removeItem(draftKey); }, [draftKey, question]);
   const [mode, setMode] = useState<'answer' | 'hint'>('answer');
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);

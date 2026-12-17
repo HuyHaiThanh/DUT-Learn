@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+﻿import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { TutorPanel } from './TutorPanel';
@@ -310,4 +310,22 @@ it('keeps live region text stable while the waiting counter advances', async () 
   await act(async () => { await vi.advanceTimersByTimeAsync(3000); });
   expect(screen.getByText('Đã chờ 3 giây')).toBeInTheDocument();
   expect(regions.map(region => region.textContent)).toEqual(text);
+});
+
+it('câu hỏi đang soạn còn khi khung trợ giảng bị gỡ rồi hiện lại, và xóa sau khi hỏi xong', async () => {
+  const { unmount } = setup();
+  unmount();
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => path.includes('/tutor/sessions?') ? response([]) : path === '/api/tutor/ask' ? response({ ...answer, message_id: 'a-draft' }) : response([])));
+  const panel = () => <MemoryRouter><TutorPanel context={{ class_id: 'c1', material_id: 'm1' }} pageIndex={0} userId="u1" /></MemoryRouter>;
+  const first = render(panel());
+  await ready();
+  type('Câu đang soạn dở');
+  expect(sessionStorage.getItem('dutlearn:draft:u1:tutor:m1')).toBe('Câu đang soạn dở');
+  first.unmount();
+  render(panel());
+  await ready();
+  expect(screen.getByLabelText('Câu hỏi cho trợ giảng')).toHaveValue('Câu đang soạn dở');
+  submit();
+  await waitFor(() => expect(sessionStorage.getItem('dutlearn:draft:u1:tutor:m1')).toBeNull());
+  sessionStorage.clear();
 });
