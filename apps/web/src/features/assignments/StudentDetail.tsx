@@ -2,7 +2,7 @@ import { StatusPill } from '@/components/StatusPill';
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useOutletContext, useParams } from 'react-router-dom';
-import { apiFetch } from '@/api/client';
+import { ApiError, apiFetch } from '@/api/client';
 import { sendEvent } from '@/features/events';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -36,15 +36,22 @@ export function StudentDetail({ item }: { item: Assignment }) {
   }, [draft.content]);
   const refresh = useRefresh();
   const query = useQuery({ queryKey: ['assignments', item.id, 'me'], queryFn: () => apiFetch<Version[]>(`/assignments/${item.id}/submissions/me`), retry: false });
-  const mutation = useMutation({ mutationFn: () => request(`/assignments/${item.id}/submissions`, { content: draft.content, idempotency_key: draft.key }),
-    onSuccess: async () => { if (storageKey) sessionStorage.removeItem(storageKey); setDraft({ content: '', key: crypto.randomUUID() }); await refresh(); } });
+  const mutation = useMutation({ mutationFn: (sent: { content: string; key: string }) => request(`/assignments/${item.id}/submissions`, { content: sent.content, idempotency_key: sent.key }),
+    // A slow success may land after the student left and started a new text: clear only what was sent.
+    onSuccess: async (_, sent) => {
+      if (storageKey && readDraft(storageKey)?.key === sent.key) sessionStorage.removeItem(storageKey);
+      setDraft(current => current.key === sent.key ? { content: '', key: crypto.randomUUID() } : current);
+      await refresh();
+    },
+    // Closed meanwhile: reload the assignment so the page stops offering submission; the draft stays stored.
+    onError: error => { if (error instanceof ApiError && error.code === 'assignment_closed') void refresh(); } });
   const { classId = '' } = useParams();
   const feedback = query.data?.flatMap(v => v.grade ? [v.grade.revision_id] : []).join(',') ?? '';
   // The server dedupes repeats, so re-sending after a refetch is harmless.
   useEffect(() => { if (classId) for (const id of feedback.split(',').filter(Boolean)) void sendEvent(classId, 'feedback_viewed', id); }, [classId, feedback]);
   return <div className="assignment-blocks">{restored && <p role="status">Đã khôi phục bài đang soạn.</p>}
     {query.isPending && <p role="status" className="state-panel loading-state"><span className="spinner" aria-hidden="true" />Đang tải…</p>}<ErrorMessage error={query.error} retry={() => void query.refetch()} />
-    {item.status === 'closed' ? <p className="state-panel">Bài tập đã đóng nộp.</p> : query.isSuccess && <section className="student-submission"><form className="admin-form" onSubmit={e => { e.preventDefault(); if (!mutation.isPending) mutation.mutate(); }}>
+    {item.status === 'closed' ? <p className="state-panel">Bài tập đã đóng nộp.</p> : query.isSuccess && <section className="student-submission"><form className="admin-form" onSubmit={e => { e.preventDefault(); if (!mutation.isPending) mutation.mutate(draft); }}>
       {/* The label doubles as the section heading so the page does not say "Bài làm" twice. */}
       <Label htmlFor="submission-content" className="section-title">Bài làm</Label><textarea id="submission-content" value={draft.content} maxLength={20000} required disabled={mutation.isPending} onChange={e => { const next = { content: e.target.value, key: crypto.randomUUID() }; if (storageKey) { if (next.content) sessionStorage.setItem(storageKey, JSON.stringify(next)); else sessionStorage.removeItem(storageKey); } setDraft(next); mutation.reset(); }} />
       <p className="metadata">{draft.content.length}/20.000</p><ErrorMessage error={mutation.error} />

@@ -213,6 +213,31 @@ it('restores a student draft and clears it after successful submission', async (
   expect(sessionStorage.getItem('dutlearn:draft:u1:a1')).toBeNull();
 });
 
+it('a late success of an earlier submission keeps the newer draft', async () => {
+  let finish!: (value: Response) => void;
+  setup({ write: () => new Promise<Response>(resolve => { finish = resolve; }) });
+  fireEvent.change(await screen.findByLabelText('Bài làm'), { target: { value: 'Bản A' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Nộp bài' }));
+  await waitFor(() => expect(finish).toBeTypeOf('function'));
+  cleanup(); // The student leaves while A is in flight, comes back and writes B.
+  setup();
+  fireEvent.change(await screen.findByLabelText('Bài làm'), { target: { value: 'Bản B' } });
+  finish(response({ version_id: 'v2' }, 201));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(JSON.parse(sessionStorage.getItem('dutlearn:draft:u1:a1') ?? 'null')?.content).toBe('Bản B');
+  expect(screen.getByLabelText('Bài làm')).toHaveValue('Bản B');
+});
+
+it('reloads the assignment when the server says it closed, keeping the draft', async () => {
+  const live = { ...item };
+  setup({ assignment: live, write: async () => { live.status = 'closed'; return response({ error: { code: 'assignment_closed', message: 'Bài tập đã đóng nộp.' } }, 409); } });
+  fireEvent.change(await screen.findByLabelText('Bài làm'), { target: { value: 'Bài làm muộn' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Nộp bài' }));
+  expect(await screen.findByText('Bài tập đã đóng nộp.', { selector: '.state-panel' })).toBeInTheDocument();
+  expect(screen.queryByLabelText('Bài làm')).not.toBeInTheDocument();
+  expect(JSON.parse(sessionStorage.getItem('dutlearn:draft:u1:a1') ?? 'null')?.content).toBe('Bài làm muộn');
+});
+
 it('keeps the student draft across remounts and warns before unloading only while it exists', async () => {
   sessionStorage.clear();
   setup();
