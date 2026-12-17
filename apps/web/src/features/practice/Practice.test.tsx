@@ -14,7 +14,7 @@ function setup(role: 'student' | 'lecturer', items: StudentQuestion[] | Lecturer
   vi.stubGlobal('fetch', mock);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   render(<QueryClientProvider client={client}><MemoryRouter>{role === 'lecturer' ? <LecturerPractice classId="c1" userId="u1" lessons={[{ id: 'l1', title: 'Bài một', position: 0, is_published: true }]} /> : <StudentPractice classId="c1" userId="u1" />}</MemoryRouter></QueryClientProvider>);
-  return mock;
+  return Object.assign(mock, { client });
 }
 afterEach(() => { vi.unstubAllGlobals(); sessionStorage.clear(); });
 
@@ -360,6 +360,7 @@ it.each([[503, true], [403, false]] as const)('nạp lại lỗi %s: giữ câu 
 
 it('mất quyền rồi lỗi máy chủ vẫn ẩn danh sách cũ', async () => {
   const mock = setup('lecturer', [lecturer]);
+  const mounted = mock;
   await screen.findByRole('button', { name: 'Sửa' });
   const refetchWith = async (status: number) => {
     const before = mock.mock.calls.length;
@@ -374,4 +375,10 @@ it('mất quyền rồi lỗi máy chủ vẫn ẩn danh sách cũ', async () =>
   await new Promise(resolve => setTimeout(resolve, 20));
   expect(screen.queryByRole('button', { name: 'Sửa' })).not.toBeInTheDocument();
   focusManager.setFocused(undefined);
+  // Leaving and coming back with the same cache still hides the rows.
+  const { client } = mounted;
+  cleanup();
+  render(<QueryClientProvider client={client}><MemoryRouter><LecturerPractice classId="c1" userId="u1" lessons={[]} /></MemoryRouter></QueryClientProvider>);
+  await new Promise(resolve => setTimeout(resolve, 20));
+  expect(screen.queryByRole('button', { name: 'Sửa' })).not.toBeInTheDocument();
 });

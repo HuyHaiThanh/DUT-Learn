@@ -90,14 +90,16 @@ function QuestionActions({ classId, question, lessons }: { classId: string; ques
   </div><PracticeError error={mutation.error} /></div>;
 }
 
+const accessLostAt = new Map<string, number>();
+
 export function LecturerPractice({ classId, userId, lessons }: { classId: string; userId: string; lessons: Lesson[] }) {
   const query = useQuery({ queryKey: ['practice', classId, userId, 'lecturer'], queryFn: () => apiFetch<LecturerQuestion[]>(`/classes/${classId}/practice?include_retired=true`), retry: false });
   // A failed background refetch keeps the list (and any open editor); losing access hides it.
   const accessLost = query.error instanceof ApiError && [401, 403, 404].includes(query.error.status);
-  // Once access was refused, cached rows stay hidden until a later load succeeds.
-  const [lostAt, setLostAt] = useState(0);
-  if (accessLost && query.errorUpdatedAt > lostAt) setLostAt(query.errorUpdatedAt);
-  const blocking = query.isError && (!query.data || accessLost || query.dataUpdatedAt < lostAt);
+  // Once access was refused, cached rows stay hidden until a later load succeeds, also after a remount.
+  const lostKey = `${classId}:${userId}`;
+  if (accessLost && query.errorUpdatedAt > (accessLostAt.get(lostKey) ?? 0)) accessLostAt.set(lostKey, query.errorUpdatedAt);
+  const blocking = query.isError && (!query.data || accessLost || query.dataUpdatedAt < (accessLostAt.get(lostKey) ?? 0));
   return <section className="practice-page"><div className="admin-heading"><h2 className="section-title">Luyện tập</h2><div className="practice-actions"><QuestionDialog classId={classId} lessons={lessons} /><GenerateDialog classId={classId} /></div></div>
     {query.isError && !blocking && <><PracticeError error={query.error} /><RetryError retry={() => void query.refetch()} /></>}
     {query.isPending ? <p role="status" className="state-panel loading-state"><span className="spinner" aria-hidden="true" />Đang tải câu luyện tập…</p> : blocking ? <><PracticeError error={query.error} /><RetryError retry={() => void query.refetch()} /></> : !query.data?.length ? <p className="state-panel">Chưa có câu luyện tập. Chọn “Thêm câu hỏi”.</p> : (['draft', 'published', 'retired'] as const).map(status => <details key={status} open={status !== 'retired'}>
