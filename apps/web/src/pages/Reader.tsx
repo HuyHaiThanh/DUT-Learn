@@ -144,7 +144,11 @@ export function Reader() {
   const tutorState = location.state as { tutorVersionId?: string; tutorPageIndex?: number } | null;
   const tutorVersionId = source?.tutorVersionId ?? tutorState?.tutorVersionId ?? versionId;
   const tutorPageIndex = tutorVersionId === versionId ? page - 1 : source?.tutorPageIndex ?? tutorState?.tutorPageIndex ?? 0;
-  const tutorContext = useQuery({ queryKey: ['reader-context', tutorVersionId], queryFn: ({ signal }) => readerContext(tutorVersionId, signal), retry: false, gcTime: 0 });
+  const tutorMaterialId = (location.state as { tutorMaterialId?: string } | null)?.tutorMaterialId;
+  // Moving to a new version of the same material keeps the tutor panel (and its draft) mounted.
+  const tutorContext = useQuery({ queryKey: ['reader-context', tutorVersionId], queryFn: ({ signal }) => readerContext(tutorVersionId, signal), retry: false, gcTime: 0, placeholderData: previous => previous && previous.material_id === tutorMaterialId ? previous : undefined });
+  const returning = useRef<AbortController | null>(null);
+  useEffect(() => () => { returning.current?.abort(); returning.current = null; }, [location.key]);
   const backTo = context.data ? `/lop/${context.data.class_id}` : me ? homePath(me) : '/';
   const openedMaterials = useRef(new Set<string>());
   useEffect(() => {
@@ -197,19 +201,26 @@ export function Reader() {
   function closeSource() { const search = new URLSearchParams(params); search.delete('hl'); setParams(search, { state: { tutorVersionId, tutorPageIndex } }); }
   async function returnToReading() {
     if (!source) { closeSource(); return; }
+    if (returning.current) return;
     const returnVersion = source.returnTo.match(/^\/doc\/([^/?#]+)/)?.[1];
-    const classId = context.data?.class_id;
+    // The tutor's context is loaded already; the cited page's may still be loading.
+    const classId = tutorContext.data?.class_id ?? context.data?.class_id;
     // A student cannot open a version replaced meanwhile (it would 404): go to the current
     // version of the same material instead. Lecturers may still read the old one.
     if (returnVersion && source.returnMaterialId && classId && me?.classes.find(c => c.class_id === classId)?.role !== 'lecturer') {
+      const controller = new AbortController(); returning.current = controller;
       try {
-        const materials = await apiFetch<{ id: string; active_version_id: string | null }[]>(`/classes/${classId}/materials`, { cache: 'no-store' });
+        const materials = await apiFetch<{ id: string; active_version_id: string | null }[]>(`/classes/${classId}/materials`, { cache: 'no-store', signal: controller.signal });
         const current = materials.find(m => m.id === source.returnMaterialId)?.active_version_id;
+        if (controller.signal.aborted) return;
         if (current && current !== returnVersion) {
-          routeNavigate(`/doc/${current}?page=1`, { state: { readerMode: source.returnMode, tutorVersionId: current, tutorPageIndex: 0, notice: REPLACED } });
+          routeNavigate(`/doc/${current}?page=1`, { state: { readerMode: source.returnMode, tutorVersionId: current, tutorPageIndex: 0, tutorMaterialId: source.returnMaterialId, notice: REPLACED } });
           return;
         }
       } catch { /* Fall back to the old place; the reader explains if it is gone. */ }
+      finally { if (returning.current === controller) returning.current = null; }
+      // The reader moved on (Back, another link) while the list was loading.
+      if (controller.signal.aborted) return;
     }
     routeNavigate(source.returnTo, { state: { readerMode: source.returnMode, tutorVersionId, tutorPageIndex } });
   }
@@ -237,7 +248,7 @@ export function Reader() {
     </header>
     {data && context.isError && <p role="alert" className="reader-notice">Không tải được ngữ cảnh trợ giảng. <Button variant="outline" onClick={() => void context.refetch()}>Thử lại trợ giảng</Button></p>}
     {positionError != null && !isUnauthorized(positionError) && <p role="status" className="reader-notice">Chưa lưu được vị trí đọc gần nhất.</p>}
-    <ReaderLayout tab={tab} setTab={setTab} assistant={tutorContext.data ? <TutorPanel key={tutorContext.data.material_id} context={tutorContext.data} pageIndex={tutorPageIndex} readingMode={viewMode} /> : undefined}>
+    <ReaderLayout tab={tab} setTab={setTab} assistant={tutorContext.data ? <TutorPanel key={tutorContext.data.material_id} context={tutorContext.data} pageIndex={tutorPageIndex} readingMode={viewMode} readingMaterialId={context.data?.material_id} /> : undefined}>
       {(highlight || source) && <div ref={sourceBar} tabIndex={-1} className="reader-source-bar" role="region" aria-label="Đang xem nguồn"><strong><Icon name="book" />Đang xem nguồn{source?.ordinal ? ` ${source.ordinal}` : ''} · trang {page}</strong><div><button onClick={() => void returnToReading()}><Icon name="history" />Về chỗ đang đọc</button><button className="source-answer-back" onClick={() => { setTab('assistant'); requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.tutor-panel textarea')?.focus({ preventScroll: true })); }}>Về câu trả lời</button><button aria-label="Đóng nguồn" onClick={closeSource}><Icon name="close" /></button></div></div>}
       {notice && !source && <p role="status" className="reader-notice"><Icon name="alert" />{notice}</p>}
       {error && <div className="state-panel"><p role="alert">Không thể tải tài liệu. Vui lòng thử lại.</p><Button onClick={() => { setPdfError(null); void query.refetch(); }}>Thử lại</Button></div>}

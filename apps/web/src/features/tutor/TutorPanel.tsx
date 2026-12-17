@@ -29,7 +29,7 @@ function errorText(error: unknown) {
   return ({ 404: 'Học liệu hoặc lớp này không còn hiệu lực với bạn (có thể vừa bị thu hồi). Hãy quay lại trang lớp.', 409: 'Học liệu vừa được thay đổi, hãy hỏi lại.', 429: 'Trợ giảng đang bận, vui lòng thử lại sau ít phút.', 503: 'Trợ giảng tạm thời không sẵn sàng.', 504: 'Trợ giảng phản hồi quá lâu, hãy thử lại.' } as Record<number, string>)[error.status] ?? 'Không thể gửi câu hỏi. Hãy thử lại.';
 }
 
-export function TutorPanel({ context, pageIndex, readingMode = 'pdf' }: { context: Context; pageIndex: number; readingMode?: 'pdf' | 'text' }) {
+export function TutorPanel({ context, pageIndex, readingMode = 'pdf', readingMaterialId }: { context: Context; pageIndex: number; readingMode?: 'pdf' | 'text'; readingMaterialId?: string }) {
   const navigate = useNavigate();
   const location = useLocation();
   const id = useId();
@@ -156,7 +156,7 @@ export function TutorPanel({ context, pageIndex, readingMode = 'pdf' }: { contex
       if (!controller.signal.aborted && currentGeneration === generation.current) {
         void sendEvent(context.class_id, 'citation_opened', citation.id); setNotice('');
         const previous = (location.state as { source?: { returnTo: string; returnMode: 'pdf' | 'text'; tutorVersionId?: string; returnMaterialId?: string } } | null)?.source;
-        navigate(`/doc/${source.version_id}?page=${source.page_index + 1}&hl=${source.char_start}-${source.char_end}`, { state: { source: { ordinal: citation.ordinal, returnTo: previous?.returnTo ?? location.pathname + location.search, returnMode: previous?.returnMode ?? readingMode, returnMaterialId: previous?.returnMaterialId ?? context.material_id, tutorPageIndex: pageIndex, tutorVersionId: previous?.tutorVersionId ?? (location.state as { tutorVersionId?: string } | null)?.tutorVersionId ?? location.pathname.split('/').at(-1) } } });
+        navigate(`/doc/${source.version_id}?page=${source.page_index + 1}&hl=${source.char_start}-${source.char_end}`, { state: { source: { ordinal: citation.ordinal, returnTo: previous?.returnTo ?? location.pathname + location.search, returnMode: previous?.returnMode ?? readingMode, returnMaterialId: previous ? previous.returnMaterialId : readingMaterialId, tutorPageIndex: pageIndex, tutorVersionId: previous?.tutorVersionId ?? (location.state as { tutorVersionId?: string } | null)?.tutorVersionId ?? location.pathname.split('/').at(-1) } } });
       }
     } catch (error) {
       if (!controller.signal.aborted) {
