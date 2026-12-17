@@ -95,6 +95,24 @@ it('tab di động đổi chế độ và trích dẫn cùng tài liệu giữ l
   expect(document.querySelector('.reader-document')).toHaveAttribute('data-mobile-hidden', 'false');
 });
 
+it.each([404, 500])('ngữ cảnh reader vẫn tìm được khi lớp khác lỗi %s', async status => {
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => {
+    if (path === '/api/classes') return response([{ id: 'c0', code: 'B' }, { id: 'c1', code: 'A' }]);
+    if (path === '/api/classes/c0/materials') return new Response(JSON.stringify({ error: { message: 'Lỗi' } }), { status });
+    return response([{ id: 'm1', title: 'Giáo trình C', active_version_id: 'v1' }]);
+  }));
+  expect(await readerContext('v1', new AbortController().signal)).toMatchObject({ class_id: 'c1', material_id: 'm1' });
+});
+it('ngữ cảnh reader báo lỗi khi không tìm thấy mà có lớp lỗi, trả null khi mọi lớp đều trả lời', async () => {
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => {
+    if (path === '/api/classes') return response([{ id: 'c0' }, { id: 'c1' }]);
+    if (path === '/api/classes/c0/materials') return new Response(JSON.stringify({ error: { message: 'Lỗi' } }), { status: 500 });
+    return response([]);
+  }));
+  await expect(readerContext('v1', new AbortController().signal)).rejects.toBeTruthy();
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => response(path === '/api/classes' ? [{ id: 'c0' }] : [])));
+  expect(await readerContext('v1', new AbortController().signal)).toBeNull();
+});
 it('ngữ cảnh reader tìm cả version của giảng viên qua API hiện có', async () => {
   vi.stubGlobal('fetch', vi.fn(async (path: string) => response(path === '/api/classes' ? [{ id: 'c1' }] : [{ id: 'm1', title: 'Giáo trình C', active_version_id: null, versions: [{ id: 'draft' }] }])));
   expect(await readerContext('draft', new AbortController().signal)).toEqual({ class_id: 'c1', material_id: 'm1', material_title: 'Giáo trình C' });

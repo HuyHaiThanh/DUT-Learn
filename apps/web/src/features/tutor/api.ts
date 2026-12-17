@@ -22,10 +22,16 @@ export interface Position extends Context {
 /** Page text has no material metadata; resolve it through the existing authorized lists. */
 export async function readerContext(versionId: string, signal: AbortSignal): Promise<(Context & { material_title: string }) | null> {
   const classes = await apiFetch<ClassSummary[]>('/classes', { signal, cache: 'no-store' });
-  const lists = await Promise.all(classes.map(async classroom => {
+  // One class failing (just closed → 404, or a 5xx) must not hide the class that owns this version.
+  const lists = await Promise.allSettled(classes.map(async classroom => {
     const materials = await apiFetch<{ id: string; title: string; active_version_id: string | null; versions?: { id: string }[] }[]>(`/classes/${classroom.id}/materials`, { signal, cache: 'no-store' });
     const material = materials.find(m => m.active_version_id === versionId || m.versions?.some(v => v.id === versionId));
     return material ? { class_id: classroom.id, material_id: material.id, material_title: material.title, class_code: classroom.code, course_name: classroom.course_name } : null;
   }));
-  return lists.find(Boolean) ?? null;
+  if (signal.aborted) throw signal.reason;
+  for (const list of lists) if (list.status === 'fulfilled' && list.value) return list.value;
+  // Not found anywhere readable: surface a failure (so the reader can say so and retry) instead of "no context".
+  const failed = lists.find(list => list.status === 'rejected');
+  if (failed) throw failed.reason;
+  return null;
 }
