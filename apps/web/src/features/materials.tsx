@@ -143,6 +143,8 @@ export function LecturerMaterials({ classId, lessons }: { classId: string; lesso
       return <li key={material.id} className="material-row">
         <h3 className="row-title">{material.title}</h3><p className="metadata">{lessons.find(l => l.id === material.lesson_id)?.title ?? 'Học liệu chung của lớp'} · {material.visibility === 'students' ? 'Sinh viên' : 'Chỉ giảng viên'}</p>
         <p className="metadata">Đang công bố: {active ? `phiên bản ${active.version_no}` : 'Chưa có'}</p>
+        {/* Access follows the material (I2); a draft lesson only hides it from students' lesson list. */}
+        {active && material.visibility === 'students' && lessons.find(l => l.id === material.lesson_id)?.is_published === false && <p className="metadata draft-lesson-note"><Icon name="alert" />Bài học đang là nháp: sinh viên chưa thấy học liệu này trong danh sách bài học, nhưng trợ giảng vẫn dùng được nội dung. Công bố bài học để sinh viên mở được.</p>}
         {latest && <p>Bản mới nhất: {latest.version_no} · <span className={`material-status status-${latest.status}`}><Icon name={latest.status === 'revoked' ? 'lock' : latest.status === 'failed' ? 'alert' : ['ready', 'published'].includes(latest.status) ? 'check' : 'clock'} />{statusLabels[latest.status]}</span></p>}
         {latest?.status === 'ready' && <QualityReport report={material.quality_report} />}
         <div className="material-actions"><MaterialEditor classId={classId} lessons={lessons} material={material} /><MaterialEditor classId={classId} lessons={lessons} material={material} replace />

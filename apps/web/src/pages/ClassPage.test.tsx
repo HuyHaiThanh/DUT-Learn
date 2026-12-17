@@ -76,6 +76,18 @@ it('GV thấy nhãn, mở thêm bài, focus và Escape trả focus', async () =>
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   await waitFor(() => expect(trigger).toHaveFocus());
 });
+it('GV được báo học liệu đã công bố nằm trong bài học nháp', async () => {
+  const material = (id: string, title: string, lesson_id: string, extra: Partial<Material> = {}): Material => ({ id, title, lesson_id, kind: 'pdf', visibility: 'students', active_version_id: `v-${id}`, versions: [{ id: `v-${id}`, version_no: 1, status: 'published', error: null }], ...extra });
+  setup({ lecturer: true, lessons: [published, draft], materials: [
+    material('m1', 'Giáo trình con trỏ', draft.id),
+    material('m2', 'Giáo trình mảng', published.id),
+    material('m3', 'Ghi chú riêng', draft.id, { visibility: 'lecturers' }),
+    material('m4', 'Bản chưa công bố', draft.id, { active_version_id: null, versions: [] }),
+  ] });
+  const row = async (title: string) => within((await screen.findByRole('heading', { name: title, level: 3 })).closest('li') as HTMLElement);
+  expect((await row('Giáo trình con trỏ')).getByText(/Bài học đang là nháp/)).toBeInTheDocument();
+  for (const title of ['Giáo trình mảng', 'Ghi chú riêng', 'Bản chưa công bố']) expect((await row(title)).queryByText(/Bài học đang là nháp/)).not.toBeInTheDocument();
+});
 it('thêm bài gửi tiêu đề trim, CSRF và tải lại lớp', async () => {
   const { mock } = setup({ lecturer: true });
   fireEvent.click(await screen.findByRole('button', { name: 'Thêm bài học' }));
