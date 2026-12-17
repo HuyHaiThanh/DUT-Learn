@@ -382,3 +382,15 @@ it('mất quyền rồi lỗi máy chủ vẫn ẩn danh sách cũ', async () =>
   await new Promise(resolve => setTimeout(resolve, 20));
   expect(screen.queryByRole('button', { name: 'Sửa' })).not.toBeInTheDocument();
 });
+
+it.each([[503, true], [403, false]] as const)('SV: nạp lại lỗi %s giữ đáp án đang chọn = %s', async (status, kept) => {
+  const mock = setup('student', [student]);
+  fireEvent.click(await screen.findByRole('radio', { name: '2' }));
+  mock.mockImplementation(async () => response({ error: { code: 'x', message: 'Lỗi.' } }, status));
+  act(() => { focusManager.setFocused(false); focusManager.setFocused(true); });
+  await waitFor(() => expect(mock.mock.calls.length).toBeGreaterThan(1));
+  await waitFor(() => expect(screen.getAllByRole('button', { name: 'Thử lại' }).length).toBeGreaterThan(0));
+  if (kept) expect(screen.getByRole('radio', { name: '2' })).toBeChecked();
+  else expect(screen.queryByRole('radio', { name: '2' })).not.toBeInTheDocument();
+  focusManager.setFocused(undefined);
+});
