@@ -117,34 +117,49 @@ function OptionText({ text }: { text: string }) {
   return looksLikeCode && !text.includes('`') ? <code>{text}</code> : <QuestionStem text={text} />;
 }
 
-function StudentCard({ question, classId }: { question: StudentQuestion; classId: string }) {
+type PendingAttempt = { response: string; idempotency_key: string };
+// An attempt whose response never arrived keeps its key across navigation, so a retry after
+// coming back replays it instead of recording a second attempt (cleared on logout).
+const pendingKey = (userId: string, questionId: string) => `dutlearn:draft:${userId}:practice:${questionId}`;
+function readPending(key: string): PendingAttempt | null {
+  try {
+    const value: unknown = JSON.parse(sessionStorage.getItem(key) ?? 'null');
+    return value && typeof value === 'object' && typeof (value as PendingAttempt).response === 'string' && typeof (value as PendingAttempt).idempotency_key === 'string' ? value as PendingAttempt : null;
+  } catch { return null; }
+}
+
+function StudentCard({ question, classId, userId }: { question: StudentQuestion; classId: string; userId: string }) {
   const client = useQueryClient();
-  const [response, setResponse] = useState('');
+  const storageKey = pendingKey(userId, question.id);
+  const [restored] = useState(() => readPending(storageKey));
+  const [response, setResponse] = useState(restored?.response ?? '');
   const [count, setCount] = useState(question.my_attempts);
   const [result, setResult] = useState<AttemptResult | null>(null);
-  const [locked, setLocked] = useState(false);
-  const submission = useRef<{ response: string; idempotency_key: string } | null>(null);
+  const [locked, setLocked] = useState(restored !== null);
+  const submission = useRef<PendingAttempt | null>(restored);
+  const [resumed, setResumed] = useState(restored !== null);
   const baseline = useRef(question.my_attempts);
   const pending = useRef(false);
   const id = useId();
   const mutation = useMutation({
     mutationFn: (body: { response: string; idempotency_key: string }) => apiFetch<AttemptResult>(`/practice/${question.id}/attempts`, { method: 'POST', body: JSON.stringify(body) }),
-    onSuccess: data => { void client.invalidateQueries({ queryKey: ['progress', classId] }); setResult(data); setCount(n => Math.max(n, question.my_attempts, baseline.current + 1)); },
+    onSuccess: data => { sessionStorage.removeItem(storageKey); setResumed(false); void client.invalidateQueries({ queryKey: ['progress', classId] }); setResult(data); setCount(n => Math.max(n, question.my_attempts, baseline.current + 1)); },
     onSettled: () => { pending.current = false; },
   });
   function submit() {
     if (pending.current || result || !response.trim()) return;
     pending.current = true;
-    if (!submission.current) { baseline.current = Math.max(count, question.my_attempts); submission.current = { response, idempotency_key: crypto.randomUUID() }; }
+    if (!submission.current) { baseline.current = Math.max(count, question.my_attempts); submission.current = { response, idempotency_key: crypto.randomUUID() }; sessionStorage.setItem(storageKey, JSON.stringify(submission.current)); }
     setLocked(true); mutation.mutate(submission.current);
   }
-  function restart() { submission.current = null; setResponse(''); setResult(null); setLocked(false); mutation.reset(); }
+  function restart() { sessionStorage.removeItem(storageKey); setResumed(false); submission.current = null; setResponse(''); setResult(null); setLocked(false); mutation.reset(); }
   return <article className="practice-card">
     <div className="practice-labels"><StatusPill tone="sky" icon="clipboard">{question.kind === 'mcq' ? 'Trắc nghiệm' : 'Tự luận ngắn'}</StatusPill><p className="metadata" aria-live="polite">Đã làm {Math.max(count, question.my_attempts)} lần</p></div>{question.kind === 'short' && <div className="practice-prompt"><QuestionStem text={question.stem} /></div>}
     <form onSubmit={e => { e.preventDefault(); submit(); }} aria-label="Trả lời câu luyện tập">
       {question.kind === 'mcq' ? <fieldset disabled={locked || mutation.isPending}><legend><QuestionStem text={question.stem} /></legend>{question.options?.map((option, i) => <label className="practice-radio" key={i}><input type="radio" name={id} checked={response === String(i)} onChange={() => setResponse(String(i))} /><span className="option-letter" aria-hidden="true">{String.fromCharCode(65 + i)}</span><span className="practice-option-content"><OptionText text={option} /></span></label>)}</fieldset> : <div className="form-field"><Label htmlFor={id}>Câu trả lời</Label><textarea id={id} required maxLength={5000} disabled={locked || mutation.isPending} value={response} onChange={e => setResponse(e.target.value)} /></div>}
       {!result && <Button type="submit" disabled={mutation.isPending || !response.trim()}>{mutation.isPending ? 'Đang nộp…' : 'Nộp'}</Button>}
     </form>
+    {resumed && !mutation.isPending && !mutation.isError && <p role="status" className="metadata">Lần nộp trước chưa nhận được kết quả. Bấm “Nộp” để gửi lại đúng câu trả lời này (không tính thêm lượt), hoặc “Làm lại”.</p>}
     <PracticeError error={mutation.error} />
     {result && <div className={`practice-result result-${result.is_correct === null ? 'neutral' : result.is_correct ? 'ok' : 'bad'}`} role="status">
       <p className={`row-title${result.is_correct === null ? '' : result.is_correct ? ' practice-correct' : ' practice-incorrect'}`}>{result.is_correct === null ? 'Đã ghi nhận câu trả lời' : <><Icon name={result.is_correct ? 'check' : 'close'} />{result.is_correct ? 'Đúng' : 'Chưa đúng'}</>}</p>
@@ -152,13 +167,13 @@ function StudentCard({ question, classId }: { question: StudentQuestion; classId
       <p><strong>Giải thích</strong></p><QuestionStem text={result.explanation} />
       {question.kind === 'short' && <p>Câu tự luận không chấm tự động; hãy tự đối chiếu với đáp án mẫu.</p>}
     </div>}
-    {(result || mutation.isError) && <Button variant="outline" disabled={mutation.isPending} onClick={restart}>Làm lại</Button>}
+    {(result || mutation.isError || resumed) && <Button variant="outline" disabled={mutation.isPending} onClick={restart}>Làm lại</Button>}
   </article>;
 }
 
 export function StudentPractice({ classId, userId }: { classId: string; userId: string }) {
   const query = useQuery({ queryKey: ['practice', classId, userId, 'student'], queryFn: () => apiFetch<StudentQuestion[]>(`/classes/${classId}/practice`), retry: false });
   return <section className="practice-page"><h2 className="section-title">Luyện tập</h2>
-    {query.isPending ? <p role="status" className="state-panel loading-state"><span className="spinner" aria-hidden="true" />Đang tải câu luyện tập…</p> : query.isError ? <><PracticeError error={query.error} /><RetryError retry={() => void query.refetch()} /></> : query.data.length ? query.data.map(q => <StudentCard key={q.id} question={q} classId={classId} />) : <p className="state-panel">Giảng viên chưa công bố câu luyện tập nào.</p>}
+    {query.isPending ? <p role="status" className="state-panel loading-state"><span className="spinner" aria-hidden="true" />Đang tải câu luyện tập…</p> : query.isError ? <><PracticeError error={query.error} /><RetryError retry={() => void query.refetch()} /></> : query.data.length ? query.data.map(q => <StudentCard key={q.id} question={q} classId={classId} userId={userId} />) : <p className="state-panel">Giảng viên chưa công bố câu luyện tập nào.</p>}
   </section>;
 }

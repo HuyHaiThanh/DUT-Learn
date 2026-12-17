@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -16,7 +16,7 @@ function setup(role: 'student' | 'lecturer', items: StudentQuestion[] | Lecturer
   render(<QueryClientProvider client={client}><MemoryRouter>{role === 'lecturer' ? <LecturerPractice classId="c1" userId="u1" lessons={[{ id: 'l1', title: 'Bài một', position: 0, is_published: true }]} /> : <StudentPractice classId="c1" userId="u1" />}</MemoryRouter></QueryClientProvider>);
   return mock;
 }
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => { vi.unstubAllGlobals(); sessionStorage.clear(); });
 
 function setupGeneration(write: () => Response | Promise<Response>, materials = [{ id: 'm1', title: 'Học liệu một', active_version_id: 'v1' }]) {
   const mock = vi.fn(async (path: string, init: RequestInit = {}) => {
@@ -198,6 +198,36 @@ it('lỗi mạng giữ nguyên payload và key; Làm lại tạo key mới', asy
   fireEvent.click(screen.getByRole('button', { name: 'Nộp' }));
   await screen.findByText('Đã làm 2 lần');
   expect(writes()[2].idempotency_key).not.toBe(writes()[0].idempotency_key);
+});
+
+it('lượt nộp chưa có kết quả giữ đáp án và key khi rời trang rồi quay lại', async () => {
+  const before = setup('student', [student], () => { throw new TypeError('Failed to fetch'); });
+  fireEvent.click(await screen.findByRole('radio', { name: '2' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Nộp' }));
+  await screen.findByRole('alert');
+  const sent = JSON.parse(String(before.mock.calls.find(([, init]) => init?.method)?.[1]?.body));
+  cleanup(); // Navigating away unmounts the card; the server may already have stored the attempt.
+  const after = setup('student', [student], () => response(result));
+  expect(await screen.findByRole('radio', { name: '2' })).toBeChecked();
+  expect(screen.getByRole('radio', { name: '2' })).toBeDisabled();
+  expect(screen.getByText(/Lần nộp trước chưa nhận được kết quả/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Nộp' }));
+  await screen.findByText('Đúng');
+  expect(JSON.parse(String(after.mock.calls.find(([, init]) => init?.method)?.[1]?.body))).toEqual(sent);
+  expect(Object.keys(sessionStorage).filter(key => key.includes(':practice:'))).toEqual([]);
+});
+
+it('Làm lại trên lượt khôi phục bỏ key cũ', async () => {
+  sessionStorage.setItem('dutlearn:draft:u1:practice:q1', JSON.stringify({ response: '1', idempotency_key: 'old' }));
+  const mock = setup('student', [student], () => response(result));
+  fireEvent.click(await screen.findByRole('button', { name: 'Làm lại' }));
+  expect(sessionStorage.getItem('dutlearn:draft:u1:practice:q1')).toBeNull();
+  fireEvent.click(screen.getByRole('radio', { name: '2' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Nộp' }));
+  await screen.findByText('Đúng');
+  const body = JSON.parse(String(mock.mock.calls.find(([, init]) => init?.method)?.[1]?.body));
+  expect(body.response).toBe('1');
+  expect(body.idempotency_key).not.toBe('old');
 });
 
 it('chỉ AI nháp có Duyệt, AI nháp không được Công bố', async () => {
