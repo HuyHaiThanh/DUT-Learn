@@ -48,6 +48,7 @@ class LearningEvent(Base):
             name="ck_learning_events_type",
         ),
         Index("ix_learning_events_class_user", "class_id", "user_id"),
+        Index("ix_learning_events_dedup", "user_id", "type", "ref_id", "occurred_at"),
     )
     id: Mapped[UUID] = mapped_column(primary_key=True, server_default=text("gen_random_uuid()"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
