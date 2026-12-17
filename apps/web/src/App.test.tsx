@@ -1,4 +1,4 @@
-import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider, focusManager } from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -417,7 +417,7 @@ it('lớp đã mất quyền vẫn ẩn khi lần nạp sau lỗi máy chủ', a
 });
 
 it('máy chủ lỗi khi tải tài khoản lần đầu không gọi lại liên tục', async () => {
-  const api = vi.fn(async () => response({ error: { code: 'x', message: 'Lỗi.' } }, 503));
+  const api = vi.fn(async (path: string) => path && response({ error: { code: 'x', message: 'Lỗi.' } }, 503));
   vi.stubGlobal('fetch', api);
   mount('/hoc');
   expect(await screen.findByText('Không thể tải tài khoản')).toBeInTheDocument();
@@ -427,4 +427,46 @@ it('máy chủ lỗi khi tải tài khoản lần đầu không gọi lại liê
   await waitFor(() => expect(api.mock.calls.filter(([path]) => path === '/api/auth/me')).toHaveLength(2));
   await new Promise(resolve => setTimeout(resolve, 200));
   expect(api.mock.calls.filter(([path]) => path === '/api/auth/me')).toHaveLength(2);
+});
+
+const failing = (status: number) => response({ error: { code: 'x', message: 'Lỗi.' } }, status);
+
+it('GV bị hạ thành SV: lớp lỗi khi nạp lại không giữ giao diện giảng viên', async () => {
+  const draftLesson = { id: 'l9', title: 'Bài nháp bí mật', position: 0, is_published: false };
+  let me: Me = lecturer;
+  let classStatus = 200;
+  const api = vi.fn(async (path: string) => {
+    if (path === '/api/auth/me') return response(me);
+    if (path === '/api/classes/c1') return classStatus === 200 ? response({ ...classSummary, role: 'lecturer', lessons: [draftLesson] }) : failing(classStatus);
+    return response([]);
+  });
+  vi.stubGlobal('fetch', api);
+  mount('/lop/c1');
+  expect(await screen.findByText('Bài nháp bí mật')).toBeInTheDocument();
+  me = student; classStatus = 503;
+  await refocus(api);
+  await waitFor(() => expect(screen.queryByText('Bài nháp bí mật')).not.toBeInTheDocument());
+  focusManager.setFocused(undefined);
+});
+
+it('sau 401 của tài khoản, lỗi máy chủ lần sau không hiện lại trang cũ', async () => {
+  let meStatus = 200;
+  const api = vi.fn(async (path: string) => {
+    if (path === '/api/auth/me') return meStatus === 200 ? response(student) : failing(meStatus);
+    if (path === '/api/classes/c1') return response({ ...classSummary, lessons: [{ id: 'l1', title: 'Bài đã học', position: 0, is_published: true }] });
+    return response([]);
+  });
+  vi.stubGlobal('fetch', api);
+  const client = mount('/lop/c1');
+  expect(await screen.findByText('Bài đã học')).toBeInTheDocument();
+  meStatus = 401;
+  await refocus(api);
+  await waitFor(() => expect(screen.getByLabelText('Đường dẫn')).toHaveTextContent('/login'));
+  meStatus = 503;
+  await act(async () => { await client.refetchQueries({ queryKey: ['me'] }); }); // e.g. refetched on the login page
+  cleanup(); // The user goes back to the class URL.
+  render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/lop/c1']}><App /><Path /></MemoryRouter></QueryClientProvider>);
+  expect(await screen.findByText('Không thể tải tài khoản')).toBeInTheDocument();
+  expect(screen.queryByText('Bài đã học')).not.toBeInTheDocument();
+  focusManager.setFocused(undefined);
 });

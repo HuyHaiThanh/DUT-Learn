@@ -18,10 +18,13 @@ export function ClassLayout() {
   const client = useQueryClient();
   const classroom = useQuery({ queryKey: ['class', classId], queryFn: async () => { const data = await apiFetch<ClassDetail>(`/classes/${classId}`); reconcileAssignmentRole(client, data.id, data.role); reconcileMaterialRole(client, data.id, data.role); return data; }, retry: false });
   const shellNotice = useMe().isError; // The app shell already shows the same notice.
+  // Cached class data is kept on a failed refetch only while it matches the latest membership:
+  // a lecturer demoted to student (or removed) must not keep the lecturer view.
+  const roleNow = me.classes.find(c => c.class_id === classId)?.role;
+  const blocking = errorBlocks(classroom, `class:${classId}:${me.id}`) || (classroom.isError && classroom.data !== undefined && classroom.data.role !== roleNow);
   if (isUnauthorized(classroom.error)) return <LoginRedirect />;
   const back = classroom.data ? classroom.data.role === 'lecturer' ? '/giang-day' : '/hoc' : me.classes.find(c => c.class_id === classId)?.role === 'lecturer' ? '/giang-day' : homePath(me);
   const backLink = <Link to={back} aria-label="Quay lại danh sách lớp">← Lớp của tôi</Link>;
-  const blocking = errorBlocks(classroom, `class:${classId}:${me.id}`);
   if (blocking && classroom.error instanceof ApiError && classroom.error.status === 404) return <div className="state-panel"><p role="alert">Không tìm thấy lớp hoặc bạn không có quyền xem.</p>{backLink}</div>;
   if (blocking) return <RetryError homeTo={back} retry={() => void classroom.refetch()} />;
   if (classroom.isPending) return <p role="status" className="state-panel"><span className="spinner" aria-hidden="true" />Đang tải lớp…</p>;

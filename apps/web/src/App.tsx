@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { apiFetch } from '@/api/client';
+import { errorBlocks } from '@/api/stale';
 import { homePath, isUnauthorized, useMe } from '@/features/auth';
 import { Brand } from '@/components/Brand';
 import { Chevron, Icon } from '@/components/icons';
@@ -37,10 +38,13 @@ function Shell() {
     onSuccess: async () => { await client.cancelQueries(); client.clear(); Object.keys(sessionStorage).filter(key => key.startsWith('dutlearn:draft:')).forEach(key => sessionStorage.removeItem(key)); navigate('/login', { replace: true }); },
     onError: async error => { if (isUnauthorized(error)) { await client.cancelQueries(); client.clear(); Object.keys(sessionStorage).filter(key => key.startsWith('dutlearn:draft:')).forEach(key => sessionStorage.removeItem(key)); navigate('/login', { replace: true }); } },
   });
+  // After a 401 the cached account (and the pages it unlocks) stays hidden until a load succeeds.
+  const meBlocked = errorBlocks(me, 'me');
   if (isUnauthorized(me.error)) return <LoginRedirect />;
-  if (me.isError && !me.data) return <main className="standalone-page"><h1>Không thể tải tài khoản</h1><RetryError retry={() => void me.refetch()} /></main>;
+  if (meBlocked) return <main className="standalone-page"><h1>Không thể tải tài khoản</h1><RetryError retry={() => void me.refetch()} /></main>;
   if (me.isPending) return <main className="standalone-page"><p role="status" className="state-panel"><span className="spinner" aria-hidden="true" />Đang tải tài khoản…</p></main>;
   const user = me.data;
+  if (!user) return <main className="standalone-page"><h1>Không thể tải tài khoản</h1><RetryError retry={() => void me.refetch()} /></main>;
   const student = user.classes.some(c => c.role === 'student');
   const lecturer = user.classes.some(c => c.role === 'lecturer');
   const initials = user.full_name.trim().split(/\s+/).filter((_, i, names) => i === 0 || i === names.length - 1).map(name => name[0]).join('');
