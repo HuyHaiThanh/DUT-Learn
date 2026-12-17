@@ -18,6 +18,7 @@ CLAUDE.local.md
 node_modules/
 .venv/
 dist/
+dist-e2e/
 *.tsbuildinfo
 .pytest_cache/
 .mypy_cache/

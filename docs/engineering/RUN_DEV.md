@@ -242,7 +242,9 @@ lại schema `public` của DB này, migrate rồi chạy `python -m app.seed`. 
 khi chạy Docker/SQL; bỏ biến đó ở terminal E2E riêng rồi chạy lại. Các cổng 5438,
 8100, 11500, 5180 phải rảnh. Guard SQL kiểm lại host, port, database, query và
 project trước khi DROP. Không xóa volume hay dữ liệu dev. Kết thúc script dừng DB
-E2E; Playwright quản lý vòng đời fake LLM/API/Vite. Biến môi trường được phục hồi.
+E2E; Playwright quản lý vòng đời fake LLM/API/web. Giao diện được build vào
+`apps/web/dist-e2e` rồi phục vụ bằng `vite preview` (RV37), nên sửa mã nguồn trong lúc
+chạy không làm trang tự tải lại và hủy request giữa kịch bản. Biến môi trường được phục hồi.
 Học liệu lưu tại thư mục tạm `dut-e2e-<UUID>` riêng mỗi lượt, giữ lại để điều tra.
 
 Tài khoản seed: `gv1@dutlearn.local`, `sv1@dutlearn.local` ở KTLT-01;

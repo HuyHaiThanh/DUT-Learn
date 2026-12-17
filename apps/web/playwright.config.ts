@@ -23,7 +23,10 @@ export default defineConfig({
     { command: 'uv run uvicorn app.main:app --host 127.0.0.1 --port 8100 --log-config ../../apps/web/e2e/api-log.json',
       cwd: '../../services/api',
       url: 'http://127.0.0.1:8100/api/health', timeout: 180_000, reuseExistingServer: false },
-    { command: 'npm run dev -- --port 5180 --strictPort', url: 'http://127.0.0.1:5180',
+    // A production build served by `vite preview` (which reuses server.proxy): editing the
+    // sources during a run cannot hot-reload the page and abort a request mid-test.
+    { command: 'npx vite build --outDir dist-e2e --emptyOutDir --logLevel warn && npx vite preview --outDir dist-e2e --host 127.0.0.1 --port 5180 --strictPort',
+      url: 'http://127.0.0.1:5180', timeout: 180_000,
       env: { DUT_API_PROXY: 'http://127.0.0.1:8100' }, reuseExistingServer: false },
   ],
 });
