@@ -29,13 +29,12 @@ def list_assignments(
     class_id: UUID, db: Session = Depends(get_db), user: User = Depends(get_current_user)
 ) -> list[AssignmentResponse]:
     service.access(db, user, class_id)
+    role = class_role(db, user, class_id)
     query = select(Assignment).where(Assignment.class_id == class_id)
-    if class_role(db, user, class_id) == "student":
+    if role == "student":
         query = query.where(Assignment.status != "draft")
-    return [
-        service.summary(db, user, item)
-        for item in db.scalars(query.order_by(Assignment.created_at, Assignment.id))
-    ]
+    items = list(db.scalars(query.order_by(Assignment.created_at, Assignment.id)))
+    return service.summaries(db, user, items, role)
 
 
 @router.post("/classes/{class_id}/assignments", status_code=201)
@@ -98,8 +97,10 @@ def my_submissions(
 ) -> list[dict[str, Any]]:
     item = service.assignment(db, user, id, "student")
     result = []
-    for version in service.versions(db, item, user.id):
-        history = service.revisions(db, version.id, True)
+    versions = service.versions(db, item, user.id)
+    histories = service.revision_batches(db, [v.id for v in versions], True)
+    for version in versions:
+        history = histories.get(version.id, [])
         grade = history[-1] if history else None
         result.append(
             {

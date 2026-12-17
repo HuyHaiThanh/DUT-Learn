@@ -78,19 +78,15 @@ def lecturer_material(db: Session, user: User, material_id: UUID) -> Material:
     return material
 
 
-def material_view(db: Session, material: Material) -> LecturerMaterial:
-    item = LecturerMaterial.model_validate(material)
-    item.has_published_versions = (
-        db.scalar(
-            select(MaterialVersion.id)
-            .where(
-                MaterialVersion.material_id == material.id,
-                MaterialVersion.published_at.is_not(None),
-            )
-            .limit(1)
+def material_view(
+    db: Session, material: Material, versions: list[MaterialVersion] | None = None
+) -> LecturerMaterial:
+    if versions is None:
+        versions = list(
+            db.scalars(select(MaterialVersion).where(MaterialVersion.material_id == material.id))
         )
-        is not None
-    )
+    item = LecturerMaterial.model_validate(material)
+    item.has_published_versions = any(v.published_at is not None for v in versions)
     return item
 
 

@@ -15,6 +15,7 @@ from app.materials.models import Chunk, Material, MaterialVersion
 from app.materials.policy import can_read_version
 from app.progress.models import ReadingPosition
 from app.progress.schemas import EventInput, ProgressResponse, StudentProgress
+from app.progress.service import class_progress as batch_class_progress
 from app.progress.service import receive_event, student_progress
 
 router = APIRouter(prefix="/api", tags=["reading"])
@@ -56,10 +57,11 @@ def class_progress(
             ClassMember.role == "student",
         )
         .order_by(User.full_name, User.id)
-    )
+    ).all()
+    progress_by_student = batch_class_progress(db, classroom.id, [s.id for s in students])
     rows = []
     for student in students:
-        progress = student_progress(db, classroom.id, student.id)
+        progress = progress_by_student[student.id]
         rows.append(
             StudentProgress(
                 **progress.model_dump(),

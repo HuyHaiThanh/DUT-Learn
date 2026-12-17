@@ -26,29 +26,45 @@ from app.practice.schemas import (
 from app.progress.events import record_event
 
 
-def question_source(db: Session, question: PracticeQuestion) -> QuestionSource | None:
-    if question.source_version_id is None:
-        return None
-    row = db.execute(
-        select(Material, MaterialVersion, Chunk)
+def question_sources(db: Session, questions: list[PracticeQuestion]) -> dict[UUID, QuestionSource]:
+    keys = {
+        q.id: (q.source_version_id, q.source_chunk_id)
+        for q in questions
+        if q.source_version_id is not None and q.source_chunk_id is not None
+    }
+    if not keys:
+        return {}
+    rows = db.execute(
+        select(
+            Material.id,
+            Material.title,
+            Material.active_version_id,
+            MaterialVersion.id,
+            MaterialVersion.status,
+            Chunk.id,
+            Chunk.page_index,
+            Chunk.page_label,
+        )
         .join(MaterialVersion, MaterialVersion.material_id == Material.id)
         .join(Chunk, Chunk.version_id == MaterialVersion.id)
-        .where(
-            MaterialVersion.id == question.source_version_id, Chunk.id == question.source_chunk_id
-        )
-        .execution_options(populate_existing=True)
-    ).one_or_none()
-    if row is None:
-        return None
-    material, version, chunk = row
-    return QuestionSource(
-        material_id=material.id,
-        material_title=material.title,
-        version_id=version.id,
-        page_index=chunk.page_index,
-        page_label=chunk.page_label,
-        is_current=material.active_version_id == version.id and version.status == "published",
+        .where(Chunk.id.in_([chunk_id for _, chunk_id in keys.values()]))
     )
+    metadata = {
+        (row[3], row[5]): QuestionSource(
+            material_id=row[0],
+            material_title=row[1],
+            version_id=row[3],
+            page_index=row[6],
+            page_label=row[7],
+            is_current=row[2] == row[3] and row[4] == "published",
+        )
+        for row in rows
+    }
+    return {qid: metadata[key] for qid, key in keys.items() if key in metadata}
+
+
+def question_source(db: Session, question: PracticeQuestion) -> QuestionSource | None:
+    return question_sources(db, [question]).get(question.id)
 
 
 def lecturer_view(db: Session, question: PracticeQuestion) -> LecturerQuestion:

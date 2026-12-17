@@ -52,7 +52,11 @@ def list_questions(
         query = query.where(PracticeQuestion.status != "retired")
     questions = db.scalars(query.order_by(PracticeQuestion.created_at, PracticeQuestion.id)).all()
     if lecturer:
-        return [service.lecturer_view(db, q) for q in questions]
+        sources = service.question_sources(db, list(questions))
+        return [
+            LecturerQuestion.model_validate(q).model_copy(update={"source": sources.get(q.id)})
+            for q in questions
+        ]
     attempts = db.scalars(
         select(PracticeAttempt)
         .join(PracticeQuestion)

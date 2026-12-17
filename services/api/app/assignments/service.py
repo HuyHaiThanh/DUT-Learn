@@ -3,7 +3,7 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -91,19 +91,68 @@ def version_data(item: Assignment, version: SubmissionVersion) -> dict[str, Any]
     }
 
 
-def summary(db: Session, user: User, item: Assignment) -> AssignmentResponse:
-    result = AssignmentResponse.model_validate(item)
-    if class_role(db, user, item.class_id) == "student":
-        own = versions(db, item, user.id)
-        result.my_versions = len(own)
-        if own:
-            result.my_last_submitted_at = own[-1].submitted_at
-            result.my_is_late = bool(version_data(item, own[-1])["is_late"])
-            result.my_grade_published = any(revisions(db, v.id, True) for v in own)
-    else:
-        result.submission_count = len(
-            list(db.scalars(select(Submission.id).where(Submission.assignment_id == item.id)))
+def summaries(
+    db: Session, user: User, items: list[Assignment], role: ClassRole | None
+) -> list[AssignmentResponse]:
+    ids = [item.id for item in items]
+    own: dict[UUID, list[SubmissionVersion]] = {}
+    published: set[UUID] = set()
+    counts: dict[UUID, int] = {}
+    if role == "student":
+        for assignment_id, version in db.execute(
+            select(Submission.assignment_id, SubmissionVersion)
+            .join(Submission)
+            .where(Submission.assignment_id.in_(ids), Submission.student_id == user.id)
+            .order_by(SubmissionVersion.version_no)
+        ):
+            own.setdefault(assignment_id, []).append(version)
+        published = set(
+            db.scalars(
+                select(GradeRevision.submission_version_id).where(
+                    GradeRevision.submission_version_id.in_(
+                        [v.id for vs in own.values() for v in vs]
+                    ),
+                    GradeRevision.status == "published",
+                )
+            )
         )
+    else:
+        counts = dict(
+            db.execute(
+                select(Submission.assignment_id, func.count())
+                .where(Submission.assignment_id.in_(ids))
+                .group_by(Submission.assignment_id)
+            ).all()
+        )
+    result = []
+    for item in items:
+        response = AssignmentResponse.model_validate(item)
+        if role == "student":
+            versions_ = own.get(item.id, [])
+            response.my_versions = len(versions_)
+            if versions_:
+                response.my_last_submitted_at = versions_[-1].submitted_at
+                response.my_is_late = bool(version_data(item, versions_[-1])["is_late"])
+                response.my_grade_published = any(v.id in published for v in versions_)
+        else:
+            response.submission_count = counts.get(item.id, 0)
+        result.append(response)
+    return result
+
+
+def summary(db: Session, user: User, item: Assignment) -> AssignmentResponse:
+    return summaries(db, user, [item], class_role(db, user, item.class_id))[0]
+
+
+def revision_batches(
+    db: Session, version_ids: list[UUID], published: bool = False
+) -> dict[UUID, list[GradeRevision]]:
+    query = select(GradeRevision).where(GradeRevision.submission_version_id.in_(version_ids))
+    if published:
+        query = query.where(GradeRevision.status == "published")
+    result: dict[UUID, list[GradeRevision]] = {}
+    for revision in db.scalars(query.order_by(GradeRevision.revision_no)):
+        result.setdefault(revision.submission_version_id, []).append(revision)
     return result
 
 
@@ -204,10 +253,19 @@ def roster(db: Session, item: Assignment) -> list[dict[str, Any]]:
         .where(ClassMember.class_id == item.class_id, ClassMember.role == "student")
         .order_by(User.full_name, User.id)
     )
+    own_by_student: dict[UUID, list[SubmissionVersion]] = {}
+    for student_id, version in db.execute(
+        select(Submission.student_id, SubmissionVersion)
+        .join(Submission)
+        .where(Submission.assignment_id == item.id)
+        .order_by(SubmissionVersion.version_no)
+    ):
+        own_by_student.setdefault(student_id, []).append(version)
+    histories = revision_batches(db, [vs[-1].id for vs in own_by_student.values()])
     result = []
     for student in students:
-        own = versions(db, item, student.id)
-        history = revisions(db, own[-1].id) if own else []
+        own = own_by_student.get(student.id, [])
+        history = histories.get(own[-1].id, []) if own else []
         result.append(
             {
                 "student": {

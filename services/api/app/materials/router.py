@@ -129,27 +129,26 @@ def list_materials(
     user: User = Depends(require_user),
 ) -> list[LecturerMaterial] | list[StudentMaterial]:
     if class_role(db, user, classroom.id) == "lecturer":
-        result = []
-        for material in db.scalars(
-            select(Material)
-            .where(Material.class_id == classroom.id)
-            .order_by(Material.created_at, Material.id)
-        ):
-            item = material_view(db, material)
-            item.versions = [
-                VersionSummary.model_validate(version)
-                for version in db.scalars(
-                    select(MaterialVersion)
-                    .where(MaterialVersion.material_id == material.id)
-                    .order_by(MaterialVersion.version_no)
-                )
-            ]
-            latest = db.scalar(
-                select(MaterialVersion)
-                .where(MaterialVersion.material_id == material.id)
-                .order_by(MaterialVersion.version_no.desc())
-                .limit(1)
+        materials = list(
+            db.scalars(
+                select(Material)
+                .where(Material.class_id == classroom.id)
+                .order_by(Material.created_at, Material.id)
             )
+        )
+        by_material: dict[UUID, list[MaterialVersion]] = {}
+        for version in db.scalars(
+            select(MaterialVersion)
+            .where(MaterialVersion.material_id.in_([m.id for m in materials]))
+            .order_by(MaterialVersion.version_no)
+        ):
+            by_material.setdefault(version.material_id, []).append(version)
+        result = []
+        for material in materials:
+            versions = by_material.get(material.id, [])
+            item = material_view(db, material, versions)
+            item.versions = [VersionSummary.model_validate(version) for version in versions]
+            latest = versions[-1] if versions else None
             if latest is not None and latest.quality_report is not None:
                 report = latest.quality_report
                 item.quality_report = {

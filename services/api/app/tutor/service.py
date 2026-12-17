@@ -5,7 +5,7 @@ from time import perf_counter
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.auth.models import User
@@ -310,24 +310,50 @@ def list_sessions(db: Session, user: User, class_id: UUID) -> list[SessionRespon
         .where(ChatSession.user_id == user.id, ChatSession.class_id == class_id)
         .order_by(ChatSession.created_at.desc(), ChatSession.id)
     )
+    counts = dict(
+        db.execute(
+            select(ChatMessage.session_id, func.count())
+            .join(ChatSession, ChatSession.id == ChatMessage.session_id)
+            .where(ChatSession.user_id == user.id, ChatSession.class_id == class_id)
+            .group_by(ChatMessage.session_id)
+        ).all()
+    )
+    ranked = (
+        select(
+            ChatMessage.session_id,
+            ChatMessage.content,
+            func.row_number()
+            .over(
+                partition_by=ChatMessage.session_id,
+                order_by=(ChatMessage.created_at.desc(), ChatMessage.id.desc()),
+            )
+            .label("position"),
+        )
+        .join(ChatSession, ChatSession.id == ChatMessage.session_id)
+        .where(
+            ChatSession.user_id == user.id,
+            ChatSession.class_id == class_id,
+            ChatMessage.role == "user",
+            ChatMessage.content != "",
+        )
+        .subquery()
+    )
+    questions: dict[UUID, str] = dict(
+        db.execute(
+            select(ranked.c.session_id, ranked.c.content).where(ranked.c.position == 1)
+        ).all()
+    )
     response = []
     for session in sessions:
-        messages = list(
-            db.scalars(
-                select(ChatMessage)
-                .where(ChatMessage.session_id == session.id)
-                .order_by(ChatMessage.created_at, ChatMessage.id)
-            )
-        )
-        questions = [m.content for m in messages if m.role == "user" and m.content]
+        question = questions.get(session.id)
         response.append(
             SessionResponse(
                 id=session.id,
                 lesson_id=session.lesson_id,
                 material_id=session.material_id,
                 created_at=session.created_at,
-                last_question=questions[-1][:120] if questions else None,
-                message_count=len(messages),
+                last_question=question[:120] if question else None,
+                message_count=counts.get(session.id, 0),
             )
         )
     return response
@@ -354,27 +380,52 @@ def citation_response(db: Session, citation: Citation) -> CitationResponse:
 def list_messages(db: Session, user: User, session_id: UUID) -> list[MessageResponse]:
     session = owned_session(db, user, session_id)
     student = class_role(db, user, session.class_id) == "student"
-    messages = db.scalars(
-        select(ChatMessage)
-        .where(ChatMessage.session_id == session.id)
-        .order_by(ChatMessage.created_at, ChatMessage.id)
+    messages = list(
+        db.scalars(
+            select(ChatMessage)
+            .where(ChatMessage.session_id == session.id)
+            .order_by(ChatMessage.created_at, ChatMessage.id)
+        )
+    )
+    citation_rows = db.execute(
+        select(Citation, Material.id, Material.title, Chunk.page_label)
+        .join(MaterialVersion, MaterialVersion.id == Citation.version_id)
+        .join(Material, Material.id == MaterialVersion.material_id)
+        .join(Chunk, Chunk.id == Citation.chunk_id)
+        .where(Citation.message_id.in_([m.id for m in messages]))
+        .order_by(Citation.ordinal)
+    ).all()
+    by_message: dict[UUID, list[CitationResponse]] = {}
+    for citation, material_id, title, page_label in citation_rows:
+        by_message.setdefault(citation.message_id, []).append(
+            CitationResponse(
+                id=citation.id,
+                ordinal=citation.ordinal,
+                material_id=material_id,
+                material_title=title,
+                version_id=citation.version_id,
+                page_index=citation.page_index,
+                page_label=page_label,
+                excerpt=citation.excerpt,
+            )
+        )
+    source_ids = {
+        m.id: set(m.source_version_ids or []) | {c.version_id for c in by_message.get(m.id, [])}
+        for m in messages
+    }
+    union = set().union(*(source_ids[m.id] for m in messages if m.role == "assistant"))
+    valid = (
+        versions_still_valid(db, user=user, class_id=session.class_id, version_ids=union)
+        if student
+        else set()
     )
     response = []
     for message in messages:
-        citations = list(
-            db.scalars(
-                select(Citation).where(Citation.message_id == message.id).order_by(Citation.ordinal)
-            )
-        )
-        ids = {c.version_id for c in citations} | set(message.source_version_ids or [])
+        citations = by_message.get(message.id, [])
         withdrawn = (
             message.role == "assistant"
             and student
-            and (
-                message.asker_role != "student"
-                or versions_still_valid(db, user=user, class_id=session.class_id, version_ids=ids)
-                != ids
-            )
+            and (message.asker_role != "student" or not source_ids[message.id] <= valid)
         )
         response.append(
             MessageResponse(
@@ -386,7 +437,7 @@ def list_messages(db: Session, user: User, session_id: UUID) -> list[MessageResp
                 status="source_withdrawn" if withdrawn else message.status,
                 error_code=message.error_code,
                 created_at=message.created_at,
-                citations=[] if withdrawn else [citation_response(db, c) for c in citations],
+                citations=[] if withdrawn else citations,
                 notice=WITHDRAWN if withdrawn else None,
             )
         )

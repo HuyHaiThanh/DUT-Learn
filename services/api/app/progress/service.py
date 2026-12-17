@@ -1,3 +1,4 @@
+from collections import defaultdict
 from datetime import timedelta
 from uuid import UUID
 
@@ -106,7 +107,9 @@ def receive_event(db: Session, user: User, data: EventInput) -> None:
     db.commit()
 
 
-def student_progress(db: Session, class_id: UUID, user_id: UUID) -> ProgressResponse:
+def class_progress(
+    db: Session, class_id: UUID, student_ids: list[UUID]
+) -> dict[UUID, ProgressResponse]:
     material_ids = set(
         db.scalars(
             select(Material.id)
@@ -115,14 +118,6 @@ def student_progress(db: Session, class_id: UUID, user_id: UUID) -> ProgressResp
                 Material.class_id == class_id,
                 Material.visibility == "students",
                 MaterialVersion.status == "published",
-            )
-        )
-    )
-    events = list(
-        db.scalars(
-            select(LearningEvent).where(
-                LearningEvent.class_id == class_id,
-                LearningEvent.user_id == user_id,
             )
         )
     )
@@ -136,38 +131,6 @@ def student_progress(db: Session, class_id: UUID, user_id: UUID) -> ProgressResp
             .order_by(Assignment.title, Assignment.id)
         )
     )
-    grades = []
-    submitted = 0
-    for assignment in assignments:
-        versions = list(
-            db.scalars(
-                select(SubmissionVersion)
-                .join(Submission)
-                .where(Submission.assignment_id == assignment.id, Submission.student_id == user_id)
-                .order_by(SubmissionVersion.version_no.desc())
-            )
-        )
-        submitted += bool(versions)
-        for version in versions:
-            revision = db.scalar(
-                select(GradeRevision)
-                .where(
-                    GradeRevision.submission_version_id == version.id,
-                    GradeRevision.status == "published",
-                )
-                .order_by(GradeRevision.revision_no.desc())
-                .limit(1)
-            )
-            if revision and revision.grade is not None and revision.published_at is not None:
-                grades.append(
-                    Grade(
-                        assignment_id=assignment.id,
-                        title=assignment.title,
-                        grade=float(revision.grade),
-                        published_at=revision.published_at,
-                    )
-                )
-                break
     questions = list(
         db.scalars(
             select(PracticeQuestion).where(
@@ -183,7 +146,7 @@ def student_progress(db: Session, class_id: UUID, user_id: UUID) -> ProgressResp
             .where(
                 PracticeQuestion.class_id == class_id,
                 PracticeQuestion.status == "published",
-                PracticeAttempt.student_id == user_id,
+                PracticeAttempt.student_id.in_(student_ids),
             )
             .order_by(
                 PracticeAttempt.submitted_at.desc(),
@@ -192,6 +155,84 @@ def student_progress(db: Session, class_id: UUID, user_id: UUID) -> ProgressResp
             )
         )
     )
+    events = list(
+        db.scalars(
+            select(LearningEvent).where(
+                LearningEvent.class_id == class_id, LearningEvent.user_id.in_(student_ids)
+            )
+        )
+    )
+    versions_by_student_assignment: dict[tuple[UUID, UUID], list[SubmissionVersion]] = {}
+    for version, student_id, assignment_id in db.execute(
+        select(SubmissionVersion, Submission.student_id, Submission.assignment_id)
+        .join(Submission)
+        .join(Assignment)
+        .where(Assignment.class_id == class_id, Submission.student_id.in_(student_ids))
+        .order_by(SubmissionVersion.version_no.desc())
+    ):
+        versions_by_student_assignment.setdefault((student_id, assignment_id), []).append(version)
+    latest_revisions: dict[UUID, GradeRevision] = {}
+    for revision in db.scalars(
+        select(GradeRevision)
+        .join(SubmissionVersion)
+        .join(Submission)
+        .join(Assignment)
+        .where(
+            Assignment.class_id == class_id,
+            Submission.student_id.in_(student_ids),
+            GradeRevision.status == "published",
+        )
+        .order_by(GradeRevision.revision_no.desc())
+    ):
+        latest_revisions.setdefault(revision.submission_version_id, revision)
+    events_by_student: dict[UUID, list[LearningEvent]] = defaultdict(list)
+    for item in events:
+        events_by_student[item.user_id].append(item)
+    attempts_by_student: dict[UUID, list[PracticeAttempt]] = defaultdict(list)
+    for attempt in attempts:  # keeps the newest-first order within each student
+        attempts_by_student[attempt.student_id].append(attempt)
+    return {
+        user_id: _progress_response(
+            user_id,
+            material_ids,
+            events_by_student[user_id],
+            assignments,
+            questions,
+            attempts_by_student[user_id],
+            versions_by_student_assignment,
+            latest_revisions,
+        )
+        for user_id in student_ids
+    }
+
+
+def _progress_response(
+    user_id: UUID,
+    material_ids: set[UUID],
+    events: list[LearningEvent],
+    assignments: list[Assignment],
+    questions: list[PracticeQuestion],
+    attempts: list[PracticeAttempt],
+    versions_by_student_assignment: dict[tuple[UUID, UUID], list[SubmissionVersion]],
+    latest_revisions: dict[UUID, GradeRevision],
+) -> ProgressResponse:
+    grades = []
+    submitted = 0
+    for assignment in assignments:
+        versions = versions_by_student_assignment.get((user_id, assignment.id), [])
+        submitted += bool(versions)
+        for version in versions:
+            revision = latest_revisions.get(version.id)
+            if revision and revision.grade is not None and revision.published_at is not None:
+                grades.append(
+                    Grade(
+                        assignment_id=assignment.id,
+                        title=assignment.title,
+                        grade=float(revision.grade),
+                        published_at=revision.published_at,
+                    )
+                )
+                break
     latest = {a.question_id: a for a in reversed(attempts)}
     mcq = [latest[q.id] for q in questions if q.kind == "mcq" and q.id in latest]
     return ProgressResponse(
@@ -214,3 +255,7 @@ def student_progress(db: Session, class_id: UUID, user_id: UUID) -> ProgressResp
             practice_mcq_correct_last=sum(a.is_correct is True for a in mcq),
         ),
     )
+
+
+def student_progress(db: Session, class_id: UUID, user_id: UUID) -> ProgressResponse:
+    return class_progress(db, class_id, [user_id])[user_id]
