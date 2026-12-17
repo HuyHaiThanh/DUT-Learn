@@ -42,6 +42,30 @@ Chỉ trả một đối tượng JSON, không thêm văn bản:
 _POSITION_REF = re.compile(
     r"(phương án|đáp án|lựa chọn|câu)\s*(thứ\s*)?([1-6]|[A-F])\b", re.IGNORECASE
 )
+# Options must stand alone: one that points at other options ("A và B đều đúng",
+# "cả hai phương án trên", "all of the above") changes meaning once shuffled.
+# Syntactic filter only; the lecturer still reviews every AI draft.
+_OPTION_REF = re.compile(
+    r"(tất cả|cả hai|cả ba|cả bốn|không có)\s+(các\s+)?(phương án|đáp án|lựa chọn)"
+    r"|(phương án|đáp án|lựa chọn|câu)\s+(nào\s+)?(ở\s+)?(trên|dưới)\b"
+    r"|(phương án|đáp án|lựa chọn)\s+(thứ\s+(nhất|hai|ba|tư|bốn|năm|sáu)|đầu tiên|cuối cùng)\b"
+    r"|\b(all|none|both)\s+of\s+the\s+(above|options)\b",
+    re.IGNORECASE,
+)
+# Letters stay case-sensitive so "biến A và B ..." about C identifiers survives; a
+# letter list counts only as the whole option or when it ends in "(đều) đúng/sai".
+_LETTER_COMBO = re.compile(
+    r"^\s*([Cc]ả\s+)?[A-F](\s*(,|và|hoặc)\s*[A-F])+\s*"
+    r"((đều\s+)?(?i:đúng|sai))?\s*[.!]?\s*$"
+)
+
+
+def _refers_to_options(option: str) -> bool:
+    return bool(
+        _POSITION_REF.search(option) or _OPTION_REF.search(option) or _LETTER_COMBO.search(option)
+    )
+
+
 _WORD = re.compile(r"\w+")
 
 
@@ -77,6 +101,7 @@ def parse_generated(text: str) -> ParsedQuestion | None:
         if (
             not question.explanation
             or _POSITION_REF.search(question.explanation)
+            or any(_refers_to_options(option) for option in question.options)
             # Options that differ only in word order are the same answer twice.
             or len({_word_bag(option) for option in question.options}) != len(question.options)
         ):

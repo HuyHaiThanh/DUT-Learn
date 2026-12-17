@@ -65,6 +65,53 @@ def test_parser_invalid(changes):
 
 
 @pytest.mark.parametrize(
+    "option",
+    [
+        "A và B đều đúng",
+        "A, B và C đều sai",
+        "Cả A và B",
+        "Cả hai phương án trên",
+        "Tất cả các phương án trên",
+        "Không có đáp án nào đúng",
+        "Phương án nào ở trên cũng đúng",
+        "Phương án 1 và 2",
+        "All of the above",
+        # Found in Codex review of RV22.
+        "A, B đều đúng",
+        "A và B đều ĐÚNG",
+        "Tất cả các câu trên đều đúng",
+        "Phương án thứ hai",
+    ],
+)
+def test_parser_rejects_options_that_refer_to_other_options(option):
+    # Shuffling moves the referenced options, so the keyed answer changes meaning.
+    data = {**VALID, "lua_chon": ["Sai", "Đúng", "Khác", option]}
+    assert parse_generated(json.dumps(data)) is None
+
+
+@pytest.mark.parametrize(
+    "option",
+    [
+        "Biến A và B có cùng kiểu",
+        "Không có ý nghĩa",
+        "Tất cả các biến cục bộ",
+        "Câu lệnh return",
+        "Kiểu a và b đều đúng cú pháp",
+        "Cả A và B đều khác 0",
+        "A và B đều đúng cú pháp",
+        "Tất cả các câu lệnh đều được thực thi",
+        "Không có giá trị trả về",
+        # "Both" usually means two statements in the stem, which shuffling keeps.
+        "Cả hai đều đúng cú pháp",
+        "Cả hai đều đúng",
+    ],
+)
+def test_parser_keeps_self_contained_options(option):
+    data = {**VALID, "lua_chon": ["Sai", "Đúng", "Khác", option]}
+    assert parse_generated(json.dumps(data)) is not None
+
+
+@pytest.mark.parametrize(
     "text",
     [
         "KHONG_DU_CAN_CU",
