@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useOutletContext, useParams } from 'react-router-dom';
 import { ApiError, apiFetch } from '@/api/client';
-import { errorBlocks } from '@/api/stale';
+import { errorBlocks, useRefusalWatch } from '@/api/stale';
 import { sendEvent } from '@/features/events';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -37,6 +37,7 @@ export function StudentDetail({ item }: { item: Assignment }) {
   }, [draft.content]);
   const refresh = useRefresh();
   const query = useQuery({ queryKey: ['assignments', item.id, 'me'], queryFn: () => apiFetch<Version[]>(`/assignments/${item.id}/submissions/me`), retry: false });
+  useRefusalWatch();
   const blocked = errorBlocks(query);
   const mutation = useMutation({ mutationFn: (sent: { content: string; key: string }) => request(`/assignments/${item.id}/submissions`, { content: sent.content, idempotency_key: sent.key }),
     // A slow success may land after the student left and started a new text: clear only what was sent.

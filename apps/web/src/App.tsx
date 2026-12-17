@@ -2,7 +2,7 @@ import { useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { apiFetch } from '@/api/client';
-import { errorBlocks } from '@/api/stale';
+import { errorBlocks, useRefusalWatch } from '@/api/stale';
 import { homePath, isUnauthorized, useMe } from '@/features/auth';
 import { Brand } from '@/components/Brand';
 import { Chevron, Icon } from '@/components/icons';
@@ -38,6 +38,7 @@ function Shell() {
     onSuccess: async () => { await client.cancelQueries(); client.clear(); Object.keys(sessionStorage).filter(key => key.startsWith('dutlearn:draft:')).forEach(key => sessionStorage.removeItem(key)); navigate('/login', { replace: true }); },
     onError: async error => { if (isUnauthorized(error)) { await client.cancelQueries(); client.clear(); Object.keys(sessionStorage).filter(key => key.startsWith('dutlearn:draft:')).forEach(key => sessionStorage.removeItem(key)); navigate('/login', { replace: true }); } },
   });
+  useRefusalWatch();
   // After a 401 the cached account (and the pages it unlocks) stays hidden until a load succeeds.
   const meBlocked = errorBlocks(me);
   if (isUnauthorized(me.error)) return <LoginRedirect />;

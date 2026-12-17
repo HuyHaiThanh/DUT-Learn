@@ -3,7 +3,7 @@ import { reconcileMaterialRole } from '@/features/materials';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useOutletContext } from 'react-router-dom';
 import { apiFetch } from '@/api/client';
-import { errorBlocks } from '@/api/stale';
+import { errorBlocks, useRefusalWatch } from '@/api/stale';
 import type { ClassRole, ClassSummary, Me } from '@/api/types';
 import { homePath, isUnauthorized } from '@/features/auth';
 import { Chevron, Icon } from '@/components/icons';
@@ -46,6 +46,7 @@ export function Classes({ role }: { role: ClassRole }) {
   }, retry: false });
   const rows = classes.data?.filter(c => c.role === role && c.status === 'open') ?? [];
   const assignments = useQueries({ queries: role === 'student' ? rows.map(c => ({ queryKey: ['assignments', c.id, 'list', c.role], queryFn: () => apiFetch<Assignment[]>(`/classes/${c.id}/assignments`), retry: false as const })) : [] });
+  useRefusalWatch();
   if (isUnauthorized(classes.error)) return <LoginRedirect />;
   const memberships = me.classes.filter(m => m.role === role);
   const allClosed = memberships.length > 0 && memberships.every(m => !classes.data?.some(c => c.id === m.class_id && c.status === 'open'));

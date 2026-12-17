@@ -2,7 +2,7 @@ import { useEffect, useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { ApiError, apiFetch } from '@/api/client';
-import { errorBlocks } from '@/api/stale';
+import { errorBlocks, useRefusalWatch } from '@/api/stale';
 import type { ClassRole, Lesson } from '@/api/types';
 import { isUnauthorized } from '@/features/auth';
 import { LoginRedirect } from '@/components/feedback';
@@ -113,6 +113,7 @@ function VersionAction({ classId, material, version, action }: { classId: string
   const client = useQueryClient();
   const label = action === 'publish' ? 'Công bố' : action === 'revoke' ? 'Thu hồi' : 'Xử lý lại';
   const detail = useQuery({ queryKey: ['material-version', version.id], queryFn: () => apiFetch<{ quality_report: Omit<Quality, 'empty_pages'> & { empty_pages: number[] } | null }>(`/material-versions/${version.id}`), enabled: open && action === 'publish', retry: false });
+  useRefusalWatch();
   const mutation = useMutation({ mutationFn: () => apiFetch(`/material-versions/${version.id}/${action}`, { method: 'POST' }),
     onSuccess: async () => { await client.invalidateQueries({ queryKey: ['materials', classId] }); setOpen(false); },
     onError: () => { void client.invalidateQueries({ queryKey: ['materials', classId] }); },
@@ -129,6 +130,7 @@ export function LecturerMaterials({ classId, lessons }: { classId: string; lesso
   const query = useMaterials(classId, 'lecturer');
   // A transient refetch error keeps the last list (and any open editor); losing access hides it,
   // also after switching tabs, until a later successful response.
+  useRefusalWatch();
   const lostAccess = errorBlocks(query);
   return <section aria-labelledby="materials-heading" className="materials-section" aria-busy={query.isFetching}>
     <div className="admin-heading"><h2 id="materials-heading" className="section-title">Học liệu</h2><MaterialEditor classId={classId} lessons={lessons} /></div>

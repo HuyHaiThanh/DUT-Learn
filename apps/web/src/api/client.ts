@@ -6,10 +6,16 @@ export class ApiError extends Error {
 }
 
 let refusedAt = 0;
+const refusalListeners = new Set<() => void>();
 /** When the server last refused access (401/403, or 404 on a read): cached data older than this is suspect. */
 export function lastRefusalAt() { return refusedAt; }
+/** For useSyncExternalStore: views re-render (and re-check cached data) after a refusal. */
+export function subscribeRefusals(listener: () => void) { refusalListeners.add(listener); return () => { refusalListeners.delete(listener); }; }
 export function noteRefusal(status: number, method = 'GET') {
-  if (status === 401 || status === 403 || (status === 404 && ['GET', 'HEAD'].includes(method.toUpperCase()))) refusedAt = Date.now();
+  if (status === 401 || status === 403 || (status === 404 && ['GET', 'HEAD'].includes(method.toUpperCase()))) {
+    refusedAt = Date.now();
+    refusalListeners.forEach(listener => listener());
+  }
 }
 
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {

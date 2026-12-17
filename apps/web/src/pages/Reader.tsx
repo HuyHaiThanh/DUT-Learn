@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ApiError, apiFetch, noteRefusal } from '@/api/client';
+import { errorBlocks, useRefusalWatch } from '@/api/stale';
 import { homePath, isUnauthorized, useMe } from '@/features/auth';
 import { LoginRedirect } from '@/components/feedback';
 import { Icon } from '@/components/icons';
@@ -147,6 +148,7 @@ export function Reader() {
   const tutorMaterialId = (location.state as { tutorMaterialId?: string } | null)?.tutorMaterialId;
   // Moving to a new version of the same material keeps the tutor panel (and its draft) mounted.
   const tutorContext = useQuery({ queryKey: ['reader-context', tutorVersionId], queryFn: ({ signal }) => readerContext(tutorVersionId, signal), retry: false, gcTime: 0, placeholderData: previous => previous && previous.material_id === tutorMaterialId ? previous : undefined });
+  useRefusalWatch();
   const returning = useRef<AbortController | null>(null);
   useEffect(() => () => { returning.current?.abort(); returning.current = null; }, [location.key]);
   const backTo = context.data ? `/lop/${context.data.class_id}` : me ? homePath(me) : '/';
@@ -249,7 +251,7 @@ export function Reader() {
     </header>
     {data && context.isError && <p role="alert" className="reader-notice">Không tải được ngữ cảnh trợ giảng. <Button variant="outline" onClick={() => void context.refetch()}>Thử lại trợ giảng</Button></p>}
     {positionError != null && !isUnauthorized(positionError) && <p role="status" className="reader-notice">Chưa lưu được vị trí đọc gần nhất.</p>}
-    <ReaderLayout tab={tab} setTab={setTab} assistant={tutorContext.data ? <TutorPanel key={tutorContext.data.material_id} context={tutorContext.data} pageIndex={tutorPageIndex} readingMode={viewMode} readingMaterialId={context.data?.material_id} /> : undefined}>
+    <ReaderLayout tab={tab} setTab={setTab} assistant={tutorContext.data && !errorBlocks(tutorContext) ? <TutorPanel key={tutorContext.data.material_id} context={tutorContext.data} pageIndex={tutorPageIndex} readingMode={viewMode} readingMaterialId={context.data?.material_id} /> : undefined}>
       {(highlight || source) && <div ref={sourceBar} tabIndex={-1} className="reader-source-bar" role="region" aria-label="Đang xem nguồn"><strong><Icon name="book" />Đang xem nguồn{source?.ordinal ? ` ${source.ordinal}` : ''} · trang {page}</strong><div><button onClick={() => void returnToReading()}><Icon name="history" />Về chỗ đang đọc</button><button className="source-answer-back" onClick={() => { setTab('assistant'); requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.tutor-panel textarea')?.focus({ preventScroll: true })); }}>Về câu trả lời</button><button aria-label="Đóng nguồn" onClick={closeSource}><Icon name="close" /></button></div></div>}
       {notice && !source && <p role="status" className="reader-notice"><Icon name="alert" />{notice}</p>}
       {error && <div className="state-panel"><p role="alert">Không thể tải tài liệu. Vui lòng thử lại.</p><Button onClick={() => { setPdfError(null); void query.refetch(); }}>Thử lại</Button></div>}

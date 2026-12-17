@@ -1,4 +1,5 @@
-import { ApiError, lastRefusalAt } from './client';
+import { useSyncExternalStore } from 'react';
+import { ApiError, lastRefusalAt, subscribeRefusals } from './client';
 
 type QueryState = { isError: boolean; error: unknown; data: unknown; dataUpdatedAt: number };
 
@@ -13,3 +14,6 @@ export function errorBlocks(query: QueryState): boolean {
   const accessLost = query.error instanceof ApiError && [401, 403, 404].includes(query.error.status);
   return !query.data || accessLost || query.dataUpdatedAt <= lastRefusalAt();
 }
+
+/** Re-render when the server refuses access anywhere, so errorBlocks is checked again. */
+export function useRefusalWatch() { useSyncExternalStore(subscribeRefusals, lastRefusalAt); }

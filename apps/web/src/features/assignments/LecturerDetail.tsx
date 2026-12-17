@@ -2,7 +2,7 @@ import { useEffect, useId, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useOutletContext } from 'react-router-dom';
 import { apiFetch } from '@/api/client';
-import { errorBlocks } from '@/api/stale';
+import { errorBlocks, useRefusalWatch } from '@/api/stale';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -115,6 +115,7 @@ export function LecturerDetail({ item }: { item: Assignment }) {
     setSelectedState(next);
   };
   const query = useQuery({ queryKey: ['assignments', item.id, 'roster'], queryFn: () => apiFetch<Student[]>(`/assignments/${item.id}/submissions`), retry: false });
+  useRefusalWatch();
   const blocked = errorBlocks(query);
   const student = blocked ? undefined : query.data?.find(s => s.student.id === selected?.studentId);
   return <>

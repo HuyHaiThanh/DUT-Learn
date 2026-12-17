@@ -140,8 +140,18 @@ function twoMaterials(state: { active: string; hold?: Promise<void> }) {
   }));
 }
 
+async function askAndOpenSourceWithClient() {
+  const client = mount(<Reader />, true);
+  await askSteps();
+  return client;
+}
+
 async function askAndOpenSource() {
   mount(<Reader />, true);
+  await askSteps();
+}
+
+async function askSteps() {
   await screen.findByRole('heading', { name: 'Trợ giảng' });
   await waitFor(() => expect(screen.queryByText('Đang tải lịch sử…')).not.toBeInTheDocument());
   fireEvent.change(screen.getByLabelText('Câu hỏi cho trợ giảng'), { target: { value: 'Một câu hỏi?' } });
@@ -177,6 +187,15 @@ it('danh sách học liệu về chậm không kéo người đọc khỏi trang
   expect(screen.getByTestId('path')).toHaveTextContent('/doc/b1?page=2');
   expect(screen.getByTestId('path')).not.toHaveTextContent('hl=');
   expect(screen.queryByText(/vừa có bản mới/)).not.toBeInTheDocument();
+});
+
+it('trợ giảng của tài liệu đã mất quyền không còn hiện khi đang đọc tài liệu khác', async () => {
+  twoMaterials({ active: 'v1' });
+  const client = await askAndOpenSourceWithClient();
+  const ok = (fetch as unknown as { getMockImplementation: () => (path: string) => Promise<Response> }).getMockImplementation();
+  vi.mocked(fetch).mockImplementation(async (input: RequestInfo | URL) => String(input) === '/api/classes/c1/materials' ? new Response(JSON.stringify({ error: { code: 'not_found', message: 'Không tìm thấy lớp.' } }), { status: 404 }) : ok(String(input)));
+  await act(async () => { await client.refetchQueries({ queryKey: ['reader-context', 'v1'] }); });
+  await waitFor(() => expect(screen.queryByRole('heading', { name: 'Trợ giảng' })).not.toBeInTheDocument());
 });
 
 it('câu hỏi đang soạn còn nguyên khi quay về bản mới của giáo trình', async () => {

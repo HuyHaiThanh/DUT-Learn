@@ -2,7 +2,7 @@ import { useId, useRef, useState } from 'react';
 import { ConfirmAction } from '@/features/crud';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, apiFetch } from '@/api/client';
-import { errorBlocks } from '@/api/stale';
+import { errorBlocks, useRefusalWatch } from '@/api/stale';
 import type { Lesson } from '@/api/types';
 import { LoginRedirect, RetryError } from '@/components/feedback';
 import { Button } from '@/components/ui/button';
@@ -93,6 +93,7 @@ function QuestionActions({ classId, question, lessons }: { classId: string; ques
 
 export function LecturerPractice({ classId, userId, lessons }: { classId: string; userId: string; lessons: Lesson[] }) {
   const query = useQuery({ queryKey: ['practice', classId, userId, 'lecturer'], queryFn: () => apiFetch<LecturerQuestion[]>(`/classes/${classId}/practice?include_retired=true`), retry: false });
+  useRefusalWatch();
   const blocking = errorBlocks(query);
   return <section className="practice-page"><div className="admin-heading"><h2 className="section-title">Luyện tập</h2><div className="practice-actions"><QuestionDialog classId={classId} lessons={lessons} /><GenerateDialog classId={classId} /></div></div>
     {query.isError && !blocking && <><PracticeError error={query.error} /><RetryError retry={() => void query.refetch()} /></>}
@@ -184,6 +185,7 @@ function StudentCard({ question, classId, userId }: { question: StudentQuestion;
 
 export function StudentPractice({ classId, userId }: { classId: string; userId: string }) {
   const query = useQuery({ queryKey: ['practice', classId, userId, 'student'], queryFn: () => apiFetch<StudentQuestion[]>(`/classes/${classId}/practice`), retry: false });
+  useRefusalWatch();
   const blocking = errorBlocks(query);
   return <section className="practice-page"><h2 className="section-title">Luyện tập</h2>
     {query.isError && !blocking && <><PracticeError error={query.error} /><RetryError retry={() => void query.refetch()} /></>}

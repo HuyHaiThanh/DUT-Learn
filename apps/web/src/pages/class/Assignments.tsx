@@ -1,7 +1,7 @@
 ﻿import { useQuery } from '@tanstack/react-query';
 import { Link, useOutletContext, useParams } from 'react-router-dom';
 import { apiFetch } from '@/api/client';
-import { errorBlocks } from '@/api/stale';
+import { errorBlocks, useRefusalWatch } from '@/api/stale';
 import { AssignmentEditor, Confirm, date, ErrorMessage, AssignmentStatus, deadlineLabel, request, type Assignment } from '@/features/assignments/shared';
 import { Icon } from '@/components/icons';
 import { StatusPill } from '@/components/StatusPill';
@@ -20,6 +20,7 @@ export function Assignments() {
 function List({ classroom }: Pick<ClassOutletContext, 'classroom'>) {
   const lecturer = classroom.role === 'lecturer';
   const query = useQuery({ queryKey: ['assignments', classroom.id, 'list', classroom.role], queryFn: () => apiFetch<Assignment[]>(`/classes/${classroom.id}/assignments`), retry: false });
+  useRefusalWatch();
   const blocked = errorBlocks(query);
   return <><div className="admin-heading"><h2 className="section-title">Bài tập</h2>{lecturer && <AssignmentEditor classId={classroom.id} lessons={classroom.lessons} />}</div>
     {query.isPending && <p role="status" className="state-panel loading-state"><span className="spinner" aria-hidden="true" />Đang tải…</p>}<ErrorMessage error={query.error} retry={() => void query.refetch()} />

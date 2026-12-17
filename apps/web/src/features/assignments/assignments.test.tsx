@@ -4,6 +4,7 @@ import { MemoryRouter, Outlet, Route, Routes } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { Assignments } from '@/pages/class/Assignments';
 import type { ClassOutletContext } from '@/pages/class/ClassLayout';
+import { apiFetch } from '@/api/client';
 import { reconcileAssignmentRole } from './cache';
 import { date, localDate, type Assignment, type Grade, type Version } from './shared';
 
@@ -487,4 +488,16 @@ it('danh sách bài nộp bị 404 rồi lỗi máy chủ vẫn ẩn tên sinh v
   await rosterWith(503);
   await screen.findByText('Lỗi danh sách.');
   expect(screen.queryByRole('button', { name: 'Nguyễn An' })).not.toBeInTheDocument();
+});
+
+it('danh sách bài nộp đang giữ sau lỗi máy chủ bị ẩn khi một yêu cầu khác bị từ chối', async () => {
+  const mock = setup({ role: 'lecturer' });
+  expect(await screen.findByRole('button', { name: 'Nguyễn An' })).toBeInTheDocument();
+  const ok = mock.getMockImplementation()!;
+  mock.mockImplementation(async (path: string, init: RequestInit = {}) => path === '/api/assignments/a1/submissions' ? response({ error: { code: 'x', message: 'Lỗi danh sách.' } }, 503) : path === '/api/refused' ? response({ error: { code: 'forbidden', message: 'Không có quyền.' } }, 403) : ok(path, init));
+  await act(async () => { await mock.client.refetchQueries({ queryKey: ['assignments', 'a1', 'roster'] }); });
+  await screen.findByText('Lỗi danh sách.');
+  expect(screen.getByRole('button', { name: 'Nguyễn An' })).toBeInTheDocument(); // a server error alone keeps the list
+  await act(async () => { await apiFetch('/refused', { method: 'POST' }).catch(() => undefined); });
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Nguyễn An' })).not.toBeInTheDocument());
 });

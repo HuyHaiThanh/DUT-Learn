@@ -4,7 +4,7 @@ import { useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, NavLink, Outlet, useOutletContext, useParams } from 'react-router-dom';
 import { ApiError, apiFetch } from '@/api/client';
-import { errorBlocks } from '@/api/stale';
+import { errorBlocks, useRefusalWatch } from '@/api/stale';
 import type { ClassDetail, Me } from '@/api/types';
 import { homePath, isUnauthorized, useMe } from '@/features/auth';
 import { LoginRedirect, RetryError, StaleNotice } from '@/components/feedback';
@@ -24,7 +24,9 @@ export function ClassLayout() {
   // student (or removed) must not keep the lecturer view. Reload the class; until then hide it.
   const roleNow = me.classes.find(c => c.class_id === classId)?.role;
   const outdatedRole = classroom.data !== undefined && classroom.data.role !== roleNow && classroom.dataUpdatedAt < account.dataUpdatedAt;
-  useEffect(() => { if (outdatedRole) void classroom.refetch(); }, [outdatedRole, classroom.refetch]);
+  const { refetch } = classroom;
+  useEffect(() => { if (outdatedRole) void refetch(); }, [outdatedRole, refetch]);
+  useRefusalWatch();
   const blocking = errorBlocks(classroom) || (outdatedRole && classroom.isError);
   if (isUnauthorized(classroom.error)) return <LoginRedirect />;
   const back = classroom.data ? classroom.data.role === 'lecturer' ? '/giang-day' : '/hoc' : me.classes.find(c => c.class_id === classId)?.role === 'lecturer' ? '/giang-day' : homePath(me);
