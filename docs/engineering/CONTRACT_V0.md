@@ -1,6 +1,6 @@
 # DUTLearn — Hợp đồng kỹ thuật v0
 
-Trạng thái: v0.9 (17/12/2026: lọc chân trang theo vị trí, bỏ dòng khai báo lặp khi vượt ngân sách, ghi chú `DUT_SPACE_GAP_RATIO`, chính xác hóa mô tả pipeline nhập theo đối chiếu mã — RV16; v0.8 17/12/2026: chỉ mục kiểm trùng sự kiện học tập, migration 0009 — RV14; v0.7 17/12/2026: định nghĩa chỉ số E-R theo đoạn, bootstrap theo cặp, `run.json` — RV13; v0.6 16/12/2026: `chat_messages.source_version_ids`, khóa khi lưu câu trả lời, kiểm lại quyền sau khi chờ khóa — đợt sửa sau review RV1; v0.5 15/12/2026: §5.4 AI đề xuất câu luyện tập; v0.4 16/11/2026: ngân sách ngữ cảnh prompt, kiểm lại mọi nguồn đã vào prompt, trợ giảng không đưa lượt trước vào prompt, ngưỡng hiệu chỉnh trên bộ dev E-R, chế độ truy xuất của bộ chạy đánh giá; v0.3 09/11/2026: quy tắc chọn ngưỡng có mục tiêu, không streaming, khôi phục dấu cách khi trích xuất, vết truy xuất cho đánh giá; v0.2 01/11: quy tắc khối mã và ngưỡng thiếu căn cứ), chủ sở hữu: Tech Lead. Mọi agent đọc file này trước khi sửa code. Thay đổi hợp đồng phải đề xuất trong báo cáo task, không tự sửa.
+Trạng thái: v0.10 (17/12/2026: giữ phần chấm chưa lưu khi chuyển trang — RV20; v0.9 17/12/2026: lọc chân trang theo vị trí, bỏ dòng khai báo lặp khi vượt ngân sách, ghi chú `DUT_SPACE_GAP_RATIO`, chính xác hóa mô tả pipeline nhập theo đối chiếu mã — RV16; v0.8 17/12/2026: chỉ mục kiểm trùng sự kiện học tập, migration 0009 — RV14; v0.7 17/12/2026: định nghĩa chỉ số E-R theo đoạn, bootstrap theo cặp, `run.json` — RV13; v0.6 16/12/2026: `chat_messages.source_version_ids`, khóa khi lưu câu trả lời, kiểm lại quyền sau khi chờ khóa — đợt sửa sau review RV1; v0.5 15/12/2026: §5.4 AI đề xuất câu luyện tập; v0.4 16/11/2026: ngân sách ngữ cảnh prompt, kiểm lại mọi nguồn đã vào prompt, trợ giảng không đưa lượt trước vào prompt, ngưỡng hiệu chỉnh trên bộ dev E-R, chế độ truy xuất của bộ chạy đánh giá; v0.3 09/11/2026: quy tắc chọn ngưỡng có mục tiêu, không streaming, khôi phục dấu cách khi trích xuất, vết truy xuất cho đánh giá; v0.2 01/11: quy tắc khối mã và ngưỡng thiếu căn cứ), chủ sở hữu: Tech Lead. Mọi agent đọc file này trước khi sửa code. Thay đổi hợp đồng phải đề xuất trong báo cáo task, không tự sửa.
 
 ## 1 Ngăn xếp và phiên bản
 
@@ -282,7 +282,7 @@ Không xóa người dùng (giữ lịch sử học tập; dùng khóa). Mọi t
 
 ### Giới hạn giao diện RV11
 
-- Ứng dụng dùng `BrowserRouter`; chuyển trang trong ứng dụng khi giảng viên đang chấm dở không có hộp xác nhận (chỉ có khi đổi sinh viên/phiên bản và khi tải lại/đóng tab). Bài đang soạn của sinh viên được giữ trong `sessionStorage` của tab và bị xóa khi đăng xuất.
+- Ứng dụng dùng `BrowserRouter`; chuyển trang trong ứng dụng khi giảng viên đang chấm dở không có hộp xác nhận (chỉ có khi đổi sinh viên/phiên bản và khi tải lại/đóng tab). Từ RV20, phần chấm chưa lưu (điểm, nhận xét, kèm bản chấm làm mốc) và sinh viên/phiên bản đang chọn được giữ trong `sessionStorage` của tab, khôi phục khi quay lại trang (vẫn cảnh báo nếu bản chấm đã đổi ở nơi khác), xóa khi lưu thành công, khi xác nhận bỏ, hoặc khi đăng xuất. Bài đang soạn của sinh viên được giữ trong `sessionStorage` của tab và bị xóa khi đăng xuất.
 - Nhãn "Còn … ngày"/trạng thái hạn nộp tính lúc hiển thị, không tự đổi khi qua hạn lúc trang đang mở; máy chủ vẫn quyết định `is_late`.
 
 ### Giới hạn giao diện RV12

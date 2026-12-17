@@ -1,5 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
+import { useOutletContext } from 'react-router-dom';
 import { apiFetch } from '@/api/client';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -8,6 +9,20 @@ import { Confirm, date, ErrorMessage, request, useRefresh, type Assignment, type
 import { SubmissionContent } from './SubmissionContent';
 import { formatScore, parseScore } from '@/lib/score';
 import { StatusPill } from '@/components/StatusPill';
+
+// Unsaved grading survives in-app navigation (sessionStorage, cleared on logout via the
+// shared `dutlearn:draft:` prefix). The stored signature is the revision the draft was
+// based on, so a draft restored over a newer revision still shows the conflict warning.
+type GradeDraft = { grade: string; comment: string; base: { signature: string; grade: string; comment: string } };
+const draftKey = (userId: string, versionId: string) => `dutlearn:draft:${userId}:grade:${versionId}`;
+const selectionKey = (userId: string, assignmentId: string) => `dutlearn:draft:${userId}:grading:${assignmentId}`;
+function readJson<T>(key: string, valid: (value: unknown) => value is T): T | null {
+  try { const value: unknown = JSON.parse(sessionStorage.getItem(key) ?? 'null'); return valid(value) ? value : null; } catch { return null; }
+}
+const strings = (v: unknown, keys: string[]) => !!v && typeof v === 'object' && keys.every(k => typeof (v as Record<string, unknown>)[k] === 'string');
+const isDraft = (v: unknown): v is GradeDraft => strings(v, ['grade', 'comment']) && strings((v as { base?: unknown }).base, ['signature', 'grade', 'comment']);
+const isSelection = (v: unknown): v is { studentId: string; versionId: string } => strings(v, ['studentId', 'versionId']);
+function useUserId() { return useOutletContext<{ me: { id: string } }>().me.id; }
 
 function Grading({ item, versionId, onDirty }: { item: Assignment; versionId: string; onDirty: (dirty: boolean) => void }) {
   const refresh = useRefresh();
@@ -19,12 +34,21 @@ function Grading({ item, versionId, onDirty }: { item: Assignment; versionId: st
 }
 function GradeForm({ version, refresh, onDirty }: { version: Version & { revisions: Grade[] }; refresh: () => Promise<unknown>; onDirty: (dirty: boolean) => void }) {
   const formId = useId();
+  const userId = useUserId();
+  const storageKey = draftKey(userId, version.id);
   const latest = version.revisions.at(-1);
-  const [grade, setGrade] = useState(latest?.grade == null ? '' : formatScore(latest.grade));
-  const [comment, setComment] = useState(latest?.comment ?? '');
+  const savedGrade = latest?.grade == null ? '' : formatScore(latest.grade);
+  const savedComment = latest?.comment ?? '';
   const incoming = JSON.stringify([latest?.revision_id, latest?.grade, latest?.comment]);
-  const [base, setBase] = useState({ signature: incoming, grade, comment });
+  const [restored] = useState(() => readJson(storageKey, isDraft));
+  const [grade, setGrade] = useState(restored?.grade ?? savedGrade);
+  const [comment, setComment] = useState(restored?.comment ?? savedComment);
+  const [base, setBase] = useState(restored?.base ?? { signature: incoming, grade: savedGrade, comment: savedComment });
   const dirty = grade !== base.grade || comment !== base.comment;
+  useEffect(() => {
+    if (dirty) sessionStorage.setItem(storageKey, JSON.stringify({ grade, comment, base } satisfies GradeDraft));
+    else sessionStorage.removeItem(storageKey);
+  }, [dirty, grade, comment, base, storageKey]);
   const stale = dirty && base.signature !== incoming;
   const applyLatest = () => {
     const nextGrade = latest?.grade == null ? '' : formatScore(latest.grade);
@@ -51,7 +75,7 @@ function GradeForm({ version, refresh, onDirty }: { version: Version & { revisio
   const changed = (grade.trim() === '' ? null : parseScore(grade)) !== (latest?.grade ?? null) || comment !== (latest?.comment ?? '');
   // The baseline comes from the saved revision, so a remote change that lands while the
   // save is in flight is still detected on the next refetch.
-  const mutation = useMutation({ mutationFn: () => request<Grade>(`/submission-versions/${version.id}/grades`, { grade: grade.trim() === '' ? null : parseScore(grade), comment }), onSuccess: async saved => { setBase({ signature: JSON.stringify([saved.revision_id, saved.grade, saved.comment]), grade, comment }); await refresh(); } });
+  const mutation = useMutation({ mutationFn: () => request<Grade>(`/submission-versions/${version.id}/grades`, { grade: grade.trim() === '' ? null : parseScore(grade), comment }), onSuccess: async saved => { sessionStorage.removeItem(storageKey); /* Inputs are locked while saving, so the draft is what was saved; this also runs if the form unmounted meanwhile. */ setBase({ signature: JSON.stringify([saved.revision_id, saved.grade, saved.comment]), grade, comment }); await refresh(); } });
   return <section className="assignment-grading"><div className="info-card"><h3 className="section-title">Bài nộp</h3><SubmissionContent content={version.content} /></div><div className="assignment-grading-details">
     <section><h3 className="section-title">Chấm bài</h3>
     <p className="metadata">Áp dụng tiêu chí ở phần trên.</p>
@@ -59,6 +83,7 @@ function GradeForm({ version, refresh, onDirty }: { version: Version & { revisio
       <Label htmlFor="grade-value">Điểm</Label><Input id="grade-value" type="text" inputMode="decimal" value={grade} aria-invalid={invalid} aria-describedby={invalid ? 'grade-error' : undefined} disabled={mutation.isPending} onChange={e => setGrade(e.target.value)} />
       {invalid && <p id="grade-error" className="form-error">Nhập điểm từ 0 đến 10, tối đa hai chữ số thập phân.</p>}
       <Label htmlFor="grade-comment">Nhận xét</Label><textarea id="grade-comment" maxLength={5000} value={comment} disabled={mutation.isPending} onChange={e => setComment(e.target.value)} />
+      {restored && dirty && !mutation.isSuccess && <p role="status" className="metadata">Đã khôi phục phần chấm chưa lưu.</p>}
       {stale && <div role="alert" className="form-error"><p>Bản chấm đã được cập nhật ở nơi khác. Lưu nháp sẽ ghi đè bản mới nhất.</p><Button type="button" variant="outline" onClick={applyLatest}>Dùng bản mới nhất</Button></div>}
       <ErrorMessage error={mutation.error} />
     </form>
@@ -70,8 +95,15 @@ function GradeForm({ version, refresh, onDirty }: { version: Version & { revisio
   </div></section>;
 }
 export function LecturerDetail({ item }: { item: Assignment }) {
+  const userId = useUserId();
   const [dirty, setDirty] = useState(false);
-  const [selected, setSelected] = useState<{ studentId: string; versionId: string } | null>(null);
+  const [selected, setSelectedState] = useState(() => readJson(selectionKey(userId, item.id), isSelection));
+  const setSelected = (next: { studentId: string; versionId: string }) => {
+    // Leaving a form after "Bỏ phần chấm chưa lưu?" discards its stored draft too.
+    if (selected && dirty && selected.versionId !== next.versionId) sessionStorage.removeItem(draftKey(userId, selected.versionId));
+    sessionStorage.setItem(selectionKey(userId, item.id), JSON.stringify(next));
+    setSelectedState(next);
+  };
   const query = useQuery({ queryKey: ['assignments', item.id, 'roster'], queryFn: () => apiFetch<Student[]>(`/assignments/${item.id}/submissions`), retry: false });
   const student = query.data?.find(s => s.student.id === selected?.studentId);
   return <>

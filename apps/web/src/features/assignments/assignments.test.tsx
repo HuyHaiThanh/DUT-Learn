@@ -339,3 +339,59 @@ it('invalidates class progress after a successful submission', async () => {
   await screen.findByText('Đã nộp bài.');
   expect(spy).toHaveBeenCalledWith({ queryKey: ['progress', 'c1'] });
 });
+
+it('restores unsaved grading after leaving the page and clears it once saved', async () => {
+  let saved = false;
+  setup({ role: 'lecturer', write: async () => { saved = true; return response({ ...grade, revision_id: 'g2', revision_no: 2, comment: 'Đang sửa' }); } });
+  fireEvent.click(await screen.findByRole('button', { name: 'Nguyễn An' }));
+  fireEvent.change(await screen.findByLabelText('Nhận xét'), { target: { value: 'Đang sửa' } });
+  expect(JSON.parse(sessionStorage.getItem('dutlearn:draft:u1:grade:v1')!).comment).toBe('Đang sửa');
+  cleanup(); // In-app navigation unmounts the page.
+  setup({ role: 'lecturer', write: async () => { saved = true; return response({ ...grade, revision_id: 'g2', revision_no: 2, comment: 'Đang sửa' }); } });
+  expect(await screen.findByLabelText('Nhận xét')).toHaveValue('Đang sửa');
+  expect(screen.getByText('Đã khôi phục phần chấm chưa lưu.')).toBeInTheDocument();
+  expect(screen.queryByText(/được cập nhật ở nơi khác/)).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }));
+  await waitFor(() => expect(saved).toBe(true));
+  await waitFor(() => expect(sessionStorage.getItem('dutlearn:draft:u1:grade:v1')).toBeNull());
+});
+
+it('warns when a restored grading draft is older than the latest revision', async () => {
+  setup({ role: 'lecturer' });
+  fireEvent.click(await screen.findByRole('button', { name: 'Nguyễn An' }));
+  fireEvent.change(await screen.findByLabelText('Nhận xét'), { target: { value: 'Bản của tôi' } });
+  cleanup();
+  setup({ role: 'lecturer', revisions: () => [{ ...grade, revision_id: 'g9', revision_no: 2, grade: 9, comment: 'Người khác sửa' }] });
+  expect(await screen.findByLabelText('Nhận xét')).toHaveValue('Bản của tôi');
+  expect(screen.getByText(/được cập nhật ở nơi khác/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Dùng bản mới nhất' }));
+  expect(screen.getByLabelText('Nhận xét')).toHaveValue('Người khác sửa');
+  await waitFor(() => expect(sessionStorage.getItem('dutlearn:draft:u1:grade:v1')).toBeNull());
+});
+
+it('discards the stored grading draft when the lecturer confirms switching away', async () => {
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
+  setup({ role: 'lecturer', rosterVersions: [version, { ...version, id: 'v2', version_id: 'v2', version_no: 2 }] });
+  fireEvent.click(await screen.findByRole('button', { name: 'Nguyễn An' }));
+  await screen.findByLabelText('Phiên bản bài nộp');
+  fireEvent.change(screen.getByLabelText('Phiên bản bài nộp'), { target: { value: 'v1' } });
+  fireEvent.change(await screen.findByLabelText('Nhận xét'), { target: { value: 'Sẽ bỏ' } });
+  expect(sessionStorage.getItem('dutlearn:draft:u1:grade:v1')).not.toBeNull();
+  fireEvent.change(screen.getByLabelText('Phiên bản bài nộp'), { target: { value: 'v2' } });
+  expect(confirm).toHaveBeenCalledWith('Bỏ phần chấm chưa lưu?');
+  expect(sessionStorage.getItem('dutlearn:draft:u1:grade:v1')).toBeNull();
+  confirm.mockRestore();
+});
+
+it('clears the grading draft when a save finishes after the lecturer left the page', async () => {
+  let finish: (value: Response) => void = () => undefined;
+  const write = () => new Promise<Response>(resolve => { finish = resolve; });
+  setup({ role: 'lecturer', write });
+  fireEvent.click(await screen.findByRole('button', { name: 'Nguyễn An' }));
+  fireEvent.change(await screen.findByLabelText('Nhận xét'), { target: { value: 'Đang lưu' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }));
+  await waitFor(() => expect(screen.getByLabelText('Nhận xét')).toBeDisabled());
+  cleanup();
+  finish(response({ ...grade, revision_id: 'g2', revision_no: 2, comment: 'Đang lưu' }));
+  await waitFor(() => expect(sessionStorage.getItem('dutlearn:draft:u1:grade:v1')).toBeNull());
+});
