@@ -53,6 +53,15 @@ it('sửa tên và vai trò người khác, không cho tự khóa hoặc tự h�
   expect(JSON.parse(String(writes(mock, 'PATCH')[0][1].body))).toEqual({ full_name: 'Tên mới', system_role: 'admin' });
 });
 
+it('chỉ sửa tên thì không gửi lại vai trò hệ thống (giữ thay đổi vai trò của quản trị viên khác)', async () => {
+  const { mock } = setup({ users: [thao, { ...duc, system_role: 'admin' }], write: () => response(duc) });
+  fireEvent.click(await screen.findByRole('button', { name: `Sửa người dùng: ${duc.full_name}` }));
+  change('Họ tên', 'Tên mới');
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+  await waitFor(() => expect(writes(mock, 'PATCH')).toHaveLength(1));
+  expect(JSON.parse(String(writes(mock, 'PATCH')[0][1].body))).toEqual({ full_name: 'Tên mới' });
+});
+
 it.each(['self_lockout', 'last_admin'])('hiển thị nguyên văn lỗi sửa người dùng %s', async code => {
   setup({ write: () => response({ error: { code, message: `Máy chủ: ${code}` } }, 409) });
   fireEvent.click(await screen.findByRole('button', { name: `Sửa người dùng: ${duc.full_name}` }));
