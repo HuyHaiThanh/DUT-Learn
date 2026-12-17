@@ -1,4 +1,4 @@
-# Warm up the demo stack: keep the LLM resident on the GPU and load the
+﻿# Warm up the demo stack: keep the LLM resident on the GPU and load the
 # embedding model inside the API process, so the first question in a demo
 # does not pay the cold-start cost (~90 s measured on 2026-11-22).
 # Usage (repo root, API already running on 127.0.0.1:8000):
@@ -8,6 +8,9 @@ param(
     [string]$OllamaBase = 'http://127.0.0.1:11434',
     [string]$Model = 'qwen2.5:7b-instruct',
     [string]$KeepAlive = '3h',
+    # Must be answerable from the published demo material, so the check covers
+    # retrieval, citations and source opening, not just model loading.
+    [string]$Question = 'Biến là gì?',
     # Demo DB (app.demo_seed, DUT_DEMO_PASSWORD set): a demo student not used live,
     # so the warm-up question does not show in the account used on stage.
     # Dev DB (app.seed): the dev student with the dev password.
@@ -46,11 +49,29 @@ $classes = Invoke-RestMethod "$ApiBase/classes" -WebSession $session
 $classList = @($classes)
 if ($classes.PSObject.Properties.Name -contains 'items') { $classList = @($classes.items) }
 if ($classList.Count -eq 0) { throw "Account $Email has no class" }
-$ask = @{ class_id = $classList[0].id; lesson_id = $null; material_id = $null; page_index = $null; session_id = $null; mode = 'answer'; question = 'Biến là gì?' } | ConvertTo-Json
+$ask = @{ class_id = $classList[0].id; lesson_id = $null; material_id = $null; page_index = $null; session_id = $null; mode = 'answer'; question = $Question } | ConvertTo-Json
 $sw.Restart()
 $answer = Invoke-RestMethod "$ApiBase/tutor/ask" -Method Post -Body ([Text.Encoding]::UTF8.GetBytes($ask)) -ContentType 'application/json; charset=utf-8' -Headers $headers -WebSession $session -TimeoutSec 180
 $secs = [math]::Round($sw.Elapsed.TotalSeconds, 1)
-Write-Host "    Tutor answered (status=$($answer.status), citations=$(@($answer.citations).Count)) in $secs s"
+$citations = @($answer.citations)
+Write-Host "    Tutor answered (status=$($answer.status), citations=$($citations.Count), model=$($answer.model), retriever=$($answer.retriever)) in $secs s"
+# A warm model is not enough: the demo needs a grounded answer whose source opens.
+$problems = @()
+if ($answer.model -ne $Model) { $problems += "model is '$($answer.model)', expected '$Model' (check DUT_LLM_MODEL)" }
+if ($answer.status -ne 'ok') { $problems += "status is '$($answer.status)' (no published material answers '$Question'? publish the demo PDF or pass -Question)" }
+if ($citations.Count -eq 0) { $problems += 'the answer has no citations' }
+else {
+    try {
+        $opened = Invoke-RestMethod "$ApiBase/citations/$($citations[0].id)/open" -WebSession $session -TimeoutSec 30
+        Write-Host "    Citation [1] opens page $($opened.page_label) of material $($opened.material_id)"
+    } catch { $problems += "citation [1] does not open ($($_.Exception.Message))" }
+}
+if ($problems.Count -gt 0) { throw ("Warm-up check failed:`n  - " + ($problems -join "`n  - ")) }
+# The first answer also loads the embedding model, so time a second one for the warm check.
+$sw.Restart()
+$null = Invoke-RestMethod "$ApiBase/tutor/ask" -Method Post -Body ([Text.Encoding]::UTF8.GetBytes($ask)) -ContentType 'application/json; charset=utf-8' -Headers $headers -WebSession $session -TimeoutSec 180
+$secs = [math]::Round($sw.Elapsed.TotalSeconds, 1)
+Write-Host "    Warm answer in $secs s"
 
 Step 'GPU check'
 try {

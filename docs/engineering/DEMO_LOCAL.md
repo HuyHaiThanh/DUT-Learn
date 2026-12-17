@@ -62,6 +62,13 @@ Không dùng dữ liệu người thật. Học phần KTLT có sẵn sẽ đư�
    npm run dev
    ```
 
+   Trước khi trình bày, làm nóng và tự kiểm đường demo (tại thư mục gốc repo, cùng cửa sổ có
+   `DUT_DEMO_PASSWORD`): `./scripts/demo-warmup.ps1`. Script nạp mô hình vào GPU, hỏi một câu
+   bằng `sv.bao` và **báo lỗi** nếu câu trả lời không dùng đúng mô hình, không có trạng thái
+   `ok`, không có trích dẫn hoặc trích dẫn [1] không mở được (ví dụ chưa công bố giáo trình);
+   đổi câu hỏi bằng `-Question '...'` nếu dùng học liệu khác. Chỉ bắt đầu khi dòng cuối là
+   `Warm-up done`; câu trả lời thứ hai (đã nóng) thường dưới 2 giây.
+
    Mở `http://127.0.0.1:5173`. Các email có đuôi `@demo.dutlearn.local`:
    `quantri` (quản trị), `gv.chau` (giảng viên), `sv.thao`, `sv.duc`, `sv.bao`, `sv.anh`.
    `quantri` dùng `DUT_DEMO_ADMIN_PASSWORD`, `gv.chau` dùng `DUT_DEMO_LECTURER_PASSWORD`;
