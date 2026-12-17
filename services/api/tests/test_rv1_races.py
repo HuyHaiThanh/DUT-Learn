@@ -66,6 +66,8 @@ def mutate(db, world, change):
         admin.patch_record(
             db, actor, db.get(Class, world.classes[0].id), ClassUpdate(status="closed")
         )
+    elif change == "inactive":
+        admin.update_user(db, actor, world.users[0].id, UserUpdate(is_active=False))
     else:
         member = db.scalar(
             select(ClassMember).where(
@@ -96,7 +98,7 @@ def ask_in_session(db, world, llm=None):
     )
 
 
-@pytest.mark.parametrize("change", ["revoke", "visibility", "close", "remove", "role"])
+@pytest.mark.parametrize("change", ["revoke", "visibility", "close", "remove", "role", "inactive"])
 def test_answer_locks_hold_until_commit(tutor, test_engine, monkeypatch, change):
     warm_world_ids(tutor)
     checked = Barrier(2)
@@ -144,7 +146,7 @@ def test_answer_locks_hold_until_commit(tutor, test_engine, monkeypatch, change)
     assert set(stored.source_version_ids) == {v.id for v in tutor.versions}
 
 
-@pytest.mark.parametrize("change", ["revoke", "visibility", "close", "remove", "role"])
+@pytest.mark.parametrize("change", ["revoke", "visibility", "close", "remove", "role", "inactive"])
 def test_writer_finishes_during_generation_answer_is_discarded(tutor, test_engine, change):
     warm_world_ids(tutor)
     generated = Barrier(2)
@@ -183,7 +185,7 @@ def test_writer_finishes_during_generation_answer_is_discarded(tutor, test_engin
     )
 
 
-@pytest.mark.parametrize("change", ["revoke", "visibility", "close", "remove", "role"])
+@pytest.mark.parametrize("change", ["revoke", "visibility", "close", "remove", "role", "inactive"])
 def test_answer_revalidates_after_waiting_for_writer(tutor, test_engine, change):
     warm_world_ids(tutor)
     generated = Barrier(2)
@@ -213,6 +215,10 @@ def test_answer_revalidates_after_waiting_for_writer(tutor, test_engine, change)
             blocker.scalar(
                 select(Class).where(Class.id == tutor.classes[0].id).with_for_update()
             ).status = "closed"
+        elif change == "inactive":
+            blocker.scalar(
+                select(User).where(User.id == tutor.users[0].id).with_for_update()
+            ).is_active = False
         else:
             member = blocker.scalar(
                 select(ClassMember)

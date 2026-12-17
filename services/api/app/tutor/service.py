@@ -70,8 +70,9 @@ def owned_session(db: Session, user: User, session_id: UUID) -> ChatSession:
 def lock_answer_sources(
     db: Session, user: User, class_id: UUID, asker_role: str, version_ids: set[UUID]
 ) -> None:
-    # Writers use the same order: class, membership, then sorted materials. Hold
-    # these locks through persistence, never during the model call.
+    # Writers use the same order: account, class, membership, then sorted
+    # materials. Hold these locks through persistence, never during the model call.
+    active = db.scalar(select(User.is_active).where(User.id == user.id).with_for_update(read=True))
     status = db.scalar(select(Class.status).where(Class.id == class_id).with_for_update(read=True))
     role = db.scalar(
         select(ClassMember.role)
@@ -88,7 +89,8 @@ def lock_answer_sources(
         )
     )
     if (
-        status != "open"
+        not active
+        or status != "open"
         or role != asker_role
         or versions_still_valid(db, user=user, class_id=class_id, version_ids=version_ids)
         != version_ids
