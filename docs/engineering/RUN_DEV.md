@@ -283,6 +283,16 @@ Mỗi lần chạy, số đo chính xác được in ở terminal và ghi
 Playwright không dọn mất). Số trong bảng đo ngày 16/12/2026. Trace/screenshot lỗi ở `test-results/browser`, HTML ở `playwright-report`;
 cả hai được gitignore.
 
+**Chẩn đoán khi E2E lỗi (RV21).** API E2E ghi log (dòng truy cập, lỗi kèm `request_id`,
+log ứng dụng) vào `apps/web/test-results/api.log` qua `apps/web/e2e/api-log.json`;
+terminal chỉ còn cảnh báo trở lên. Mỗi phản hồi có header `X-Request-ID`, trace
+Playwright ghi lại header này nên đối chiếu được với `api.log`. Khi lượt chạy lỗi,
+`e2e.ps1` chép `api.log`, `test-results/browser` và `playwright-report` vào
+`apps/web/test-results/runs/<thời điểm>/` (lượt sau không ghi đè), chỉ khi các file
+đó do chính lượt này ghi; lỗi trước khi API chạy (ví dụ cổng bận) thì không chép gì.
+Bước dừng DB E2E cuối script chờ tối đa 90 giây: Docker Desktop treo ở bước này
+(xem RV15–RV18) thì script in cảnh báo và thoát theo kết quả test, không treo theo.
+
 **Khác biệt hành vi đã đọc từ code:** câu GV soạn công bố trực tiếp, không có nút
 Duyệt; bước duyệt dành cho câu AI. Spec kiểm quy tắc này và câu AI nháp có link
 nguồn nhưng không hiện với SV.

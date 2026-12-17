@@ -19,7 +19,9 @@ export default defineConfig({
   ],
   webServer: [
     { command: 'python e2e/fake_llm.py', url: 'http://127.0.0.1:11500/v1/models', reuseExistingServer: false },
-    { command: 'uv run uvicorn app.main:app --host 127.0.0.1 --port 8100', cwd: '../../services/api',
+    // API log (access lines + exceptions with request id) goes to test-results/api.log.
+    { command: 'uv run uvicorn app.main:app --host 127.0.0.1 --port 8100 --log-config ../../apps/web/e2e/api-log.json',
+      cwd: '../../services/api',
       url: 'http://127.0.0.1:8100/api/health', timeout: 180_000, reuseExistingServer: false },
     { command: 'npm run dev -- --port 5180 --strictPort', url: 'http://127.0.0.1:5180',
       env: { DUT_API_PROXY: 'http://127.0.0.1:8100' }, reuseExistingServer: false },
