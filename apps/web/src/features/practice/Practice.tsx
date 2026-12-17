@@ -93,7 +93,7 @@ function QuestionActions({ classId, question, lessons }: { classId: string; ques
 
 export function LecturerPractice({ classId, userId, lessons }: { classId: string; userId: string; lessons: Lesson[] }) {
   const query = useQuery({ queryKey: ['practice', classId, userId, 'lecturer'], queryFn: () => apiFetch<LecturerQuestion[]>(`/classes/${classId}/practice?include_retired=true`), retry: false });
-  const blocking = errorBlocks(query, `practice:${classId}:${userId}:lecturer`);
+  const blocking = errorBlocks(query);
   return <section className="practice-page"><div className="admin-heading"><h2 className="section-title">Luyện tập</h2><div className="practice-actions"><QuestionDialog classId={classId} lessons={lessons} /><GenerateDialog classId={classId} /></div></div>
     {query.isError && !blocking && <><PracticeError error={query.error} /><RetryError retry={() => void query.refetch()} /></>}
     {query.isPending ? <p role="status" className="state-panel loading-state"><span className="spinner" aria-hidden="true" />Đang tải câu luyện tập…</p> : blocking ? <><PracticeError error={query.error} /><RetryError retry={() => void query.refetch()} /></> : !query.data?.length ? <p className="state-panel">Chưa có câu luyện tập. Chọn “Thêm câu hỏi”.</p> : (['draft', 'published', 'retired'] as const).map(status => <details key={status} open={status !== 'retired'}>
@@ -184,7 +184,7 @@ function StudentCard({ question, classId, userId }: { question: StudentQuestion;
 
 export function StudentPractice({ classId, userId }: { classId: string; userId: string }) {
   const query = useQuery({ queryKey: ['practice', classId, userId, 'student'], queryFn: () => apiFetch<StudentQuestion[]>(`/classes/${classId}/practice`), retry: false });
-  const blocking = errorBlocks(query, `practice:${classId}:${userId}:student`);
+  const blocking = errorBlocks(query);
   return <section className="practice-page"><h2 className="section-title">Luyện tập</h2>
     {query.isError && !blocking && <><PracticeError error={query.error} /><RetryError retry={() => void query.refetch()} /></>}
     {query.isPending ? <p role="status" className="state-panel loading-state"><span className="spinner" aria-hidden="true" />Đang tải câu luyện tập…</p> : blocking ? <><PracticeError error={query.error} /><RetryError retry={() => void query.refetch()} /></> : query.data?.length ? query.data.map(q => <StudentCard key={q.id} question={q} classId={classId} userId={userId} />) : <p className="state-panel">Giảng viên chưa công bố câu luyện tập nào.</p>}

@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useOutletContext, useParams } from 'react-router-dom';
 import { ApiError, apiFetch } from '@/api/client';
+import { errorBlocks } from '@/api/stale';
 import { sendEvent } from '@/features/events';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -36,6 +37,7 @@ export function StudentDetail({ item }: { item: Assignment }) {
   }, [draft.content]);
   const refresh = useRefresh();
   const query = useQuery({ queryKey: ['assignments', item.id, 'me'], queryFn: () => apiFetch<Version[]>(`/assignments/${item.id}/submissions/me`), retry: false });
+  const blocked = errorBlocks(query);
   const mutation = useMutation({ mutationFn: (sent: { content: string; key: string }) => request(`/assignments/${item.id}/submissions`, { content: sent.content, idempotency_key: sent.key }),
     // A slow success may land after the student left and started a new text: clear only what was sent.
     onSuccess: async (_, sent) => {
@@ -57,6 +59,6 @@ export function StudentDetail({ item }: { item: Assignment }) {
       <p className="metadata">{draft.content.length}/20.000</p><ErrorMessage error={mutation.error} />
       <div className="assignment-actions"><Button type="submit" disabled={mutation.isPending || !draft.content.length}>{mutation.isPending ? 'Đang gửi…' : query.data.length ? 'Nộp lại' : 'Nộp bài'}</Button>{mutation.isSuccess && <p role="status">Đã nộp bài.</p>}</div>
     </form></section>}
-    <section><h3 className="section-title">Các lần nộp</h3><ul className="submission-list">{query.data?.map(v => <li className="submission-card" key={v.version_id}><h4 className="row-title">Lần {v.version_no} · <time dateTime={v.submitted_at}>{date(v.submitted_at)}</time>{v.is_late && <> · <StatusPill tone="warn" icon="clock">Nộp muộn</StatusPill></>}</h4><SubmissionContent content={v.content} />{v.grade && <section className="assignment-feedback">{v.grade.grade !== null && <h5 className="row-title">Điểm: {formatScore(v.grade.grade)}/10</h5>}<h5 className="row-title">Nhận xét</h5><p className="assignment-content">{v.grade.comment}</p></section>}</li>)}</ul></section>
+    <section><h3 className="section-title">Các lần nộp</h3><ul className="submission-list">{(blocked ? [] : query.data ?? []).map(v => <li className="submission-card" key={v.version_id}><h4 className="row-title">Lần {v.version_no} · <time dateTime={v.submitted_at}>{date(v.submitted_at)}</time>{v.is_late && <> · <StatusPill tone="warn" icon="clock">Nộp muộn</StatusPill></>}</h4><SubmissionContent content={v.content} />{v.grade && <section className="assignment-feedback">{v.grade.grade !== null && <h5 className="row-title">Điểm: {formatScore(v.grade.grade)}/10</h5>}<h5 className="row-title">Nhận xét</h5><p className="assignment-content">{v.grade.comment}</p></section>}</li>)}</ul></section>
   </div>;
 }

@@ -115,7 +115,7 @@ export function LecturerDetail({ item }: { item: Assignment }) {
     setSelectedState(next);
   };
   const query = useQuery({ queryKey: ['assignments', item.id, 'roster'], queryFn: () => apiFetch<Student[]>(`/assignments/${item.id}/submissions`), retry: false });
-  const blocked = errorBlocks(query, `roster:${item.id}`);
+  const blocked = errorBlocks(query);
   const student = blocked ? undefined : query.data?.find(s => s.student.id === selected?.studentId);
   return <>
     {query.isPending && <p role="status" className="state-panel loading-state"><span className="spinner" aria-hidden="true" />Đang tải…</p>}<ErrorMessage error={query.error} retry={() => void query.refetch()} />

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ApiError, apiFetch } from '@/api/client';
+import { ApiError, apiFetch, noteRefusal } from '@/api/client';
 import { homePath, isUnauthorized, useMe } from '@/features/auth';
 import { LoginRedirect } from '@/components/feedback';
 import { Icon } from '@/components/icons';
@@ -19,7 +19,7 @@ type ReaderPage = PageText & { count: number; kind: string };
 
 async function loadPage(versionId: string, page: number, signal: AbortSignal): Promise<ReaderPage> {
   const response = await fetch(`/api/material-versions/${versionId}/pages/${page - 1}/text`, { credentials: 'include', cache: 'no-store', signal });
-  if (!response.ok) throw new ApiError(response.status, 'read_failed', 'Không thể tải trang tài liệu.');
+  if (!response.ok) { noteRefusal(response.status); throw new ApiError(response.status, 'read_failed', 'Không thể tải trang tài liệu.'); }
   return { ...await response.json() as PageText, count: Number(response.headers.get('X-Page-Count')), kind: response.headers.get('X-Material-Kind') ?? 'text' };
 }
 
@@ -59,7 +59,7 @@ function PdfPage({ versionId, page, zoom, onError }: { versionId: string; page: 
         if (disposed) return;
         pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
         const response = await fetch(`/api/material-versions/${versionId}/file`, { credentials: 'include', cache: 'no-store', signal: controller.signal });
-        if (!response.ok) throw new ApiError(response.status, 'read_failed', 'Không thể tải PDF.');
+        if (!response.ok) { noteRefusal(response.status); throw new ApiError(response.status, 'read_failed', 'Không thể tải PDF.'); }
         const bytes = new Uint8Array(await response.arrayBuffer());
         if (disposed) return;
         task = pdfjs.getDocument({ data: bytes });
@@ -225,9 +225,10 @@ export function Reader() {
     routeNavigate(source.returnTo, { state: { readerMode: source.returnMode, tutorVersionId, tutorPageIndex } });
   }
   const notice = (location.state as { notice?: string } | null)?.notice;
-  if (isUnauthorized(error) || isUnauthorized(context.error) || isUnauthorized(positionError)) return <LoginRedirect />;
+  if (isUnauthorized(error) || isUnauthorized(context.error) || isUnauthorized(tutorContext.error) || isUnauthorized(positionError)) return <LoginRedirect />;
   // An access error from either source wins over a transient error from the other one.
-  const accessError = [query.error, mode === 'pdf' ? pdfError : null].find(e => e instanceof ApiError && [403, 404, 410].includes(e.status));
+  // While the page itself fails, a refused tutor context means the cached panel must go too.
+  const accessError = [query.error, mode === 'pdf' ? pdfError : null, query.isError ? context.error : null, query.isError ? tutorContext.error : null].find(e => e instanceof ApiError && [403, 404, 410].includes(e.status));
   if (accessError) return <div className="state-panel"><p role="alert">Không mở được tài liệu này. Tài liệu có thể đã bị thu hồi, lớp đã đóng hoặc bạn không còn quyền truy cập.</p><Button onClick={() => { setPdfError(null); void query.refetch(); }}>Thử lại</Button><Link to={backTo}>Về lớp</Link></div>;
   if (query.isPending && knownCount === 0 && !tutorContext.data) return <p className="state-panel loading-state" role="status"><span className="spinner" aria-hidden="true" />Đang tải tài liệu…</p>;
   const data = query.data;

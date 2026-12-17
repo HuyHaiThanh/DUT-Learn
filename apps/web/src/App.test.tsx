@@ -470,3 +470,20 @@ it('sau 401 của tài khoản, lỗi máy chủ lần sau không hiện lại t
   expect(screen.queryByText('Bài đã học')).not.toBeInTheDocument();
   focusManager.setFocused(undefined);
 });
+
+it('tài khoản mới hơn báo đã bị hạ vai trò: tải lại lớp, không giữ giao diện giảng viên', async () => {
+  const draftLesson = { id: 'l9', title: 'Bài nháp bí mật', position: 0, is_published: false };
+  let demoted = false;
+  const api = vi.fn(async (path: string) => {
+    if (path === '/api/auth/me') return response(demoted ? student : lecturer);
+    if (path === '/api/classes/c1') return response(demoted ? { ...classSummary, role: 'student', lessons: [] } : { ...classSummary, role: 'lecturer', lessons: [draftLesson] });
+    return response([]);
+  });
+  vi.stubGlobal('fetch', api);
+  const client = mount('/lop/c1');
+  expect(await screen.findByText('Bài nháp bí mật')).toBeInTheDocument();
+  demoted = true;
+  await act(async () => { await client.refetchQueries({ queryKey: ['me'] }); });
+  await waitFor(() => expect(api.mock.calls.filter(([path]) => path === '/api/classes/c1').length).toBeGreaterThan(1));
+  await waitFor(() => expect(screen.queryByText('Bài nháp bí mật')).not.toBeInTheDocument());
+});

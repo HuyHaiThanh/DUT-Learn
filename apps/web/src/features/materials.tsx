@@ -120,7 +120,7 @@ function VersionAction({ classId, material, version, action }: { classId: string
   return <Dialog title={`${label} học liệu`} description={`${material.title} · phiên bản ${version.version_no}. ${action === 'revoke' ? 'Sau khi thu hồi, sinh viên sẽ không đọc/trích dẫn được nữa.' : action === 'publish' ? 'Sinh viên được cấp quyền sẽ đọc được phiên bản này; bản công bố cũ sẽ được thay thế.' : 'Thử xử lý lại tệp đã tải lên.'}`}
     open={open} pending={mutation.isPending} focusCancel onOpenChange={next => { setOpen(next); if (next) mutation.reset(); }}
     trigger={<Button variant="outline" aria-label={`${label}: ${material.title}, phiên bản ${version.version_no}`}>{label}</Button>}>
-    {action === 'publish' && <>{detail.isFetching && <p role="status" className="state-panel loading-state"><span className="spinner" aria-hidden="true" />Đang tải báo cáo chất lượng…</p>}<MaterialError error={detail.error} /><QualityReport report={detail.data?.quality_report ? { ...detail.data.quality_report, empty_pages: detail.data.quality_report.empty_pages.length } : null} /></>}
+    {action === 'publish' && <>{detail.isFetching && <p role="status" className="state-panel loading-state"><span className="spinner" aria-hidden="true" />Đang tải báo cáo chất lượng…</p>}<MaterialError error={detail.error} /><QualityReport report={!errorBlocks(detail) && detail.data?.quality_report ? { ...detail.data.quality_report, empty_pages: detail.data.quality_report.empty_pages.length } : null} /></>}
     <div className="admin-form"><MaterialError error={mutation.error} /><Button disabled={mutation.isPending || (action === 'publish' && !detail.isSuccess)} onClick={() => { if (!mutation.isPending) mutation.mutate(); }}>{mutation.isPending ? 'Đang lưu…' : 'Xác nhận'}</Button></div>
   </Dialog>;
 }
@@ -129,7 +129,7 @@ export function LecturerMaterials({ classId, lessons }: { classId: string; lesso
   const query = useMaterials(classId, 'lecturer');
   // A transient refetch error keeps the last list (and any open editor); losing access hides it,
   // also after switching tabs, until a later successful response.
-  const lostAccess = errorBlocks(query, `materials:${classId}:lecturer`);
+  const lostAccess = errorBlocks(query);
   return <section aria-labelledby="materials-heading" className="materials-section" aria-busy={query.isFetching}>
     <div className="admin-heading"><h2 id="materials-heading" className="section-title">Học liệu</h2><MaterialEditor classId={classId} lessons={lessons} /></div>
     {query.isPending && <p role="status" className="state-panel loading-state"><span className="spinner" aria-hidden="true" />Đang tải học liệu…</p>}

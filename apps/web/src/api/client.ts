@@ -5,6 +5,13 @@ export class ApiError extends Error {
   }
 }
 
+let refusedAt = 0;
+/** When the server last refused access (401/403, or 404 on a read): cached data older than this is suspect. */
+export function lastRefusalAt() { return refusedAt; }
+export function noteRefusal(status: number, method = 'GET') {
+  if (status === 401 || status === 403 || (status === 404 && ['GET', 'HEAD'].includes(method.toUpperCase()))) refusedAt = Date.now();
+}
+
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (!['GET', 'HEAD', 'OPTIONS'].includes((init.method ?? 'GET').toUpperCase())) {
@@ -13,6 +20,7 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   if (typeof init.body === 'string' && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
   const response = await fetch(`/api${path}`, { ...init, headers, credentials: 'include' });
   if (!response.ok) {
+    noteRefusal(response.status, init.method);
     const body = await response.json().catch(() => null);
     throw new ApiError(response.status, body?.error?.code ?? 'request_failed',
       body?.error?.message ?? 'Không thể kết nối máy chủ. Vui lòng thử lại.',

@@ -1,5 +1,6 @@
 import { reconcileAssignmentRole } from '@/features/assignments/cache';
 import { reconcileMaterialRole } from '@/features/materials';
+import { useEffect } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, NavLink, Outlet, useOutletContext, useParams } from 'react-router-dom';
 import { ApiError, apiFetch } from '@/api/client';
@@ -17,17 +18,20 @@ export function ClassLayout() {
   const me = useOutletContext<Me>();
   const client = useQueryClient();
   const classroom = useQuery({ queryKey: ['class', classId], queryFn: async () => { const data = await apiFetch<ClassDetail>(`/classes/${classId}`); reconcileAssignmentRole(client, data.id, data.role); reconcileMaterialRole(client, data.id, data.role); return data; }, retry: false });
-  const shellNotice = useMe().isError; // The app shell already shows the same notice.
-  // Cached class data is kept on a failed refetch only while it matches the latest membership:
-  // a lecturer demoted to student (or removed) must not keep the lecturer view.
+  const account = useMe();
+  const shellNotice = account.isError; // The app shell already shows the same notice.
+  // Class data older than the account must match its latest membership: a lecturer demoted to
+  // student (or removed) must not keep the lecturer view. Reload the class; until then hide it.
   const roleNow = me.classes.find(c => c.class_id === classId)?.role;
-  const blocking = errorBlocks(classroom, `class:${classId}:${me.id}`) || (classroom.isError && classroom.data !== undefined && classroom.data.role !== roleNow);
+  const outdatedRole = classroom.data !== undefined && classroom.data.role !== roleNow && classroom.dataUpdatedAt < account.dataUpdatedAt;
+  useEffect(() => { if (outdatedRole) void classroom.refetch(); }, [outdatedRole, classroom.refetch]);
+  const blocking = errorBlocks(classroom) || (outdatedRole && classroom.isError);
   if (isUnauthorized(classroom.error)) return <LoginRedirect />;
   const back = classroom.data ? classroom.data.role === 'lecturer' ? '/giang-day' : '/hoc' : me.classes.find(c => c.class_id === classId)?.role === 'lecturer' ? '/giang-day' : homePath(me);
   const backLink = <Link to={back} aria-label="Quay lại danh sách lớp">← Lớp của tôi</Link>;
   if (blocking && classroom.error instanceof ApiError && classroom.error.status === 404) return <div className="state-panel"><p role="alert">Không tìm thấy lớp hoặc bạn không có quyền xem.</p>{backLink}</div>;
   if (blocking) return <RetryError homeTo={back} retry={() => void classroom.refetch()} />;
-  if (classroom.isPending) return <p role="status" className="state-panel"><span className="spinner" aria-hidden="true" />Đang tải lớp…</p>;
+  if (classroom.isPending || outdatedRole) return <p role="status" className="state-panel"><span className="spinner" aria-hidden="true" />Đang tải lớp…</p>;
   const data = classroom.data;
   if (!data) return <RetryError homeTo={back} retry={() => void classroom.refetch()} />;
   return <div className="lesson-page" aria-busy={classroom.isFetching}>

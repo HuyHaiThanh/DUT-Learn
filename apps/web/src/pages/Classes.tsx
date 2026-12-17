@@ -3,6 +3,7 @@ import { reconcileMaterialRole } from '@/features/materials';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useOutletContext } from 'react-router-dom';
 import { apiFetch } from '@/api/client';
+import { errorBlocks } from '@/api/stale';
 import type { ClassRole, ClassSummary, Me } from '@/api/types';
 import { homePath, isUnauthorized } from '@/features/auth';
 import { Chevron, Icon } from '@/components/icons';
@@ -55,7 +56,7 @@ export function Classes({ role }: { role: ClassRole }) {
     <div className={`page-body${role === 'student' ? ' dashboard-grid' : ''}`}><div>
     {role === 'student' && !classes.isError && <section className="dashboard-tasks" aria-labelledby="tasks-heading"><h2 id="tasks-heading" className="section-title">Việc cần làm</h2>
       {assignments.some(q => isUnauthorized(q.error)) && <LoginRedirect />}
-      {classes.isPending || assignments.some(q => q.isPending) ? <p className="state-panel" role="status"><span className="spinner" aria-hidden="true" />Đang tải bài tập…</p> : assignments.some(q => q.isError) ? <RetryError retry={() => { assignments.forEach(q => { if (q.isError) void q.refetch(); }); }} /> : assignments.some(q => q.data?.some(a => a.status === 'published' && !a.my_versions)) ? <div className="task-list">{assignments.flatMap((q, index) => (q.data ?? []).filter(a => a.status === 'published' && !a.my_versions).map(a => <Link className="task-row" key={a.id} to={`/lop/${rows[index].id}/bai-tap/${a.id}`}><span className="feature-icon icon-warn"><Icon name="clipboard" /></span><span><strong>{a.title}</strong><span className="metadata">{rows[index].course_name} · chưa nộp{a.due_at && ` · hạn ${formatShortDateTime(a.due_at)}`}</span></span>{a.due_at && <StatusPill tone={new Date(a.due_at).getTime() < Date.now() ? 'bad' : 'warn'} icon="clock">{deadlineLabel(a.due_at)}</StatusPill>}</Link>))}</div> : <p className="state-panel">Không có bài tập nào đang chờ nộp.</p>}
+      {classes.isPending || assignments.some(q => q.isPending) ? <p className="state-panel" role="status"><span className="spinner" aria-hidden="true" />Đang tải bài tập…</p> : assignments.some(q => q.isError) ? <RetryError retry={() => { assignments.forEach(q => { if (q.isError) void q.refetch(); }); }} /> : assignments.some(q => q.data?.some(a => a.status === 'published' && !a.my_versions)) ? <div className="task-list">{assignments.flatMap((q, index) => (errorBlocks(q) ? [] : q.data ?? []).filter(a => a.status === 'published' && !a.my_versions).map(a => <Link className="task-row" key={a.id} to={`/lop/${rows[index].id}/bai-tap/${a.id}`}><span className="feature-icon icon-warn"><Icon name="clipboard" /></span><span><strong>{a.title}</strong><span className="metadata">{rows[index].course_name} · chưa nộp{a.due_at && ` · hạn ${formatShortDateTime(a.due_at)}`}</span></span>{a.due_at && <StatusPill tone={new Date(a.due_at).getTime() < Date.now() ? 'bad' : 'warn'} icon="clock">{deadlineLabel(a.due_at)}</StatusPill>}</Link>))}</div> : <p className="state-panel">Không có bài tập nào đang chờ nộp.</p>}
     </section>}
     <section aria-labelledby="classes-heading" aria-busy={classes.isFetching}>
       <h2 id="classes-heading" className="section-title">{role === 'student' ? 'Lớp đang học' : 'Lớp đang giảng dạy'}</h2>
@@ -65,7 +66,7 @@ export function Classes({ role }: { role: ClassRole }) {
       {role === 'student' && <p className="class-note">Đợt thử nghiệm chỉ gồm học phần Kỹ thuật lập trình. Không thấy lớp của bạn? Liên hệ giảng viên phụ trách để được ghi danh.</p>}
     </section>
     </div>{role === 'student' && <aside className="dashboard-aside"><section className="info-card"><h2>Trợ giảng của bạn</h2><ul className="tutor-principles"><li><Icon name="shield" />Chỉ trả lời từ học liệu giảng viên đã công bố</li><li><Icon name="book" />Bấm trích dẫn để mở đúng đoạn trong giáo trình</li><li><Icon name="alert" />Nói rõ khi học liệu không đủ căn cứ</li></ul></section>
-      {assignments.some(q => q.data?.some(a => a.my_grade_published)) && <section className="info-card"><h2>Vừa có kết quả</h2>{assignments.flatMap((q, index) => (q.data ?? []).filter(a => a.my_grade_published).map(a => <Link className="result-link" key={a.id} to={`/lop/${rows[index].id}/bai-tap/${a.id}`}>{a.title} — Đã có điểm <Chevron /></Link>))}</section>}
+      {assignments.some(q => !errorBlocks(q) && q.data?.some(a => a.my_grade_published)) && <section className="info-card"><h2>Vừa có kết quả</h2>{assignments.flatMap((q, index) => (errorBlocks(q) ? [] : q.data ?? []).filter(a => a.my_grade_published).map(a => <Link className="result-link" key={a.id} to={`/lop/${rows[index].id}/bai-tap/${a.id}`}>{a.title} — Đã có điểm <Chevron /></Link>))}</section>}
     </aside>}</div>
   </>;
 }

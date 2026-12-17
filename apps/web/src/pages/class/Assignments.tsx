@@ -20,7 +20,7 @@ export function Assignments() {
 function List({ classroom }: Pick<ClassOutletContext, 'classroom'>) {
   const lecturer = classroom.role === 'lecturer';
   const query = useQuery({ queryKey: ['assignments', classroom.id, 'list', classroom.role], queryFn: () => apiFetch<Assignment[]>(`/classes/${classroom.id}/assignments`), retry: false });
-  const blocked = errorBlocks(query, `assignments:${classroom.id}:${classroom.role}`);
+  const blocked = errorBlocks(query);
   return <><div className="admin-heading"><h2 className="section-title">Bài tập</h2>{lecturer && <AssignmentEditor classId={classroom.id} lessons={classroom.lessons} />}</div>
     {query.isPending && <p role="status" className="state-panel loading-state"><span className="spinner" aria-hidden="true" />Đang tải…</p>}<ErrorMessage error={query.error} retry={() => void query.refetch()} />
     {!blocked && query.data && (query.data.length ? <ul className="list-panel">{query.data.filter(item => lecturer || item.status !== 'draft').map(item => <li key={item.id}>
