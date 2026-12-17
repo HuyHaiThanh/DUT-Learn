@@ -457,3 +457,15 @@ Sau rà soát logic giao diện (Codex chỉ đọc). Brief: `docs/engineering/t
 - Codex review lại chỉ ra 3 lỗi trong bản đầu (bấm lại cùng sinh viên làm mất bảo vệ, mốc so sánh sau khi lưu, khôi phục bài nháp mất khóa idempotency — nay lưu cả nội dung và khóa); đã sửa, có test.
 - Kiểm thật: lint, typecheck, build đạt; Vitest 356/356 (các test mới thất bại trên mã cũ, trừ test lưu đang chờ — TanStack v5 giữ options lúc `mutate` nên bản cũ cũng đúng ở ca này; giữ làm test hồi quy). E2E 7 lượt: 6 lượt 20/20; 1 lượt hỏng `08-model-error` (desktop, chờ phản hồi `/api/tutor/ask` quá 120 s dù máy chủ đã ghi `llm_timeout` sau 5 s) — vùng RV11 không chạm, không tái hiện ở 6 lượt còn lại, chưa rõ nguyên nhân (artefact bị lượt sau ghi đè). Theo dõi.
 
+
+## Nghiệm thu RV15–RV18 (17/12/2026)
+
+Sau ba đợt rà soát chỉ đọc của Codex (nhập học liệu và luyện tập; quản trị và lớp học; độ phủ test quyền theo từng endpoint).
+
+- RV15: khi cache BM25 trống, chỉ đọc các cột văn bản và siêu dữ liệu của đoạn, không tải vector; SQL biên dịch giữ nguyên FROM/JOIN/WHERE/ORDER BY. Lớp 1.911 đoạn trên DB dev: 250–450 ms → khoảng 25 ms.
+- RV16: lọc số trang `n/m` chỉ trong dải 10 % đầu/cuối trang theo hướng hiển thị (có tính trang xoay); dòng khai báo lặp ở khối mã bị bỏ thay vì làm version `failed`; câu AI nháp lấy bài học từ học liệu đã khóa. Văn bản trích từ giáo trình 201 trang giống hệt từng byte trước/sau. Hợp đồng v0.9 ghi hai giới hạn: thụt lề mã PDF, và phải nhập lại PDF nếu đổi `DUT_SPACE_GAP_RATIO`.
+- RV17: chi tiết lớp trả 404 thay vì 500 khi quyền mất giữa hai lần đọc; seed demo tự công bố lại bài học sau lượt bị ngắt; trang danh sách lớp lấy `/classes` làm chuẩn và làm mới `/auth/me` khi lệch.
+- RV18 (chỉ test): mọi endpoint trong schema OpenAPI trừ `/api/health` và đăng nhập trả 401 khi chưa đăng nhập; sinh viên lớp đóng nhận 404 ở 19 thao tác giảng viên (đối chứng lớp mở: 403); văn bản trang bản đã thu hồi; các nhánh của `POST /events`.
+- Kiểm thật trên `main` `5adca42`: `check.ps1` đạt (pytest 1211 passed, 2 skipped; `evals/` 55; Vitest 369; lint, typecheck, build). E2E 20/20 trên RV16 và RV17. Test mới thất bại trên mã cũ (RV15–RV17); RV18 thử đột biến điều kiện kiểm lớp và kiểm vai trò của sự kiện thì test hỏng.
+
+**Docker Desktop treo khi dọn E2E.** Hai lượt E2E liên tiếp đạt 20/20 nhưng `docker compose stop db` của project `dut_e2e` treo, kéo theo mọi lệnh `docker` (container đang chạy vẫn phục vụ cổng 5433). Log VM ghi `error unmounting container: layer not mounted` sau lần khởi động lại trước. Cách xử lý đã dùng: dừng Docker Desktop và `com.docker.backend`, `wsl --shutdown`, mở lại Docker Desktop, bật lại DB chính, rồi xóa container và volume E2E (`COMPOSE_PROJECT_NAME=dut_e2e docker compose -f infra/docker-compose.yml down -v`; dữ liệu E2E chỉ dùng một lần). Trên máy demo, không chạy E2E ngay trước buổi demo.
