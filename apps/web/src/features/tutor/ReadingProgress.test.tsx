@@ -95,6 +95,36 @@ it('tab di động đổi chế độ và trích dẫn cùng tài liệu giữ l
   expect(document.querySelector('.reader-document')).toHaveAttribute('data-mobile-hidden', 'false');
 });
 
+it.each([true, false])('Về chỗ đang đọc sau khi giáo trình có bản mới (%s) mở bản hiện hành', async replaced => {
+  let active = 'v1';
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => {
+    if (path === '/api/auth/me') return response({ id: 'u1', system_role: 'user', classes: [{ class_id: 'c1', role: 'student' }] });
+    if (path === '/api/classes') return response([{ id: 'c1' }]);
+    if (path === '/api/classes/c1/materials') return response([{ id: 'm1', title: 'Giáo trình C', active_version_id: active }]);
+    if (path.includes('/pages/')) return path.includes('/v1/') && active !== 'v1' ? new Response('{}', { status: 404 }) : response({ page_index: 0, page_label: 'i', text: 'Nội dung nguồn', chunks: [] }, { 'X-Page-Count': '3', 'X-Material-Kind': 'text' });
+    if (path.includes('/tutor/sessions?')) return response([]);
+    if (path === '/api/reading-position') return new Response(null, { status: 204 });
+    if (path === '/api/tutor/ask') {
+      if (replaced) active = 'v2'; // The lecturer publishes v2 while the student is reading v1.
+      return response({ session_id: 's1', message_id: 'a1', status: 'ok', answer: 'Trả lời [1]', limitation: null, citations: [{ id: 'cite1', ordinal: 1, material_id: 'm1', material_title: 'Giáo trình', version_id: active, page_index: 1, page_label: 'ii', excerpt: 'nguồn' }] });
+    }
+    if (path.includes('/citations/')) return response({ version_id: active, page_index: 1, char_start: 0, char_end: 3 });
+    throw new Error(`Unexpected ${path}`);
+  }));
+  mount(<Reader />, true);
+  await screen.findByRole('heading', { name: 'Trợ giảng' });
+  await waitFor(() => expect(screen.queryByText('Đang tải lịch sử…')).not.toBeInTheDocument());
+  fireEvent.change(screen.getByLabelText('Câu hỏi cho trợ giảng'), { target: { value: 'Một câu hỏi?' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Hỏi' }));
+  fireEvent.click((await screen.findAllByRole('button', { name: /Nguồn 1, trang/ }))[0]);
+  await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent(`/doc/${active}?page=2&hl=0-3`));
+  fireEvent.click(await screen.findByRole('button', { name: 'Về chỗ đang đọc' }));
+  await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent(replaced ? '/doc/v2?page=1' : '/doc/v1'));
+  if (replaced) expect(await screen.findByText(/vừa có bản mới/)).toBeInTheDocument();
+  else expect(screen.queryByText(/vừa có bản mới/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Không mở được tài liệu này/)).not.toBeInTheDocument();
+});
+
 it.each([404, 500])('ngữ cảnh reader vẫn tìm được khi lớp khác lỗi %s', async status => {
   vi.stubGlobal('fetch', vi.fn(async (path: string) => {
     if (path === '/api/classes') return response([{ id: 'c0', code: 'B' }, { id: 'c1', code: 'A' }]);

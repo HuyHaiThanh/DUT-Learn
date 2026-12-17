@@ -28,6 +28,8 @@
 .reader-text { font-family: var(--font-serif); font-size: 18px; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 20px; }
 .reader-text mark { background: var(--hl-soft); color: var(--ink); text-decoration: underline var(--hl) 3px; text-underline-offset: 4px; scroll-margin-block: 140px; }
 .reader-source-bar { position: sticky; top: 0; z-index: 2; background: var(--hl-soft); color: var(--hl-ink); border: 2px solid var(--hl); border-radius: var(--r-md); padding: 8px 12px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; margin-bottom: 12px; box-shadow: var(--shadow); }
+.reader-notice { display: flex; align-items: flex-start; gap: 8px; color: var(--warn); background: var(--warn-soft); border-radius: var(--r-md); padding: 8px 12px; font-size: 14px; margin-bottom: 12px; }
+.reader-notice .icon { flex-shrink: 0; width: 16px; height: 16px; margin-top: 2px; }
 .reader-source-bar strong, .reader-source-bar button, .reader-source-bar > div { display: flex; gap: 8px; align-items: center; }
 .reader-source-bar button { min-height: 36px; background: var(--surface); padding: 6px 10px; border-radius: var(--r-sm); font-weight: 700; }
 .reader-source-bar .source-answer-back { display: none; }

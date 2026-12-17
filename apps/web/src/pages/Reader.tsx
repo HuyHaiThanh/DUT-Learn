@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ApiError } from '@/api/client';
+import { ApiError, apiFetch } from '@/api/client';
 import { homePath, isUnauthorized, useMe } from '@/features/auth';
 import { LoginRedirect } from '@/components/feedback';
 import { Icon } from '@/components/icons';
@@ -113,7 +113,8 @@ export function ReaderLayout({ children, assistant, tab, setTab }: { children: R
   </div>;
 }
 
-type SourceState = { tutorPageIndex?: number; tutorVersionId?: string; ordinal?: number; returnTo: string; returnMode: 'pdf' | 'text' };
+type SourceState = { tutorPageIndex?: number; tutorVersionId?: string; ordinal?: number; returnTo: string; returnMode: 'pdf' | 'text'; returnMaterialId?: string };
+const REPLACED = 'Giáo trình bạn đang đọc vừa có bản mới. Đã mở bản hiện hành từ trang 1; số trang có thể khác bản cũ.';
 
 export function Reader() {
   const { data: me } = useMe();
@@ -194,10 +195,25 @@ export function Reader() {
     return () => cancelAnimationFrame(frame);
   }, [highlight, query.data, mode, location.key]);
   function closeSource() { const search = new URLSearchParams(params); search.delete('hl'); setParams(search, { state: { tutorVersionId, tutorPageIndex } }); }
-  function returnToReading() {
-    if (source) routeNavigate(source.returnTo, { state: { readerMode: source.returnMode, tutorVersionId, tutorPageIndex } });
-    else closeSource();
+  async function returnToReading() {
+    if (!source) { closeSource(); return; }
+    const returnVersion = source.returnTo.match(/^\/doc\/([^/?#]+)/)?.[1];
+    const classId = context.data?.class_id;
+    // A student cannot open a version replaced meanwhile (it would 404): go to the current
+    // version of the same material instead. Lecturers may still read the old one.
+    if (returnVersion && source.returnMaterialId && classId && me?.classes.find(c => c.class_id === classId)?.role !== 'lecturer') {
+      try {
+        const materials = await apiFetch<{ id: string; active_version_id: string | null }[]>(`/classes/${classId}/materials`, { cache: 'no-store' });
+        const current = materials.find(m => m.id === source.returnMaterialId)?.active_version_id;
+        if (current && current !== returnVersion) {
+          routeNavigate(`/doc/${current}?page=1`, { state: { readerMode: source.returnMode, tutorVersionId: current, tutorPageIndex: 0, notice: REPLACED } });
+          return;
+        }
+      } catch { /* Fall back to the old place; the reader explains if it is gone. */ }
+    }
+    routeNavigate(source.returnTo, { state: { readerMode: source.returnMode, tutorVersionId, tutorPageIndex } });
   }
+  const notice = (location.state as { notice?: string } | null)?.notice;
   if (isUnauthorized(error) || isUnauthorized(context.error) || isUnauthorized(positionError)) return <LoginRedirect />;
   // An access error from either source wins over a transient error from the other one.
   const accessError = [query.error, mode === 'pdf' ? pdfError : null].find(e => e instanceof ApiError && [403, 404, 410].includes(e.status));
@@ -222,7 +238,8 @@ export function Reader() {
     {data && context.isError && <p role="alert" className="reader-notice">Không tải được ngữ cảnh trợ giảng. <Button variant="outline" onClick={() => void context.refetch()}>Thử lại trợ giảng</Button></p>}
     {positionError != null && !isUnauthorized(positionError) && <p role="status" className="reader-notice">Chưa lưu được vị trí đọc gần nhất.</p>}
     <ReaderLayout tab={tab} setTab={setTab} assistant={tutorContext.data ? <TutorPanel key={tutorContext.data.material_id} context={tutorContext.data} pageIndex={tutorPageIndex} readingMode={viewMode} /> : undefined}>
-      {(highlight || source) && <div ref={sourceBar} tabIndex={-1} className="reader-source-bar" role="region" aria-label="Đang xem nguồn"><strong><Icon name="book" />Đang xem nguồn{source?.ordinal ? ` ${source.ordinal}` : ''} · trang {page}</strong><div><button onClick={returnToReading}><Icon name="history" />Về chỗ đang đọc</button><button className="source-answer-back" onClick={() => { setTab('assistant'); requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.tutor-panel textarea')?.focus({ preventScroll: true })); }}>Về câu trả lời</button><button aria-label="Đóng nguồn" onClick={closeSource}><Icon name="close" /></button></div></div>}
+      {(highlight || source) && <div ref={sourceBar} tabIndex={-1} className="reader-source-bar" role="region" aria-label="Đang xem nguồn"><strong><Icon name="book" />Đang xem nguồn{source?.ordinal ? ` ${source.ordinal}` : ''} · trang {page}</strong><div><button onClick={() => void returnToReading()}><Icon name="history" />Về chỗ đang đọc</button><button className="source-answer-back" onClick={() => { setTab('assistant'); requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.tutor-panel textarea')?.focus({ preventScroll: true })); }}>Về câu trả lời</button><button aria-label="Đóng nguồn" onClick={closeSource}><Icon name="close" /></button></div></div>}
+      {notice && !source && <p role="status" className="reader-notice"><Icon name="alert" />{notice}</p>}
       {error && <div className="state-panel"><p role="alert">Không thể tải tài liệu. Vui lòng thử lại.</p><Button onClick={() => { setPdfError(null); void query.refetch(); }}>Thử lại</Button></div>}
       {!error && viewMode === 'pdf' && <PdfPage key={versionId} versionId={versionId} page={page} zoom={zoom} onError={setPdfError} />}
       {!error && viewMode === 'text' && (!data ? <p className="state-panel loading-state" role="status"><span className="spinner" aria-hidden="true" />Đang tải tài liệu…</p> : <section ref={textPanel} key={`${location.key}-${highlight}`} className={`reader-text-panel${highlight ? ' source-open' : ''}`} aria-label="Văn bản trang"><p className="metadata">Trang {data.page_label}</p><div className="reader-text"><HighlightedText text={reflowPageText(data.text)} highlight={highlight} /></div></section>)}
