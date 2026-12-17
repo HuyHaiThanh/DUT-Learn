@@ -329,3 +329,23 @@ it('câu hỏi đang soạn còn khi khung trợ giảng bị gỡ rồi hiện 
   await waitFor(() => expect(sessionStorage.getItem('dutlearn:draft:u1:tutor:m1')).toBeNull());
   sessionStorage.clear();
 });
+
+it('đổi sang phiên bản mới của cùng học liệu thì tải lại lịch sử, câu trả lời theo bản cũ hiện là đã thu hồi', async () => {
+  let withdrawn = false;
+  const fetchMock = vi.fn(async (path: string): Promise<Response> => {
+    if (path.includes('/messages')) return response([withdrawn
+      ? { id: 'a0', role: 'assistant', content: null, status: 'source_withdrawn', citations: [] }
+      : { id: 'a0', role: 'assistant', content: 'Theo bản cũ', status: 'ok', citations: [] }]);
+    if (path.includes('/tutor/sessions?')) return response([{ id: 's1', material_id: 'm1', created_at: '2026-12-01' }]);
+    throw new Error(`Unexpected ${path}`);
+  });
+  vi.stubGlobal('fetch', fetchMock);
+  const panel = (versionId: string) => <MemoryRouter initialEntries={['/doc/v1']}><TutorPanel context={{ class_id: 'c1', material_id: 'm1' }} pageIndex={0} versionId={versionId} /></MemoryRouter>;
+  const view = render(panel('v1'));
+  expect(await screen.findByText('Theo bản cũ')).toBeInTheDocument();
+  withdrawn = true; // The lecturer published v2; v1 is superseded.
+  view.rerender(panel('v2'));
+  await waitFor(() => expect(screen.queryByText('Theo bản cũ')).not.toBeInTheDocument());
+  await ready();
+  expect(fetchMock.mock.calls.filter(([path]) => String(path).includes('/messages'))).toHaveLength(2);
+});

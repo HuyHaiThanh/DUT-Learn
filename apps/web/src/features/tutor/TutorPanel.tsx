@@ -29,7 +29,7 @@ function errorText(error: unknown) {
   return ({ 404: 'Học liệu hoặc lớp này không còn hiệu lực với bạn (có thể vừa bị thu hồi). Hãy quay lại trang lớp.', 409: 'Học liệu vừa được thay đổi, hãy hỏi lại.', 429: 'Trợ giảng đang bận, vui lòng thử lại sau ít phút.', 503: 'Trợ giảng tạm thời không sẵn sàng.', 504: 'Trợ giảng phản hồi quá lâu, hãy thử lại.' } as Record<number, string>)[error.status] ?? 'Không thể gửi câu hỏi. Hãy thử lại.';
 }
 
-export function TutorPanel({ context, pageIndex, readingMode = 'pdf', readingMaterialId, userId }: { context: Context; pageIndex: number; readingMode?: 'pdf' | 'text'; readingMaterialId?: string; userId?: string }) {
+export function TutorPanel({ context, pageIndex, readingMode = 'pdf', readingMaterialId, userId, versionId }: { context: Context; pageIndex: number; readingMode?: 'pdf' | 'text'; readingMaterialId?: string; userId?: string; versionId?: string }) {
   const navigate = useNavigate();
   const location = useLocation();
   const id = useId();
@@ -106,7 +106,9 @@ export function TutorPanel({ context, pageIndex, readingMode = 'pdf', readingMat
     }
     void load();
     return () => { controller.abort(); request.current?.abort(); sourceRequest.current?.abort(); };
-  }, [context.class_id, context.material_id, historyAttempt]);
+    // versionId: the panel stays mounted when the reader moves to a newer version of the
+    // same material; reload so answers whose sources were superseded show as withdrawn.
+  }, [context.class_id, context.material_id, versionId, historyAttempt]);
 
   useEffect(() => {
     if (!pending) return;
