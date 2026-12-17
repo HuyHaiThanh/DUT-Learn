@@ -192,3 +192,28 @@ def test_small_chunk_and_median_statistics_by_kind(tmp_path):
     empty = quality_report(document, [], "fake", 1)
     assert empty["small_chunks"] == {"text": 0, "code": 0}
     assert empty["token_median"] == {"text": 0, "code": 0}
+
+
+def test_fraction_in_body_is_kept_while_page_counter_is_removed(tmp_path):
+    # RV16: only a counter in the header/footer band is a page counter.
+    body = [f"Dòng nội dung {i}." for i in range(20)]
+    document = generated_pdf(tmp_path, [[*body, "Tỉ lệ ghi trên một dòng riêng:", "1/2", "Hết."]])
+    page = document.pages[0]
+    assert "1/2" in [line.text for line in page.lines]
+    assert "47/199" not in page.text
+    assert all(page.text[line.start : line.end] == line.text for line in page.lines)
+
+
+@pytest.mark.parametrize("rotation", [0, 90, 180, 270])
+def test_page_counter_band_follows_displayed_rotation(tmp_path, rotation):
+    path = tmp_path / "rotated.pdf"
+    with pymupdf.open() as pdf:
+        page = pdf.new_page(width=600, height=800)
+        page.insert_text((100, 400), "1/2", fontsize=11)  # Body in every orientation.
+        page.insert_text((100, 790), "3/9", fontsize=11)
+        page.set_rotation(rotation)
+        pdf.save(path)
+    texts = [line.text for line in extract_pdf(path.read_bytes()).pages[0].lines]
+    assert "1/2" in texts
+    # Turned a quarter, the authored footer sits at a side edge, not in the footer band.
+    assert ("3/9" in texts) == (rotation in (90, 270))

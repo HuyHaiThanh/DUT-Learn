@@ -221,6 +221,9 @@ def generate_questions(
             )
         taken = set(db.scalars(used))
         fresh = [q for q in questions if q.source_chunk_id not in taken]
+        for question in fresh:
+            # The material may have moved to another lesson while the LLM was running.
+            question.lesson_id = locked.lesson_id
         skipped += len(questions) - len(fresh)
         questions = fresh
         db.add_all(questions)

@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pymupdf
 import pytest
 
-from app.ingest.chunk import chunk_document
+from app.ingest.chunk import chunk_document, passage_tokens
 from app.ingest.extract import Document, Line, Page, extract_pdf, extract_text, glued_tokens
 from app.ingest.quality import quality_report
 from app.rag.embedder import E5Embedder, FakeEmbedder
@@ -288,3 +288,19 @@ def test_real_e5_model():
     for vector in vectors:
         assert len(vector) == 384 and all(math.isfinite(v) for v in vector)
         assert math.isclose(sum(v * v for v in vector), 1, abs_tol=1e-4)
+
+
+def test_long_line_after_split_drops_declaration_instead_of_failing(embedder):
+    # RV16: a line that fits on its own must not fail because the repeated
+    # declaration context pushes it over the budget.
+    declaration = "int calculate(" + ", ".join(f"int a{i}" for i in range(80)) + ") {"
+    long_line = "x = " + " + ".join(f"a{i}" for i in range(170)) + ";"
+    lines = [declaration, *[f"x = x + {i};" for i in range(100)], long_line, "}"]
+    assert passage_tokens(embedder, long_line) <= 480
+    assert passage_tokens(embedder, declaration + "\n" + long_line) > 480
+    doc = extract_text(("```c\n" + "\n".join(lines) + "\n```").encode())
+    chunks = [c for c in chunk_document(doc, embedder) if c.kind == "code"]
+    assert all(c.token_count <= 480 for c in chunks)
+    holder = next(c for c in chunks if long_line in c.text.splitlines())
+    assert holder.text.splitlines()[0] == long_line
+    assert "\n".join(c.text for c in chunks).count(long_line) == 1

@@ -2,6 +2,7 @@
 
 import re
 import unicodedata
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -157,6 +158,22 @@ def _overlap_warning(blocks: list[dict[str, Any]]) -> bool:
     return False
 
 
+# Page counters such as "12/199" sit in the header/footer band; the same text in the
+# body (a fraction on its own line) is content and must be kept.
+_COUNTER_BAND = 0.1
+
+
+def _is_page_counter(text: str, bbox: Sequence[float], page: Any) -> bool:
+    if not _FOOTER.fullmatch(text):
+        return False
+    # rawdict boxes are unrotated; compare in the rotated page as displayed.
+    box = pymupdf.Rect(bbox) * page.rotation_matrix  # type: ignore[no-untyped-call]
+    height = float(page.rect.height)
+    if height <= 0:
+        return False
+    return bool(box.y1 <= height * _COUNTER_BAND or box.y0 >= height * (1 - _COUNTER_BAND))
+
+
 def _pdf_line(raw: dict[str, Any], ratio: float) -> tuple[Line, str]:
     restored: list[str] = []
     original: list[str] = []
@@ -251,7 +268,7 @@ def extract_pdf(data: bytes, *, gap_ratio: float | None = None) -> Document:
             for block in _column_order(blocks):
                 for raw_line in block["lines"]:
                     line, original = _pdf_line(raw_line, ratio)
-                    if _FOOTER.fullmatch(line.text):
+                    if _is_page_counter(line.text, raw_line["bbox"], page):
                         continue  # Filter before Page calculates canonical character offsets.
                     before += glued_tokens(original)
                     lines.append(line)

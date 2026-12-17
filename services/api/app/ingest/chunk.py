@@ -97,11 +97,17 @@ def _code_chunks(items: list[tuple[Page, Line]], embedder: Embedder) -> list[Chu
     while start < len(items):
         prefix = (declaration + "\n") if declaration is not None and start else ""
         end = start
-        while end < len(items):
-            value = prefix + "\n".join(line.text for _, line in items[start : end + 1])
-            if passage_tokens(embedder, value) > 480:
+        while True:
+            while end < len(items):
+                value = prefix + "\n".join(line.text for _, line in items[start : end + 1])
+                if passage_tokens(embedder, value) > 480:
+                    break
+                end += 1
+            if end > start or not prefix:
                 break
-            end += 1
+            # The repeated declaration is context only; drop it rather than fail a line
+            # that fits the budget on its own.
+            prefix = ""
         if end == start:
             raise ValueError("Một dòng mã vượt giới hạn 480 token; hãy chia dòng trong nguồn.")
         if end < len(items):

@@ -430,3 +430,26 @@ def test_material_and_closed_class_validation(generation):
 def test_http_request_validation(generation, changes):
     assert post(generation, **changes).status_code == 422
     assert generation[-1].messages == []
+
+
+def test_drafts_follow_lesson_moved_during_generation(generation):
+    # RV16: drafts take the lesson of the locked material, not of the stale read.
+    _, data, material, _, _, fake = generation
+    db, classroom, *_ = data
+    moved = Lesson(class_id=classroom.id, title="Moved lesson")
+    db.add(moved)
+    db.commit()
+    old_lesson = material.lesson_id
+
+    def respond(messages):
+        if len(fake.messages) == 2:
+            material.lesson_id = moved.id
+            db.commit()
+        return json.dumps(VALID)
+
+    fake.response = respond
+    response = post(generation)
+    assert response.status_code == 200, response.text
+    saved = questions(generation)
+    assert len(saved) == 3 and old_lesson != moved.id
+    assert {q.lesson_id for q in saved} == {moved.id}
