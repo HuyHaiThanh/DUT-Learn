@@ -5,7 +5,7 @@ import { Link, NavLink, Outlet, useOutletContext, useParams } from 'react-router
 import { ApiError, apiFetch } from '@/api/client';
 import { errorBlocks } from '@/api/stale';
 import type { ClassDetail, Me } from '@/api/types';
-import { homePath, isUnauthorized } from '@/features/auth';
+import { homePath, isUnauthorized, useMe } from '@/features/auth';
 import { LoginRedirect, RetryError, StaleNotice } from '@/components/feedback';
 import { formatTerm } from '../Classes';
 import { PageBand } from '@/components/PageBand';
@@ -17,6 +17,7 @@ export function ClassLayout() {
   const me = useOutletContext<Me>();
   const client = useQueryClient();
   const classroom = useQuery({ queryKey: ['class', classId], queryFn: async () => { const data = await apiFetch<ClassDetail>(`/classes/${classId}`); reconcileAssignmentRole(client, data.id, data.role); reconcileMaterialRole(client, data.id, data.role); return data; }, retry: false });
+  const shellNotice = useMe().isError; // The app shell already shows the same notice.
   if (isUnauthorized(classroom.error)) return <LoginRedirect />;
   const back = classroom.data ? classroom.data.role === 'lecturer' ? '/giang-day' : '/hoc' : me.classes.find(c => c.class_id === classId)?.role === 'lecturer' ? '/giang-day' : homePath(me);
   const backLink = <Link to={back} aria-label="Quay lại danh sách lớp">← Lớp của tôi</Link>;
@@ -34,6 +35,6 @@ export function ClassLayout() {
       <NavLink className="nav-link shrink-0 whitespace-nowrap" to={`/lop/${classId}/luyen-tap`}>Luyện tập</NavLink>
       <NavLink className="nav-link shrink-0 whitespace-nowrap" to={`/lop/${classId}/tien-do`}>Tiến độ</NavLink>
     </nav>
-    </PageBand><div className="page-body">{classroom.isError && <StaleNotice retry={() => void classroom.refetch()} />}<Outlet context={{ classroom: data, me } satisfies ClassOutletContext} /></div>
+    </PageBand><div className="page-body">{classroom.isError && !shellNotice && <StaleNotice retry={() => void classroom.refetch()} />}<Outlet context={{ classroom: data, me } satisfies ClassOutletContext} /></div>
   </div>;
 }

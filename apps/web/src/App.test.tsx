@@ -394,7 +394,7 @@ it('lỗi máy chủ khi nạp lại giữ trang lớp đang mở và báo mất
   api.mockImplementation(async (path: string) => path === '/api/auth/me' || path === '/api/classes/c1' ? response({ error: { code: 'x', message: 'Lỗi.' } }, 503) : ok(path));
   await refocus(api);
   expect(screen.getByRole('heading', { name: 'Kỹ thuật lập trình' })).toBeInTheDocument();
-  expect((await screen.findAllByText(/Mất kết nối máy chủ/)).length).toBeGreaterThan(0);
+  expect(await screen.findAllByText(/Mất kết nối máy chủ/)).toHaveLength(1);
   focusManager.setFocused(undefined);
 });
 
