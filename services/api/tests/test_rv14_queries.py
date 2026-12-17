@@ -80,7 +80,7 @@ def new_assignment(world, title=None) -> Assignment:
     return item
 
 
-def submit(world, assignment, student_id, version_no=1, grades=(Decimal("7"),)):
+def submit(world, assignment, student_id, version_no=1, grades=(Decimal("7"),), draft=False):
     submission = world.db.query(Submission).filter_by(
         assignment_id=assignment.id, student_id=student_id
     ).one_or_none() or Submission(assignment_id=assignment.id, student_id=student_id)
@@ -103,6 +103,18 @@ def submit(world, assignment, student_id, version_no=1, grades=(Decimal("7"),)):
                 status="published",
                 published_at=datetime.now(UTC),
                 published_by=world.users[1].id,
+            )
+        )
+    if draft:  # a newer, unpublished revision that students must not see
+        world.db.add(
+            GradeRevision(
+                submission_version_id=version.id,
+                revision_no=len(grades) + 1,
+                grade=Decimal("1"),
+                comment="Draft",
+                criteria_snapshot="Synthetic",
+                created_by=world.users[1].id,
+                status="draft",
             )
         )
     world.db.flush()
@@ -150,6 +162,17 @@ def test_progress_skips_version_whose_latest_published_revision_has_no_grade(wor
     assert [g["grade"] for g in data["results"]["grades"]] == [6.0]
 
 
+def test_progress_falls_back_when_latest_version_has_only_a_draft_grade(world):
+    world.actor[0] = 0
+    assignment = new_assignment(world)
+    student = world.users[0].id
+    submit(world, assignment, student, 1, grades=(Decimal("6"),))
+    submit(world, assignment, student, 2, grades=(), draft=True)
+    world.db.commit()
+    data = world.client.get(f"/api/classes/{world.class_id}/progress/me").json()
+    assert [g["grade"] for g in data["results"]["grades"]] == [6.0]
+
+
 def test_tutor_history_and_sessions_are_flat(world, test_engine):
     world.actor[0] = 0
     session_id = world.post().json()["session_id"]
@@ -163,8 +186,11 @@ def test_tutor_history_and_sessions_are_flat(world, test_engine):
     assert len(second) == len(first) + 6
     assert all(len(m["citations"]) == 2 for m in second if m["role"] == "assistant")
 
+    asked: list[str] = []
+
     def grow_sessions():
-        assert world.post(question=f"needle {next(SERIAL)}").status_code == 200
+        asked.append(f"needle {next(SERIAL)}")
+        assert world.post(question=asked[-1]).status_code == 200
 
     path = f"/api/tutor/sessions?class_id={world.class_id}"
     first, second = flat(world, test_engine, path, grow_sessions)
@@ -172,6 +198,12 @@ def test_tutor_history_and_sessions_are_flat(world, test_engine):
     by_id = {s["id"]: s for s in second}
     assert by_id[session_id]["message_count"] == 10
     assert by_id[session_id]["last_question"] == "needle"
+    assert {s["last_question"] for s in second if s["id"] != session_id} == set(asked)
+    long_question = "needle " + "x" * 200
+    assert world.post(session_id=session_id, question=long_question).status_code == 200
+    after = {s["id"]: s for s in world.client.get(path).json()}
+    assert after[session_id]["message_count"] == 12
+    assert after[session_id]["last_question"] == long_question[:120]
 
 
 def test_history_withdraws_only_the_answer_whose_source_was_revoked(world):
@@ -237,25 +269,46 @@ def test_roster_and_own_submissions_are_flat(world, test_engine):
     world.db.commit()
     world.actor[0] = 1
 
+    roster_students: list[UUID] = []
+
     def grow_roster():
-        submit(world, assignment, new_student(world).id)
+        student = new_student(world)
+        submit(world, assignment, student.id, grades=(Decimal("4"),), draft=True)
         world.db.commit()
+        roster_students.append(student.id)
 
     first, second = flat(
         world, test_engine, f"/api/assignments/{assignment.id}/submissions", grow_roster
     )
     assert len(second) == len(first) + 3
+    rows = {row["student"]["id"]: row for row in second}
+    for student_id in roster_students:
+        row = rows[str(student_id)]
+        assert [v["version_no"] for v in row["versions"]] == [1]
+        # Lecturers see the newest revision, draft included.
+        assert row["latest_grade"]["status"] == "draft"
+        assert row["latest_grade"]["grade"] == 1.0
 
     world.actor[0] = 0
     versions = count(1)
 
     def grow_own():
-        submit(world, assignment, world.users[0].id, next(versions), (Decimal("5"), Decimal("8")))
+        submit(
+            world,
+            assignment,
+            world.users[0].id,
+            next(versions),
+            (Decimal("5"), Decimal("8")),
+            draft=True,
+        )
         world.db.commit()
 
     path = f"/api/assignments/{assignment.id}/submissions/me"
     first, second = flat(world, test_engine, path, grow_own)
     assert len(second) == len(first) + 3
+    assert [v["version_no"] for v in second] == [1, 2, 3, 4]
+    # Students see the newest published revision only, never the draft.
+    assert all(v["grade"]["grade"] == 8.0 for v in second)
 
 
 def test_lecturer_material_list_is_flat(world, test_engine):

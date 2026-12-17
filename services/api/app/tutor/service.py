@@ -377,6 +377,22 @@ def citation_response(db: Session, citation: Citation) -> CitationResponse:
     )
 
 
+def _citation_view(
+    citation: Citation, material_id: UUID | None, title: str | None, page_label: str | None
+) -> CitationResponse:
+    assert material_id is not None and title is not None
+    return CitationResponse(
+        id=citation.id,
+        ordinal=citation.ordinal,
+        material_id=material_id,
+        material_title=title,
+        version_id=citation.version_id,
+        page_index=citation.page_index,
+        page_label=page_label,
+        excerpt=citation.excerpt,
+    )
+
+
 def list_messages(db: Session, user: User, session_id: UUID) -> list[MessageResponse]:
     session = owned_session(db, user, session_id)
     student = class_role(db, user, session.class_id) == "student"
@@ -387,30 +403,23 @@ def list_messages(db: Session, user: User, session_id: UUID) -> list[MessageResp
             .order_by(ChatMessage.created_at, ChatMessage.id)
         )
     )
+    # Outer joins: every stored citation counts towards revalidation even if its metadata row
+    # is missing; such a citation is only dereferenced when the message is shown.
     citation_rows = db.execute(
         select(Citation, Material.id, Material.title, Chunk.page_label)
-        .join(MaterialVersion, MaterialVersion.id == Citation.version_id)
-        .join(Material, Material.id == MaterialVersion.material_id)
-        .join(Chunk, Chunk.id == Citation.chunk_id)
+        .outerjoin(MaterialVersion, MaterialVersion.id == Citation.version_id)
+        .outerjoin(Material, Material.id == MaterialVersion.material_id)
+        .outerjoin(Chunk, Chunk.id == Citation.chunk_id)
         .where(Citation.message_id.in_([m.id for m in messages]))
         .order_by(Citation.ordinal)
     ).all()
-    by_message: dict[UUID, list[CitationResponse]] = {}
+    by_message: dict[UUID, list[tuple[Citation, UUID | None, str | None, str | None]]] = {}
     for citation, material_id, title, page_label in citation_rows:
         by_message.setdefault(citation.message_id, []).append(
-            CitationResponse(
-                id=citation.id,
-                ordinal=citation.ordinal,
-                material_id=material_id,
-                material_title=title,
-                version_id=citation.version_id,
-                page_index=citation.page_index,
-                page_label=page_label,
-                excerpt=citation.excerpt,
-            )
+            (citation, material_id, title, page_label)
         )
     source_ids = {
-        m.id: set(m.source_version_ids or []) | {c.version_id for c in by_message.get(m.id, [])}
+        m.id: set(m.source_version_ids or []) | {c.version_id for c, *_ in by_message.get(m.id, [])}
         for m in messages
     }
     union = set().union(*(source_ids[m.id] for m in messages if m.role == "assistant"))
@@ -421,7 +430,6 @@ def list_messages(db: Session, user: User, session_id: UUID) -> list[MessageResp
     )
     response = []
     for message in messages:
-        citations = by_message.get(message.id, [])
         withdrawn = (
             message.role == "assistant"
             and student
@@ -437,7 +445,9 @@ def list_messages(db: Session, user: User, session_id: UUID) -> list[MessageResp
                 status="source_withdrawn" if withdrawn else message.status,
                 error_code=message.error_code,
                 created_at=message.created_at,
-                citations=[] if withdrawn else citations,
+                citations=[]
+                if withdrawn
+                else [_citation_view(*row) for row in by_message.get(message.id, [])],
                 notice=WITHDRAWN if withdrawn else None,
             )
         )

@@ -47,10 +47,13 @@ def test_asker_role_history_policy(monkeypatch, viewer, asker, has_citation):
     monkeypatch.setattr(service, "owned_session", lambda *args: session)
     monkeypatch.setattr(service, "class_role", lambda *args: viewer)
     monkeypatch.setattr(service, "versions_still_valid", lambda *args, **kw: kw["version_ids"])
+    rendered = Mock(wraps=service._citation_view)
+    monkeypatch.setattr(service, "_citation_view", rendered)
     response = service.list_messages(db, user, session.id)[0]
     if viewer == "student" and asker == "lecturer":
         assert response.content is None and response.status == "source_withdrawn"
         assert response.citations == [] and response.notice
+        rendered.assert_not_called()
     else:
         assert response.content == "Private answer" and response.status == "ok"
         assert len(response.citations) == int(has_citation)
