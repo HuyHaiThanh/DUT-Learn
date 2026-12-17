@@ -21,7 +21,7 @@ import { Users } from '@/pages/admin/Users';
 import { Courses } from '@/pages/admin/Courses';
 import { AdminClasses } from '@/pages/admin/Classes';
 import { Members } from '@/pages/admin/Members';
-import { LoginRedirect, RetryError } from '@/components/feedback';
+import { LoginRedirect, RetryError, StaleNotice } from '@/components/feedback';
 import { PasswordDialog } from '@/features/PasswordDialog';
 
 function Shell() {
@@ -38,7 +38,7 @@ function Shell() {
     onError: async error => { if (isUnauthorized(error)) { await client.cancelQueries(); client.clear(); Object.keys(sessionStorage).filter(key => key.startsWith('dutlearn:draft:')).forEach(key => sessionStorage.removeItem(key)); navigate('/login', { replace: true }); } },
   });
   if (isUnauthorized(me.error)) return <LoginRedirect />;
-  if (me.isError) return <main className="standalone-page"><h1>Không thể tải tài khoản</h1><RetryError retry={() => void me.refetch()} /></main>;
+  if (me.isError && !me.data) return <main className="standalone-page"><h1>Không thể tải tài khoản</h1><RetryError retry={() => void me.refetch()} /></main>;
   if (me.isPending) return <main className="standalone-page"><p role="status" className="state-panel"><span className="spinner" aria-hidden="true" />Đang tải tài khoản…</p></main>;
   const user = me.data;
   const student = user.classes.some(c => c.role === 'student');
@@ -55,7 +55,7 @@ function Shell() {
       </nav>
       <div className="user-menu"><DropdownMenu><DropdownMenuTrigger asChild><Button ref={userTrigger} variant="outline" className="user-trigger" aria-haspopup="menu"><span className="user-initials" aria-hidden="true">{initials}</span><span className="user-name">{user.full_name}</span><Chevron down /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" onCloseAutoFocus={e => { if (passwordOpen) e.preventDefault(); }}><p className="break-all px-3 py-2 text-sm text-muted-foreground">{user.email}</p><DropdownMenuItem onSelect={() => setPasswordOpen(true)}>Đổi mật khẩu</DropdownMenuItem><DropdownMenuItem disabled={logout.isPending} onSelect={() => logout.mutate()}>{logout.isPending ? 'Đang đăng xuất…' : 'Đăng xuất'}</DropdownMenuItem></DropdownMenuContent></DropdownMenu></div>
     </header>}
-    <main id="main-content" tabIndex={-1} className="page-content"><PasswordDialog open={passwordOpen} onOpenChange={setPasswordOpen} returnFocus={userTrigger} />{logout.isError && !isUnauthorized(logout.error) && <p role="alert" className="form-error">Không thể đăng xuất. Vui lòng thử lại từ menu người dùng.</p>}<Outlet context={user} /></main>
+    <main id="main-content" tabIndex={-1} className="page-content">{me.isError && <StaleNotice retry={() => void me.refetch()} />}<PasswordDialog open={passwordOpen} onOpenChange={setPasswordOpen} returnFocus={userTrigger} />{logout.isError && !isUnauthorized(logout.error) && <p role="alert" className="form-error">Không thể đăng xuất. Vui lòng thử lại từ menu người dùng.</p>}<Outlet context={user} /></main>
   </div>;
 }
 function NotFound() {

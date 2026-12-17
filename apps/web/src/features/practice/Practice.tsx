@@ -2,6 +2,7 @@ import { useId, useRef, useState } from 'react';
 import { ConfirmAction } from '@/features/crud';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, apiFetch } from '@/api/client';
+import { errorBlocks } from '@/api/stale';
 import type { Lesson } from '@/api/types';
 import { LoginRedirect, RetryError } from '@/components/feedback';
 import { Button } from '@/components/ui/button';
@@ -90,18 +91,9 @@ function QuestionActions({ classId, question, lessons }: { classId: string; ques
   </div><PracticeError error={mutation.error} /></div>;
 }
 
-const accessLostAt = new Map<string, number>();
-// A failed background refetch keeps the list (and any open editor or unsent answer); losing
-// access hides it, and cached rows stay hidden until a later load succeeds, also after a remount.
-function listBlocked(query: { isError: boolean; error: unknown; data: unknown; errorUpdatedAt: number; dataUpdatedAt: number }, key: string) {
-  const accessLost = query.error instanceof ApiError && [401, 403, 404].includes(query.error.status);
-  if (accessLost && query.errorUpdatedAt > (accessLostAt.get(key) ?? 0)) accessLostAt.set(key, query.errorUpdatedAt);
-  return query.isError && (!query.data || accessLost || query.dataUpdatedAt < (accessLostAt.get(key) ?? 0));
-}
-
 export function LecturerPractice({ classId, userId, lessons }: { classId: string; userId: string; lessons: Lesson[] }) {
   const query = useQuery({ queryKey: ['practice', classId, userId, 'lecturer'], queryFn: () => apiFetch<LecturerQuestion[]>(`/classes/${classId}/practice?include_retired=true`), retry: false });
-  const blocking = listBlocked(query, `${classId}:${userId}:lecturer`);
+  const blocking = errorBlocks(query, `practice:${classId}:${userId}:lecturer`);
   return <section className="practice-page"><div className="admin-heading"><h2 className="section-title">Luyện tập</h2><div className="practice-actions"><QuestionDialog classId={classId} lessons={lessons} /><GenerateDialog classId={classId} /></div></div>
     {query.isError && !blocking && <><PracticeError error={query.error} /><RetryError retry={() => void query.refetch()} /></>}
     {query.isPending ? <p role="status" className="state-panel loading-state"><span className="spinner" aria-hidden="true" />Đang tải câu luyện tập…</p> : blocking ? <><PracticeError error={query.error} /><RetryError retry={() => void query.refetch()} /></> : !query.data?.length ? <p className="state-panel">Chưa có câu luyện tập. Chọn “Thêm câu hỏi”.</p> : (['draft', 'published', 'retired'] as const).map(status => <details key={status} open={status !== 'retired'}>
@@ -192,7 +184,7 @@ function StudentCard({ question, classId, userId }: { question: StudentQuestion;
 
 export function StudentPractice({ classId, userId }: { classId: string; userId: string }) {
   const query = useQuery({ queryKey: ['practice', classId, userId, 'student'], queryFn: () => apiFetch<StudentQuestion[]>(`/classes/${classId}/practice`), retry: false });
-  const blocking = listBlocked(query, `${classId}:${userId}:student`);
+  const blocking = errorBlocks(query, `practice:${classId}:${userId}:student`);
   return <section className="practice-page"><h2 className="section-title">Luyện tập</h2>
     {query.isError && !blocking && <><PracticeError error={query.error} /><RetryError retry={() => void query.refetch()} /></>}
     {query.isPending ? <p role="status" className="state-panel loading-state"><span className="spinner" aria-hidden="true" />Đang tải câu luyện tập…</p> : blocking ? <><PracticeError error={query.error} /><RetryError retry={() => void query.refetch()} /></> : query.data?.length ? query.data.map(q => <StudentCard key={q.id} question={q} classId={classId} userId={userId} />) : <p className="state-panel">Giảng viên chưa công bố câu luyện tập nào.</p>}

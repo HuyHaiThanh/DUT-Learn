@@ -124,6 +124,8 @@ input[aria-invalid="true"] { border: 2px solid var(--danger); }
 .login-form { display: flex; flex-direction: column; gap: 18px; }
 .form-field { display: flex; flex-direction: column; gap: 6px; }
 .form-error { color: var(--danger); font-size: 14px; margin: 0; }
+.stale-notice { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 0 16px; padding: 10px 14px; border-radius: var(--r-md); background: var(--warn-soft); color: var(--warn); font-size: 14px; }
+.stale-notice p { margin: 0; flex: 1 1 220px; }
 .login-help { margin: 22px 0 0; font-size: 14px; color: var(--ink-2); overflow-wrap: anywhere; }
 .login-footer { margin: 0; font-size: 13px; color: var(--ink-2); line-height: 1.5; }
 .login-visual { flex: 999 1 520px; min-width: 0; display: flex; align-items: center; justify-content: center; padding: 48px; background: var(--brand-tint); }

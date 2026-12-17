@@ -1,5 +1,5 @@
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, focusManager } from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from '@/App';
@@ -376,4 +376,39 @@ it('đổi vai trò trong lớp cũng làm mới thông tin tài khoản', async
   const mock = mockApi(student, [promoted]);
   vi.stubGlobal('fetch', mock); mount('/giang-day');
   await waitFor(() => expect(mock.mock.calls.filter(([path]) => path === '/api/auth/me').length).toBeGreaterThanOrEqual(2));
+});
+
+async function refocus(mock: ReturnType<typeof vi.fn>) {
+  const before = mock.mock.calls.length;
+  act(() => { focusManager.setFocused(false); focusManager.setFocused(true); });
+  await waitFor(() => expect(mock.mock.calls.length).toBeGreaterThan(before));
+  await new Promise(resolve => setTimeout(resolve, 20));
+}
+
+it('lỗi máy chủ khi nạp lại giữ trang lớp đang mở và báo mất kết nối', async () => {
+  const api = mockApi();
+  vi.stubGlobal('fetch', api);
+  mount('/lop/c1');
+  expect(await screen.findByRole('heading', { name: 'Kỹ thuật lập trình' })).toBeInTheDocument();
+  const ok = api.getMockImplementation()!;
+  api.mockImplementation(async (path: string) => path === '/api/auth/me' || path === '/api/classes/c1' ? response({ error: { code: 'x', message: 'Lỗi.' } }, 503) : ok(path));
+  await refocus(api);
+  expect(screen.getByRole('heading', { name: 'Kỹ thuật lập trình' })).toBeInTheDocument();
+  expect((await screen.findAllByText(/Mất kết nối máy chủ/)).length).toBeGreaterThan(0);
+  focusManager.setFocused(undefined);
+});
+
+it('lớp đã mất quyền vẫn ẩn khi lần nạp sau lỗi máy chủ', async () => {
+  const api = mockApi();
+  vi.stubGlobal('fetch', api);
+  mount('/lop/c1');
+  expect(await screen.findByRole('heading', { name: 'Kỹ thuật lập trình' })).toBeInTheDocument();
+  const ok = api.getMockImplementation()!;
+  api.mockImplementation(async (path: string) => path === '/api/classes/c1' ? response({ error: { code: 'not_found', message: 'Không có.' } }, 404) : ok(path));
+  await refocus(api);
+  expect(await screen.findByText(/Không tìm thấy lớp/)).toBeInTheDocument();
+  api.mockImplementation(async (path: string) => path === '/api/classes/c1' ? response({ error: { code: 'x', message: 'Lỗi.' } }, 503) : ok(path));
+  await refocus(api);
+  expect(screen.queryByRole('heading', { name: 'Kỹ thuật lập trình' })).not.toBeInTheDocument();
+  focusManager.setFocused(undefined);
 });
