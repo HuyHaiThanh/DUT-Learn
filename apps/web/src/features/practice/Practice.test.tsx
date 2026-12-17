@@ -1,5 +1,5 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider, focusManager } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { LecturerPractice, StudentPractice } from './Practice';
@@ -343,4 +343,17 @@ it('bớt phương án đứng trước đáp án đúng thì dời chỉ số',
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   const [, init] = mock.mock.calls.find(([, init]) => init?.method)!;
   expect(JSON.parse(String(init?.body))).toMatchObject({ options: ['2', '3'], answer_key: '1' });
+});
+
+it.each([[503, true], [403, false]] as const)('nạp lại lỗi %s: giữ câu đang sửa = %s', async (status, kept) => {
+  const mock = setup('lecturer', [lecturer]);
+  fireEvent.click(await screen.findByRole('button', { name: 'Sửa' }));
+  fireEvent.change(screen.getByLabelText('Đề bài'), { target: { value: 'Đề đang sửa dài' } });
+  mock.mockImplementation(async () => response({ error: { code: 'unavailable', message: 'Máy chủ bận.' } }, status));
+  act(() => { focusManager.setFocused(false); focusManager.setFocused(true); });
+  await waitFor(() => expect(mock.mock.calls.length).toBeGreaterThan(1));
+  await waitFor(() => expect(screen.getAllByRole('button', { name: 'Thử lại', hidden: true }).length).toBeGreaterThan(0));
+  if (kept) expect(screen.getByLabelText('Đề bài')).toHaveValue('Đề đang sửa dài');
+  else expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  focusManager.setFocused(undefined);
 });

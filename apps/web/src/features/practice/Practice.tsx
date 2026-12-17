@@ -92,8 +92,12 @@ function QuestionActions({ classId, question, lessons }: { classId: string; ques
 
 export function LecturerPractice({ classId, userId, lessons }: { classId: string; userId: string; lessons: Lesson[] }) {
   const query = useQuery({ queryKey: ['practice', classId, userId, 'lecturer'], queryFn: () => apiFetch<LecturerQuestion[]>(`/classes/${classId}/practice?include_retired=true`), retry: false });
+  // A failed background refetch keeps the list (and any open editor); losing access hides it.
+  const accessLost = query.error instanceof ApiError && [401, 403, 404].includes(query.error.status);
+  const blocking = query.isError && (!query.data || accessLost);
   return <section className="practice-page"><div className="admin-heading"><h2 className="section-title">Luyện tập</h2><div className="practice-actions"><QuestionDialog classId={classId} lessons={lessons} /><GenerateDialog classId={classId} /></div></div>
-    {query.isPending ? <p role="status" className="state-panel loading-state"><span className="spinner" aria-hidden="true" />Đang tải câu luyện tập…</p> : query.isError ? <><PracticeError error={query.error} /><RetryError retry={() => void query.refetch()} /></> : !query.data.length ? <p className="state-panel">Chưa có câu luyện tập. Chọn “Thêm câu hỏi”.</p> : (['draft', 'published', 'retired'] as const).map(status => <details key={status} open={status !== 'retired'}>
+    {query.isError && !blocking && <><PracticeError error={query.error} /><RetryError retry={() => void query.refetch()} /></>}
+    {query.isPending ? <p role="status" className="state-panel loading-state"><span className="spinner" aria-hidden="true" />Đang tải câu luyện tập…</p> : blocking ? <><PracticeError error={query.error} /><RetryError retry={() => void query.refetch()} /></> : !query.data?.length ? <p className="state-panel">Chưa có câu luyện tập. Chọn “Thêm câu hỏi”.</p> : (['draft', 'published', 'retired'] as const).map(status => <details key={status} open={status !== 'retired'}>
       <summary>{status === 'draft' ? 'Nháp' : status === 'published' ? 'Đang dùng' : 'Ngừng dùng'}</summary>
       {query.data.filter(q => q.status === status || (status === 'draft' && q.status === 'approved')).map(q => <article className="practice-card" key={q.id}>
         <h3 className="row-title practice-preview"><QuestionStem text={q.stem} /></h3><div className="practice-labels"><span>{q.kind === 'mcq' ? 'Trắc nghiệm' : 'Tự luận ngắn'}</span><StatusPill tone={q.origin === 'ai' ? 'ai' : 'neutral'} icon="clipboard">{q.origin === 'ai' ? 'AI đề xuất' : 'GV soạn'}</StatusPill>{q.status === 'approved' && <StatusPill tone="ok" icon="check">Đã duyệt</StatusPill>}</div>

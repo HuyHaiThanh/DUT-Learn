@@ -423,3 +423,21 @@ it('clears the grading draft when a save finishes after the lecturer left the pa
   finish(response({ ...grade, revision_id: 'g2', revision_no: 2, comment: 'Đang lưu' }));
   await waitFor(() => expect(sessionStorage.getItem('dutlearn:draft:u1:grade:v1')).toBeNull());
 });
+
+it('keeps a newer grading draft when an earlier save finishes late', async () => {
+  let finish: (value: Response) => void = () => undefined;
+  const write = () => new Promise<Response>(resolve => { finish = resolve; });
+  setup({ role: 'lecturer', write });
+  fireEvent.click(await screen.findByRole('button', { name: 'Nguyễn An' }));
+  fireEvent.change(await screen.findByLabelText('Nhận xét'), { target: { value: 'Bản A' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }));
+  await waitFor(() => expect(screen.getByLabelText('Nhận xét')).toBeDisabled());
+  cleanup(); // The lecturer leaves while A is saving, then comes back and types B.
+  setup({ role: 'lecturer' });
+  fireEvent.change(await screen.findByLabelText('Nhận xét'), { target: { value: 'Bản B' } });
+  expect(JSON.parse(sessionStorage.getItem('dutlearn:draft:u1:grade:v1')!).comment).toBe('Bản B');
+  finish(response({ ...grade, revision_id: 'g2', revision_no: 2, comment: 'Bản A' }));
+  await new Promise(resolve => setTimeout(resolve, 20));
+  expect(JSON.parse(sessionStorage.getItem('dutlearn:draft:u1:grade:v1')!).comment).toBe('Bản B');
+  expect(screen.getByLabelText('Nhận xét')).toHaveValue('Bản B');
+});

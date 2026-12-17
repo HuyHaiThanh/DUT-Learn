@@ -75,11 +75,20 @@ function GradeForm({ version, refresh, onDirty }: { version: Version & { revisio
   const changed = (grade.trim() === '' ? null : parseScore(grade)) !== (latest?.grade ?? null) || comment !== (latest?.comment ?? '');
   // The baseline comes from the saved revision, so a remote change that lands while the
   // save is in flight is still detected on the next refetch.
-  const mutation = useMutation({ mutationFn: () => request<Grade>(`/submission-versions/${version.id}/grades`, { grade: grade.trim() === '' ? null : parseScore(grade), comment }), onSuccess: async saved => { sessionStorage.removeItem(storageKey); /* Inputs are locked while saving, so the draft is what was saved; this also runs if the form unmounted meanwhile. */ setBase({ signature: JSON.stringify([saved.revision_id, saved.grade, saved.comment]), grade, comment }); await refresh(); } });
+  const mutation = useMutation({
+    mutationFn: (sent: { grade: string; comment: string }) => request<Grade>(`/submission-versions/${version.id}/grades`, { grade: sent.grade.trim() === '' ? null : parseScore(sent.grade), comment: sent.comment }),
+    onSuccess: async (saved, sent) => {
+      // This also runs after the form unmounted: a newer draft typed in a remounted form stays stored.
+      const stored = readJson(storageKey, isDraft);
+      if (!stored || (stored.grade === sent.grade && stored.comment === sent.comment)) sessionStorage.removeItem(storageKey);
+      setBase({ signature: JSON.stringify([saved.revision_id, saved.grade, saved.comment]), grade: sent.grade, comment: sent.comment });
+      await refresh();
+    },
+  });
   return <section className="assignment-grading"><div className="info-card"><h3 className="section-title">Bài nộp</h3><SubmissionContent content={version.content} /></div><div className="assignment-grading-details">
     <section><h3 className="section-title">Chấm bài</h3>
     <p className="metadata">Áp dụng tiêu chí ở phần trên.</p>
-    <form id={formId} className="admin-form" onSubmit={e => { e.preventDefault(); if (!mutation.isPending && !invalid) mutation.mutate(); }}>
+    <form id={formId} className="admin-form" onSubmit={e => { e.preventDefault(); if (!mutation.isPending && !invalid) mutation.mutate({ grade, comment }); }}>
       <Label htmlFor="grade-value">Điểm</Label><Input id="grade-value" type="text" inputMode="decimal" value={grade} aria-invalid={invalid} aria-describedby={invalid ? 'grade-error' : undefined} disabled={mutation.isPending} onChange={e => setGrade(e.target.value)} />
       {invalid && <p id="grade-error" className="form-error">Nhập điểm từ 0 đến 10, tối đa hai chữ số thập phân.</p>}
       <Label htmlFor="grade-comment">Nhận xét</Label><textarea id="grade-comment" maxLength={5000} value={comment} disabled={mutation.isPending} onChange={e => setComment(e.target.value)} />
