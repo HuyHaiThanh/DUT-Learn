@@ -36,7 +36,7 @@ def assignment(db: Session, user: User, id: UUID, role: ClassRole | None = None)
     if item is None:
         raise HTTPException(404)
     access(db, user, item.class_id, role)
-    if item.status == "draft" and class_role(db, user, item.class_id) == "student":
+    if item.status == "draft" and class_role(db, user, item.class_id) != "lecturer":
         raise HTTPException(404)
     return item
 
@@ -135,7 +135,7 @@ def summaries(
                 response.my_last_submitted_at = versions_[-1].submitted_at
                 response.my_is_late = bool(version_data(item, versions_[-1])["is_late"])
                 response.my_grade_published = any(v.id in published for v in versions_)
-        else:
+        elif role == "lecturer":
             response.submission_count = counts.get(item.id, 0)
         result.append(response)
     return result

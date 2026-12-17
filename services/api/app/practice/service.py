@@ -85,7 +85,7 @@ def question_for_member(
     if question is None:
         raise HTTPException(404)
     require_class_member(question.class_id, db, user)
-    if student_visible and class_role(db, user, question.class_id) == "student":
+    if student_visible and class_role(db, user, question.class_id) != "lecturer":
         if question.status != "published" and not (
             question.status == "retired"
             and db.scalar(

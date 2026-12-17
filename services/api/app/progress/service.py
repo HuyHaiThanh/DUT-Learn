@@ -58,7 +58,7 @@ def receive_event(db: Session, user: User, data: EventInput) -> None:
             and can_read_version(db, user, version)
             and message
             and (
-                class_role(db, user, data.class_id) != "student" or message.asker_role == "student"
+                class_role(db, user, data.class_id) == "lecturer" or message.asker_role == "student"
             )
         )
     else:

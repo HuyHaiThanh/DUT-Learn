@@ -1,7 +1,7 @@
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Response
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -30,9 +30,12 @@ def list_assignments(
     class_id: UUID, db: Session = Depends(get_db), user: User = Depends(get_current_user)
 ) -> list[AssignmentResponse]:
     service.access(db, user, class_id)
+    # Re-read: the membership may have been removed after the check. Only lecturers see drafts.
     role = class_role(db, user, class_id)
+    if role is None:
+        raise HTTPException(404)
     query = select(Assignment).where(Assignment.class_id == class_id)
-    if role == "student":
+    if role != "lecturer":
         query = query.where(Assignment.status != "draft")
     items = list(db.scalars(query.order_by(Assignment.created_at, Assignment.id)))
     return service.summaries(db, user, items, role)

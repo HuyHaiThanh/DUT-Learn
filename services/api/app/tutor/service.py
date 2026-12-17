@@ -397,7 +397,8 @@ def _citation_view(
 
 def list_messages(db: Session, user: User, session_id: UUID) -> list[MessageResponse]:
     session = owned_session(db, user, session_id)
-    student = class_role(db, user, session.class_id) == "student"
+    # Fail closed: a membership removed meanwhile gets the student view, not the lecturer one.
+    student = class_role(db, user, session.class_id) != "lecturer"
     messages = list(
         db.scalars(
             select(ChatMessage)
@@ -471,7 +472,7 @@ def open_citation(db: Session, user: User, citation_id: UUID) -> CitationOpenRes
     session = owned_session(db, user, message.session_id)
     ids = {citation.version_id}
     if (
-        class_role(db, user, session.class_id) == "student" and message.asker_role != "student"
+        class_role(db, user, session.class_id) != "lecturer" and message.asker_role != "student"
     ) or versions_still_valid(db, user=user, class_id=session.class_id, version_ids=ids) != ids:
         raise APIError(410, "source_revoked", "Nguồn học liệu đã được thay thế hoặc thu hồi.")
     chunk = db.get(Chunk, citation.chunk_id)
