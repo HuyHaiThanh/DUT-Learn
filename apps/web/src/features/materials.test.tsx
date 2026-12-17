@@ -1,4 +1,4 @@
-import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -223,4 +223,26 @@ it.each([403, 404])('sau khi mất quyền (%s), lỗi 500 tiếp theo vẫn ẩ
   next = 'ok';
   await act(async () => { await client.refetchQueries({ queryKey: ['materials', 'c1'] }); });
   expect(await screen.findByRole('heading', { name: 'Tài liệu ready' })).toBeInTheDocument();
+});
+
+it('mất quyền rồi lỗi máy chủ, chuyển tab và quay lại vẫn ẩn danh sách', async () => {
+  let next: 'ok' | 'denied' | 'error' = 'ok';
+  const { mock, client } = setup([material('ready')]);
+  mock.mockImplementation(async (path: string, init: RequestInit = {}) => {
+    if (init.method) return response({});
+    if (next === 'denied') return response({ error: { code: 'not_found', message: 'Không tìm thấy lớp.' } }, 404);
+    if (next === 'error') return response({ error: { code: 'internal', message: 'Lỗi máy chủ' } }, 503);
+    return response(path === '/api/classes/c1/materials' ? [material('ready')] : {});
+  });
+  await screen.findByRole('heading', { name: 'Tài liệu ready' });
+  next = 'denied';
+  await act(async () => { await client.refetchQueries({ queryKey: ['materials', 'c1'] }); });
+  await screen.findByText('Không tìm thấy lớp.');
+  next = 'error';
+  await act(async () => { await client.refetchQueries({ queryKey: ['materials', 'c1'] }); });
+  await screen.findByText('Lỗi máy chủ');
+  cleanup(); // Another tab, then back: the component remounts on the same cache.
+  render(<QueryClientProvider client={client}><MemoryRouter><LecturerMaterials classId="c1" lessons={[]} /></MemoryRouter></QueryClientProvider>);
+  await screen.findByText('Lỗi máy chủ');
+  expect(screen.queryByRole('heading', { name: 'Tài liệu ready' })).not.toBeInTheDocument();
 });

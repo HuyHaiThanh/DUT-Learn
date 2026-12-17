@@ -1,4 +1,4 @@
-﻿import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+﻿import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Outlet, Route, Routes } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -457,4 +457,34 @@ it('keeps a retyped grading draft on a newer baseline when an old save finishes 
   finish(response({ ...grade, revision_id: 'g2', revision_no: 2, comment: 'Bản A' }));
   await new Promise(resolve => setTimeout(resolve, 20));
   expect(JSON.parse(sessionStorage.getItem('dutlearn:draft:u1:grade:v1')!).comment).toBe('Bản A');
+});
+
+it('danh sách bài tập bị 404 rồi lỗi máy chủ vẫn ẩn bài cũ', async () => {
+  const mock = setup({ role: 'lecturer', detail: false, assignment: { ...item, status: 'draft', title: 'Bài nháp riêng' } });
+  expect(await screen.findByText('Bài nháp riêng')).toBeInTheDocument();
+  const ok = mock.getMockImplementation()!;
+  const listWith = async (status: number) => {
+    mock.mockImplementation(async (path: string, init: RequestInit = {}) => path === '/api/classes/c1/assignments' ? response({ error: { code: 'x', message: 'Lỗi tải.' } }, status) : ok(path, init));
+    await act(async () => { await mock.client.refetchQueries({ queryKey: ['assignments', 'c1', 'list'] }); });
+  };
+  await listWith(404);
+  await waitFor(() => expect(screen.queryByText('Bài nháp riêng')).not.toBeInTheDocument());
+  await listWith(503);
+  await screen.findByText('Lỗi tải.');
+  expect(screen.queryByText('Bài nháp riêng')).not.toBeInTheDocument();
+});
+
+it('danh sách bài nộp bị 404 rồi lỗi máy chủ vẫn ẩn tên sinh viên', async () => {
+  const mock = setup({ role: 'lecturer' });
+  expect(await screen.findByRole('button', { name: 'Nguyễn An' })).toBeInTheDocument();
+  const ok = mock.getMockImplementation()!;
+  const rosterWith = async (status: number) => {
+    mock.mockImplementation(async (path: string, init: RequestInit = {}) => path === '/api/assignments/a1/submissions' ? response({ error: { code: 'x', message: 'Lỗi danh sách.' } }, status) : ok(path, init));
+    await act(async () => { await mock.client.refetchQueries({ queryKey: ['assignments', 'a1', 'roster'] }); });
+  };
+  await rosterWith(404);
+  await waitFor(() => expect(screen.queryByRole('button', { name: 'Nguyễn An' })).not.toBeInTheDocument());
+  await rosterWith(503);
+  await screen.findByText('Lỗi danh sách.');
+  expect(screen.queryByRole('button', { name: 'Nguyễn An' })).not.toBeInTheDocument();
 });

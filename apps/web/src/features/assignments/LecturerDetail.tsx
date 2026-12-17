@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useOutletContext } from 'react-router-dom';
 import { apiFetch } from '@/api/client';
+import { errorBlocks } from '@/api/stale';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -114,10 +115,11 @@ export function LecturerDetail({ item }: { item: Assignment }) {
     setSelectedState(next);
   };
   const query = useQuery({ queryKey: ['assignments', item.id, 'roster'], queryFn: () => apiFetch<Student[]>(`/assignments/${item.id}/submissions`), retry: false });
-  const student = query.data?.find(s => s.student.id === selected?.studentId);
+  const blocked = errorBlocks(query, `roster:${item.id}`);
+  const student = blocked ? undefined : query.data?.find(s => s.student.id === selected?.studentId);
   return <>
     {query.isPending && <p role="status" className="state-panel loading-state"><span className="spinner" aria-hidden="true" />Đang tải…</p>}<ErrorMessage error={query.error} retry={() => void query.refetch()} />
-    {query.data && <div className="assignment-table" role="region" aria-label="Bài nộp của sinh viên" tabIndex={0}><table className="admin-table"><thead><tr><th>Họ tên</th><th>Lần nộp</th><th>Nộp lúc</th><th>Điểm</th></tr></thead><tbody>{query.data.map(s => {
+    {!blocked && query.data && <div className="assignment-table" role="region" aria-label="Bài nộp của sinh viên" tabIndex={0}><table className="admin-table"><thead><tr><th>Họ tên</th><th>Lần nộp</th><th>Nộp lúc</th><th>Điểm</th></tr></thead><tbody>{query.data.map(s => {
       const last = s.versions.at(-1);
       return <tr key={s.student.id}><td><Button variant="ghost" className="student-link" disabled={!last} onClick={() => { if (selected?.studentId === s.student.id && selected.versionId === last!.id) return; if (!dirty || window.confirm('Bỏ phần chấm chưa lưu?')) { setDirty(false); setSelected({ studentId: s.student.id, versionId: last!.id }); } }}>{s.student.full_name}</Button></td><td>{s.versions.length}</td><td>{last ? <>{date(last.submitted_at)} {last.is_late && <StatusPill tone="warn" icon="clock">Nộp muộn</StatusPill>}</> : 'Chưa nộp'}</td><td>{s.latest_grade ? <StatusPill tone={s.latest_grade.status === 'published' ? 'ok' : 'neutral'} icon={s.latest_grade.status === 'published' ? 'check' : 'clipboard'}>{s.latest_grade.status === 'draft' ? 'Nháp' : 'Đã công bố'}: {s.latest_grade.grade == null ? '—' : formatScore(s.latest_grade.grade)}</StatusPill> : 'Chưa chấm'}</td></tr>;
     })}</tbody></table></div>}

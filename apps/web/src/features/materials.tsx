@@ -2,6 +2,7 @@ import { useEffect, useId, useState } from 'react';
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { ApiError, apiFetch } from '@/api/client';
+import { errorBlocks } from '@/api/stale';
 import type { ClassRole, Lesson } from '@/api/types';
 import { isUnauthorized } from '@/features/auth';
 import { LoginRedirect } from '@/components/feedback';
@@ -126,12 +127,9 @@ function VersionAction({ classId, material, version, action }: { classId: string
 
 export function LecturerMaterials({ classId, lessons }: { classId: string; lessons: Lesson[] }) {
   const query = useMaterials(classId, 'lecturer');
-  // A transient refetch error keeps the last list (and any open editor); losing access hides it.
-  const deniedNow = query.error instanceof ApiError && [403, 404].includes(query.error.status);
-  // Stay hidden after a 403/404 until a later successful response, even if a 5xx follows.
-  const [deniedAt, setDeniedAt] = useState(0);
-  useEffect(() => { if (deniedNow) setDeniedAt(query.errorUpdatedAt); }, [deniedNow, query.errorUpdatedAt]);
-  const lostAccess = deniedNow || deniedAt > query.dataUpdatedAt;
+  // A transient refetch error keeps the last list (and any open editor); losing access hides it,
+  // also after switching tabs, until a later successful response.
+  const lostAccess = errorBlocks(query, `materials:${classId}:lecturer`);
   return <section aria-labelledby="materials-heading" className="materials-section" aria-busy={query.isFetching}>
     <div className="admin-heading"><h2 id="materials-heading" className="section-title">Học liệu</h2><MaterialEditor classId={classId} lessons={lessons} /></div>
     {query.isPending && <p role="status" className="state-panel loading-state"><span className="spinner" aria-hidden="true" />Đang tải học liệu…</p>}

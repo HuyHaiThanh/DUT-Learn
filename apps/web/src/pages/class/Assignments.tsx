@@ -1,6 +1,7 @@
 ﻿import { useQuery } from '@tanstack/react-query';
 import { Link, useOutletContext, useParams } from 'react-router-dom';
 import { apiFetch } from '@/api/client';
+import { errorBlocks } from '@/api/stale';
 import { AssignmentEditor, Confirm, date, ErrorMessage, AssignmentStatus, deadlineLabel, request, type Assignment } from '@/features/assignments/shared';
 import { Icon } from '@/components/icons';
 import { StatusPill } from '@/components/StatusPill';
@@ -19,9 +20,10 @@ export function Assignments() {
 function List({ classroom }: Pick<ClassOutletContext, 'classroom'>) {
   const lecturer = classroom.role === 'lecturer';
   const query = useQuery({ queryKey: ['assignments', classroom.id, 'list', classroom.role], queryFn: () => apiFetch<Assignment[]>(`/classes/${classroom.id}/assignments`), retry: false });
+  const blocked = errorBlocks(query, `assignments:${classroom.id}:${classroom.role}`);
   return <><div className="admin-heading"><h2 className="section-title">Bài tập</h2>{lecturer && <AssignmentEditor classId={classroom.id} lessons={classroom.lessons} />}</div>
     {query.isPending && <p role="status" className="state-panel loading-state"><span className="spinner" aria-hidden="true" />Đang tải…</p>}<ErrorMessage error={query.error} retry={() => void query.refetch()} />
-    {query.data && (query.data.length ? <ul className="list-panel">{query.data.filter(item => lecturer || item.status !== 'draft').map(item => <li key={item.id}>
+    {!blocked && query.data && (query.data.length ? <ul className="list-panel">{query.data.filter(item => lecturer || item.status !== 'draft').map(item => <li key={item.id}>
       <span className="feature-icon icon-warn"><Icon name="clipboard" /></span><h3 className="row-title"><Link to={`/lop/${classroom.id}/bai-tap/${item.id}`}>{item.title}</Link></h3><p className="metadata">Hạn nộp: {date(item.due_at)}</p><AssignmentStatus item={item} />
       {lecturer ? <><p>Số bài đã nộp: {item.submission_count}</p><div className="assignment-actions"><Confirm label={item.status === 'draft' ? 'Công bố' : item.status === 'published' ? 'Đóng nộp bài' : 'Mở lại'} description={item.title} action={() => request(`/assignments/${item.id}`, { status: item.status === 'published' ? 'closed' : 'published' }, 'PATCH')} />
         {item.status === 'draft' && item.submission_count === 0 && <ConfirmAction label="Xóa bài nháp" name={item.title} description={`Xóa vĩnh viễn bài tập “${item.title}”? Chỉ xóa được bản nháp chưa có bài nộp.`} action={() => request(`/assignments/${item.id}`, undefined, 'DELETE')} queryKeys={[[ 'assignments' ]]} />}
