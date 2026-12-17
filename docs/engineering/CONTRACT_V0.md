@@ -1,6 +1,6 @@
 # DUTLearn — Hợp đồng kỹ thuật v0
 
-Trạng thái: v0.7 (17/12/2026: định nghĩa chỉ số E-R theo đoạn, bootstrap theo cặp, `run.json` — RV13; v0.6 16/12/2026: `chat_messages.source_version_ids`, khóa khi lưu câu trả lời, kiểm lại quyền sau khi chờ khóa — đợt sửa sau review RV1; v0.5 15/12/2026: §5.4 AI đề xuất câu luyện tập; v0.4 16/11/2026: ngân sách ngữ cảnh prompt, kiểm lại mọi nguồn đã vào prompt, trợ giảng không đưa lượt trước vào prompt, ngưỡng hiệu chỉnh trên bộ dev E-R, chế độ truy xuất của bộ chạy đánh giá; v0.3 09/11/2026: quy tắc chọn ngưỡng có mục tiêu, không streaming, khôi phục dấu cách khi trích xuất, vết truy xuất cho đánh giá; v0.2 01/11: quy tắc khối mã và ngưỡng thiếu căn cứ), chủ sở hữu: Tech Lead. Mọi agent đọc file này trước khi sửa code. Thay đổi hợp đồng phải đề xuất trong báo cáo task, không tự sửa.
+Trạng thái: v0.8 (17/12/2026: chỉ mục kiểm trùng sự kiện học tập, migration 0009 — RV14; v0.7 17/12/2026: định nghĩa chỉ số E-R theo đoạn, bootstrap theo cặp, `run.json` — RV13; v0.6 16/12/2026: `chat_messages.source_version_ids`, khóa khi lưu câu trả lời, kiểm lại quyền sau khi chờ khóa — đợt sửa sau review RV1; v0.5 15/12/2026: §5.4 AI đề xuất câu luyện tập; v0.4 16/11/2026: ngân sách ngữ cảnh prompt, kiểm lại mọi nguồn đã vào prompt, trợ giảng không đưa lượt trước vào prompt, ngưỡng hiệu chỉnh trên bộ dev E-R, chế độ truy xuất của bộ chạy đánh giá; v0.3 09/11/2026: quy tắc chọn ngưỡng có mục tiêu, không streaming, khôi phục dấu cách khi trích xuất, vết truy xuất cho đánh giá; v0.2 01/11: quy tắc khối mã và ngưỡng thiếu căn cứ), chủ sở hữu: Tech Lead. Mọi agent đọc file này trước khi sửa code. Thay đổi hợp đồng phải đề xuất trong báo cáo task, không tự sửa.
 
 ## 1 Ngăn xếp và phiên bản
 
@@ -60,7 +60,7 @@ Mọi bảng có `id` (UUID v4, server sinh), `created_at`, `updated_at` (timest
 | practice_questions | class_id, lesson_id NULL, kind `mcq|short`, stem, options JSONB, answer_key, explanation, source_chunk_id NULL, source_version_id NULL, origin `ai|lecturer`, status `draft|approved|published|retired`, supersedes_id NULL, approved_by/at, published_at | answer_key/explanation không bao giờ vào chunks; sửa câu đã `published` = tạo câu mới `supersedes_id`, câu cũ `retired` |
 | practice_attempts | question_id, student_id, question_snapshot JSONB, response, is_correct NULL, submitted_at | chống trùng qua idempotency_keys (operation `practice_attempt`) |
 | reading_positions | user_id, material_id, version_id, page_index, updated_at | unique(user_id, material_id); chỉ trả về khi version còn hiệu lực và người dùng còn quyền đọc (T10/T13) |
-| learning_events | user_id, class_id, type `material_opened|question_asked|citation_opened|submission_created|practice_attempted|feedback_viewed`, ref_type, ref_id, occurred_at | không có updated_at |
+| learning_events | user_id, class_id, type `material_opened|question_asked|citation_opened|submission_created|practice_attempted|feedback_viewed`, ref_type, ref_id, occurred_at | không có updated_at; chỉ mục `(class_id, user_id)` và `ix_learning_events_dedup (user_id, type, ref_id, occurred_at)` cho kiểm trùng 10 phút (RV14, migration 0009) |
 | audit_events | actor_id, action, target_type, target_id, detail JSONB | |
 
 ## 4 Quy tắc quyền (máy chủ)
