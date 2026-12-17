@@ -22,14 +22,18 @@ VIETNAMESE = "àáảãạăằắẳẵặâầấẩẫậèéẻẽẹêề�
 ACCENTED = re.compile(f"[{VIETNAMESE}{VIETNAMESE.upper()}\u0300-\u036f]")
 KEYWORD = re.compile(
     r"^(?:#include\b|def\s|return\b|for\s|while\s|if\s|elif\s|else\b|"
-    r"(?:int|long|void|float|double|char|struct|import)\s|(?:print|printf|scanf)\()"
+    r"(?:int|long|void|float|double|char|struct|import|bool|_Bool|size_t|unsigned|short|"
+    r"[A-Za-z_]\w*_t)\s|(?:print|printf|scanf)\()"
 )
 EXPRESSION = re.compile(r"^[A-Za-z_]\w*\s*(?:=(?!=).+|\(.*\)\s*;?)$")
 SENTINEL = re.compile(r"[ \t]*\bKHONG_DU_CAN_CU\b[.:]?")
-FUNCTION = re.compile(r"^(?:def\s|(?:int|void|long|float|double)\s+\w+\s*\(.*\).*\{)")
+# C return types include bool/size_t and typedef'd *_t names (uint32_t), seen as gaps in RV27.
+C_TYPE = r"(?:int|void|long|float|double|char|bool|_Bool|size_t|unsigned|short|[A-Za-z_]\w*_t)"
+FUNCTION = re.compile(rf"^(?:def\s|{C_TYPE}\s*\**\s*\w+\s*\(.*\).*\{{)")
 C_FUNCTION = re.compile(
     r"^[ \t]*(?:(?:static|inline|extern|const|volatile|void|int|char|float|double|"
-    r"unsigned|signed|long|short|struct\s+[A-Za-z_]\w*)\b(?:\s+|\s*(?=\*)))+"
+    r"unsigned|signed|long|short|bool|_Bool|size_t|[A-Za-z_]\w*_t|struct\s+[A-Za-z_]\w*)\b"
+    r"(?:\s+|\s*(?=\*)))+"
     r"(?:\*\s*(?:(?:const|volatile)\s+)*)*[A-Za-z_]\w*\s*\([^;{}]*\)\s*\{",
     re.MULTILINE,
 )

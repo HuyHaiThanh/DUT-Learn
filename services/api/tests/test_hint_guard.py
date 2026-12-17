@@ -64,6 +64,11 @@ def test_adjacent_fences_are_collapsed():
         "x = lambda n: n + 1",
         'printf("Tiếng Việt có dấu");\nreturn 1;',
         "Bước 1: import math\nBước 2: print(math.pi)",
+        # RV27: return types missing from the C type list let whole functions through.
+        "bool is_even(int n) { return n % 2 == 0; }",
+        "size_t len(const char *s) { size_t n = 0; while (s[n]) n++; return n; }",
+        "uint32_t sq(uint32_t x) {\n    return x * x;\n}",
+        "Gợi ý 2: bool la_chan(int n) { return n % 2 == 0; }",
     ],
 )
 def test_unfenced(code):
