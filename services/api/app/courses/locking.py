@@ -30,6 +30,17 @@ def recheck_admin(db: Session, user: User) -> None:
         raise HTTPException(403)
 
 
+def lock_reader(db: Session, user: User, class_id: UUID) -> None:
+    """Share-lock account, class and membership (tutor order); callers then re-read access."""
+    lock_actor(db, user)
+    db.execute(select(Class.id).where(Class.id == class_id).with_for_update(read=True))
+    db.execute(
+        select(ClassMember.id)
+        .where(ClassMember.class_id == class_id, ClassMember.user_id == user.id)
+        .with_for_update(read=True)
+    )
+
+
 def recheck_student(db: Session, user: User, class_id: UUID) -> None:
     """Re-read a student's access under shared locks held through commit.
 

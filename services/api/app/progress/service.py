@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.assignments.models import Assignment, GradeRevision, Submission, SubmissionVersion
 from app.auth.models import User
-from app.courses.models import Class
+from app.courses.models import Class, ClassMember
 from app.deps import class_role, require_class_member
 from app.materials.models import Material, MaterialVersion
 from app.materials.policy import can_read_version
@@ -20,6 +20,25 @@ from app.tutor.models import ChatMessage, ChatSession, Citation
 
 
 def receive_event(db: Session, user: User, data: EventInput) -> None:
+    require_class_member(data.class_id, db, user)
+    # Acquire the class FK lock before the actor lock to match admin lock order.
+    db.execute(
+        select(Class.id).where(Class.id == data.class_id).with_for_update(read=True, key_share=True)
+    )
+    # Serialize retries with FOR NO KEY UPDATE (key_share=True, read=False in
+    # SQLAlchemy). Unlike FOR UPDATE it permits the FK KEY SHARE locks taken by
+    # audit_events -> users, avoiding a lock upgrade deadlock with admin requests.
+    db.execute(select(User.id).where(User.id == user.id).with_for_update(key_share=True))
+    # Validate under the locks, held through commit (RV38, I1): deactivation waits
+    # for the account lock, removal and role changes for the membership lock, and
+    # class status changes for the class lock, so the reads below stay current.
+    if not db.scalar(select(User.is_active).where(User.id == user.id)):
+        raise HTTPException(403)
+    db.execute(
+        select(ClassMember.id)
+        .where(ClassMember.class_id == data.class_id, ClassMember.user_id == user.id)
+        .with_for_update(read=True)
+    )
     require_class_member(data.class_id, db, user)
     ref_type = "material"
     valid = False
@@ -84,14 +103,6 @@ def receive_event(db: Session, user: User, data: EventInput) -> None:
         )
     if not valid:
         raise HTTPException(404)
-    # Acquire the class FK lock before the actor lock to match admin lock order.
-    db.execute(
-        select(Class.id).where(Class.id == data.class_id).with_for_update(read=True, key_share=True)
-    )
-    # Serialize retries with FOR NO KEY UPDATE (key_share=True, read=False in
-    # SQLAlchemy). Unlike FOR UPDATE it permits the FK KEY SHARE locks taken by
-    # audit_events -> users, avoiding a lock upgrade deadlock with admin requests.
-    db.execute(select(User.id).where(User.id == user.id).with_for_update(key_share=True))
     recent = db.scalar(
         select(LearningEvent.id)
         .where(

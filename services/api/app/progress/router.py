@@ -8,6 +8,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.auth.models import User
+from app.courses.locking import lock_reader
 from app.courses.models import Class, ClassMember, Course
 from app.db import get_db
 from app.deps import class_role, require_class_lecturer, require_class_member, require_user
@@ -100,6 +101,10 @@ def save_position(
         .where(MaterialVersion.id == data.version_id)
         .with_for_update(read=True)
     )
+    if material is not None:
+        # Hold the reader's access through commit (RV38, I1): removal, closure and
+        # deactivation wait for these locks, so the check below stays current.
+        lock_reader(db, user, material.class_id)
     if (
         material is None
         or version is None

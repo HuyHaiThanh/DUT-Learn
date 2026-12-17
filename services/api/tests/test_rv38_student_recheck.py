@@ -144,3 +144,83 @@ def test_attempt_time_is_taken_after_locks(tutor, test_engine):
         .order_by(PracticeAttempt.submitted_at, PracticeAttempt.id)
     ).all()
     assert [row.response for row in rows] == ["0", "1"]
+
+
+@pytest.mark.parametrize("operation", ["event", "position"])
+@pytest.mark.parametrize("loss, expected", [("removed", 404), ("closed", 404), ("inactive", 403)])
+def test_reading_writes_recheck_after_wait(tutor, test_engine, operation, loss, expected):
+    from app.progress import service as progress
+    from app.progress.models import ReadingPosition
+    from app.progress.router import PositionInput, save_position
+    from app.progress.schemas import EventInput
+
+    db = tutor.db
+    student_id, class_id = tutor.users[0].id, tutor.classes[0].id
+    material_id, version_id = tutor.materials[0].id, tutor.versions[0].id
+    tutor.versions[0].page_count = 3
+    db.commit()
+
+    def snapshot():
+        return (
+            set(db.scalars(select(LearningEvent.id))),
+            set(db.execute(select(ReadingPosition.user_id, ReadingPosition.material_id)).all()),
+        )
+
+    before = snapshot()
+    ready = Barrier(2)
+    pids: list[int] = []
+
+    def writer():
+        with Session(test_engine) as worker:
+            worker.execute(text("SET LOCAL lock_timeout = '10s'"))
+            pids.append(worker.scalar(text("SELECT pg_backend_pid()")))
+            actor = worker.get(User, student_id)
+            ready.wait(timeout=10)
+            try:
+                if operation == "event":
+                    progress.receive_event(
+                        worker,
+                        actor,
+                        EventInput(class_id=class_id, type="material_opened", ref_id=material_id),
+                    )
+                else:
+                    save_position(
+                        PositionInput(material_id=material_id, version_id=version_id, page_index=1),
+                        worker,
+                        actor,
+                    )
+            except HTTPException as error:
+                worker.rollback()
+                return error.status_code
+            pytest.fail("Reading write committed after access loss")
+
+    with Session(test_engine) as blocker, ThreadPoolExecutor(max_workers=1) as pool:
+        blocker.execute(text("SET LOCAL lock_timeout = '10s'"))
+        # Admin closure locks the class; deactivation the account. Hold the row the
+        # real admin write would hold, so the writer waits behind it.
+        if loss == "closed":
+            held = blocker.scalar(select(Class).where(Class.id == class_id).with_for_update())
+        else:
+            held = blocker.scalar(select(User).where(User.id == student_id).with_for_update())
+        job = pool.submit(writer)
+        try:
+            ready.wait(timeout=10)
+            wait_for_blocked(blocker, pids[0])
+            if loss == "inactive":
+                held.is_active = False
+            elif loss == "closed":
+                held.status = "closed"
+            else:
+                blocker.delete(
+                    blocker.scalar(
+                        select(ClassMember).where(
+                            ClassMember.class_id == class_id, ClassMember.user_id == student_id
+                        )
+                    )
+                )
+            blocker.commit()
+        finally:
+            blocker.rollback()
+        assert job.result(timeout=15) == expected
+    db.expire_all()
+    assert snapshot() == before
