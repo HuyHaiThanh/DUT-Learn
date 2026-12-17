@@ -218,6 +218,35 @@ it('lượt nộp chưa có kết quả giữ đáp án và key khi rời trang 
   expect(screen.getByText('Đã làm 1 lần')).toBeInTheDocument(); // The replay is not a second attempt.
 });
 
+it('câu tự luận đang viết dở còn nguyên khi rời trang rồi quay lại, chưa tính lượt', async () => {
+  const short = { ...student, kind: 'short' as const, options: null };
+  setup('student', [short]);
+  fireEvent.change(await screen.findByLabelText('Câu trả lời'), { target: { value: 'Con trỏ lưu địa chỉ' } });
+  cleanup(); // Navigating away unmounts the card before anything was sent.
+  const mock = setup('student', [short], () => response({ ...result, is_correct: null }));
+  const field = await screen.findByLabelText('Câu trả lời');
+  expect(field).toHaveValue('Con trỏ lưu địa chỉ');
+  expect(field).toBeEnabled(); // Still editable: nothing was submitted.
+  expect(screen.queryByText(/Lần nộp trước chưa nhận được kết quả/)).not.toBeInTheDocument();
+  expect(screen.getByText('Đã làm 0 lần')).toBeInTheDocument();
+  fireEvent.change(field, { target: { value: 'Con trỏ lưu địa chỉ ô nhớ' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Nộp' }));
+  await screen.findByText('Đã ghi nhận câu trả lời');
+  expect(JSON.parse(String(mock.mock.calls.find(([, init]) => init?.method)?.[1]?.body)).response).toBe('Con trỏ lưu địa chỉ ô nhớ');
+  expect(Object.keys(sessionStorage).filter(key => key.includes(':practice'))).toEqual([]);
+});
+
+it('Làm lại xóa câu trả lời đang viết đã lưu', async () => {
+  sessionStorage.setItem('dutlearn:draft:u1:practice-answer:q1', '1');
+  setup('student', [student], () => response(result));
+  expect(await screen.findByRole('radio', { name: '2' })).toBeChecked();
+  fireEvent.click(screen.getByRole('button', { name: 'Nộp' }));
+  await screen.findByText('Đúng');
+  fireEvent.click(screen.getByRole('button', { name: 'Làm lại' }));
+  expect(screen.getByRole('radio', { name: '2' })).not.toBeChecked();
+  expect(Object.keys(sessionStorage).filter(key => key.includes(':practice'))).toEqual([]);
+});
+
 it('lượt cũ thành công muộn không xóa key của lượt mới đang chờ', async () => {
   let finish!: (value: Response) => void;
   setup('student', [student], () => new Promise<Response>(resolve => { finish = resolve; }));

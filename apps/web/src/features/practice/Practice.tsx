@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { ConfirmAction } from '@/features/crud';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, apiFetch } from '@/api/client';
@@ -125,6 +125,8 @@ type PendingAttempt = { response: string; idempotency_key: string };
 // An attempt whose response never arrived keeps its key across navigation, so a retry after
 // coming back replays it instead of recording a second attempt (cleared on logout).
 const pendingKey = (userId: string, questionId: string) => `dutlearn:draft:${userId}:practice:${questionId}`;
+// An answer still being written (not yet sent) survives navigation too; it has no key.
+const answerKey = (userId: string, questionId: string) => `dutlearn:draft:${userId}:practice-answer:${questionId}`;
 function readPending(key: string): PendingAttempt | null {
   try {
     const value: unknown = JSON.parse(sessionStorage.getItem(key) ?? 'null');
@@ -135,8 +137,9 @@ function readPending(key: string): PendingAttempt | null {
 function StudentCard({ question, classId, userId }: { question: StudentQuestion; classId: string; userId: string }) {
   const client = useQueryClient();
   const storageKey = pendingKey(userId, question.id);
+  const unsentKey = answerKey(userId, question.id);
   const [restored] = useState(() => readPending(storageKey));
-  const [response, setResponse] = useState(restored?.response ?? '');
+  const [response, setResponse] = useState(() => restored?.response ?? sessionStorage.getItem(unsentKey) ?? '');
   const [count, setCount] = useState(question.my_attempts);
   const [result, setResult] = useState<AttemptResult | null>(null);
   const [locked, setLocked] = useState(restored !== null);
@@ -158,13 +161,19 @@ function StudentCard({ question, classId, userId }: { question: StudentQuestion;
     },
     onSettled: () => { pending.current = false; },
   });
+  useEffect(() => {
+    if (locked || result) return;
+    if (response) sessionStorage.setItem(unsentKey, response); else sessionStorage.removeItem(unsentKey);
+  }, [unsentKey, response, locked, result]);
   function submit() {
     if (pending.current || result || !response.trim()) return;
     pending.current = true;
+    // From here the pending attempt (answer + key) is what survives navigation.
+    sessionStorage.removeItem(unsentKey);
     if (!submission.current) { baseline.current = Math.max(count, question.my_attempts); submission.current = { response, idempotency_key: crypto.randomUUID() }; sessionStorage.setItem(storageKey, JSON.stringify(submission.current)); }
     setLocked(true); mutation.mutate(submission.current);
   }
-  function restart() { sessionStorage.removeItem(storageKey); setResumed(false); replay.current = false; submission.current = null; setResponse(''); setResult(null); setLocked(false); mutation.reset(); }
+  function restart() { sessionStorage.removeItem(storageKey); sessionStorage.removeItem(unsentKey); setResumed(false); replay.current = false; submission.current = null; setResponse(''); setResult(null); setLocked(false); mutation.reset(); }
   return <article className="practice-card">
     <div className="practice-labels"><StatusPill tone="sky" icon="clipboard">{question.kind === 'mcq' ? 'Trắc nghiệm' : 'Tự luận ngắn'}</StatusPill><p className="metadata" aria-live="polite">Đã làm {Math.max(count, question.my_attempts)} lần</p></div>{question.kind === 'short' && <div className="practice-prompt"><QuestionStem text={question.stem} /></div>}
     <form onSubmit={e => { e.preventDefault(); submit(); }} aria-label="Trả lời câu luyện tập">
