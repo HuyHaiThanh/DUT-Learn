@@ -207,7 +207,7 @@ it('lượt nộp chưa có kết quả giữ đáp án và key khi rời trang 
   await screen.findByRole('alert');
   const sent = JSON.parse(String(before.mock.calls.find(([, init]) => init?.method)?.[1]?.body));
   cleanup(); // Navigating away unmounts the card; the server may already have stored the attempt.
-  const after = setup('student', [student], () => response(result));
+  const after = setup('student', [{ ...student, my_attempts: 1 }], () => response(result)); // A was stored.
   expect(await screen.findByRole('radio', { name: '2' })).toBeChecked();
   expect(screen.getByRole('radio', { name: '2' })).toBeDisabled();
   expect(screen.getByText(/Lần nộp trước chưa nhận được kết quả/)).toBeInTheDocument();
@@ -215,6 +215,26 @@ it('lượt nộp chưa có kết quả giữ đáp án và key khi rời trang 
   await screen.findByText('Đúng');
   expect(JSON.parse(String(after.mock.calls.find(([, init]) => init?.method)?.[1]?.body))).toEqual(sent);
   expect(Object.keys(sessionStorage).filter(key => key.includes(':practice:'))).toEqual([]);
+  expect(screen.getByText('Đã làm 1 lần')).toBeInTheDocument(); // The replay is not a second attempt.
+});
+
+it('lượt cũ thành công muộn không xóa key của lượt mới đang chờ', async () => {
+  let finish!: (value: Response) => void;
+  setup('student', [student], () => new Promise<Response>(resolve => { finish = resolve; }));
+  fireEvent.click(await screen.findByRole('radio', { name: '2' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Nộp' }));
+  await waitFor(() => expect(finish).toBeTypeOf('function'));
+  cleanup();
+  setup('student', [student], () => { throw new TypeError('Failed to fetch'); });
+  fireEvent.click(await screen.findByRole('button', { name: 'Làm lại' }));
+  fireEvent.click(screen.getByRole('radio', { name: '1' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Nộp' }));
+  await screen.findByRole('alert');
+  const pending = sessionStorage.getItem('dutlearn:draft:u1:practice:q1');
+  expect(JSON.parse(pending ?? 'null')?.response).toBe('0');
+  finish(response(result));
+  await new Promise(resolve => setTimeout(resolve, 0));
+  expect(sessionStorage.getItem('dutlearn:draft:u1:practice:q1')).toBe(pending);
 });
 
 it('Làm lại trên lượt khôi phục bỏ key cũ', async () => {

@@ -138,12 +138,20 @@ function StudentCard({ question, classId, userId }: { question: StudentQuestion;
   const [locked, setLocked] = useState(restored !== null);
   const submission = useRef<PendingAttempt | null>(restored);
   const [resumed, setResumed] = useState(restored !== null);
+  // A replayed attempt may already be counted on the server; take the count from it.
+  const replay = useRef(restored !== null);
   const baseline = useRef(question.my_attempts);
   const pending = useRef(false);
   const id = useId();
   const mutation = useMutation({
     mutationFn: (body: { response: string; idempotency_key: string }) => apiFetch<AttemptResult>(`/practice/${question.id}/attempts`, { method: 'POST', body: JSON.stringify(body) }),
-    onSuccess: data => { sessionStorage.removeItem(storageKey); setResumed(false); void client.invalidateQueries({ queryKey: ['progress', classId] }); setResult(data); setCount(n => Math.max(n, question.my_attempts, baseline.current + 1)); },
+    onSuccess: (data, sent) => {
+      // A late success of an older attempt must not drop the key of a newer pending one.
+      if (readPending(storageKey)?.idempotency_key === sent.idempotency_key) sessionStorage.removeItem(storageKey);
+      setResumed(false); void client.invalidateQueries({ queryKey: ['progress', classId] }); setResult(data);
+      if (replay.current) { replay.current = false; void client.invalidateQueries({ queryKey: ['practice', classId] }); setCount(n => Math.max(n, question.my_attempts)); }
+      else setCount(n => Math.max(n, question.my_attempts, baseline.current + 1));
+    },
     onSettled: () => { pending.current = false; },
   });
   function submit() {
@@ -152,7 +160,7 @@ function StudentCard({ question, classId, userId }: { question: StudentQuestion;
     if (!submission.current) { baseline.current = Math.max(count, question.my_attempts); submission.current = { response, idempotency_key: crypto.randomUUID() }; sessionStorage.setItem(storageKey, JSON.stringify(submission.current)); }
     setLocked(true); mutation.mutate(submission.current);
   }
-  function restart() { sessionStorage.removeItem(storageKey); setResumed(false); submission.current = null; setResponse(''); setResult(null); setLocked(false); mutation.reset(); }
+  function restart() { sessionStorage.removeItem(storageKey); setResumed(false); replay.current = false; submission.current = null; setResponse(''); setResult(null); setLocked(false); mutation.reset(); }
   return <article className="practice-card">
     <div className="practice-labels"><StatusPill tone="sky" icon="clipboard">{question.kind === 'mcq' ? 'Trắc nghiệm' : 'Tự luận ngắn'}</StatusPill><p className="metadata" aria-live="polite">Đã làm {Math.max(count, question.my_attempts)} lần</p></div>{question.kind === 'short' && <div className="practice-prompt"><QuestionStem text={question.stem} /></div>}
     <form onSubmit={e => { e.preventDefault(); submit(); }} aria-label="Trả lời câu luyện tập">
