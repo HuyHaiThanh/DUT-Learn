@@ -99,8 +99,19 @@ def test_unfenced(code):
 )
 def test_inline_restricted(code):
     result = enforce_hint(f"Hãy tự thử `{code}` [1].")
-    assert result.text == "Hãy tự thử `…` [1]."
+    assert result.text == f"Hãy tự thử `…` [1].\n{REMOVED}"
     assert result.actions == ["inline_code"]
+
+
+def test_inline_note_once_and_after_step_cut():
+    hints = "\n".join(f"Gợi ý {n}: thử `printf(\"{n}\");` [1]." for n in range(1, 5))
+    result = enforce_hint(hints)
+    assert result.text.count(REMOVED) == 1 and result.text.endswith(REMOVED)
+    assert "Gợi ý 4" not in result.text and "printf" not in result.text
+    fenced = enforce_hint("Gợi ý 1: thử `printf(\"a\");`.\n```c\nint main(){}\n```")
+    assert fenced.text.count(REMOVED) == 1
+    only_code = enforce_hint("`printf(\"a\");`")
+    assert only_code.actions[-1] == "emptied"
 
 
 @pytest.mark.parametrize(

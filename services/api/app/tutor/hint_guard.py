@@ -193,6 +193,10 @@ def enforce_hint(text: str) -> HintGuardResult:
             text = "\n".join(lines)
             actions.append("too_many_steps")
 
+    # A bare `…` does not tell the student that code was hidden on purpose: say it once,
+    # after the step cut so the note is never trimmed away.
+    if inline_changed and REMOVED not in text:
+        text = f"{text.rstrip()}\n{REMOVED}"
     if actions:
         text = re.sub(r"\n(?:[ \t]*\n){2,}", "\n\n", text).strip()
     remainder = text.replace(REMOVED, "")
