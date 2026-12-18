@@ -511,3 +511,13 @@ it('trang tự đặt focus trong nội dung chính thì giữ nguyên sau đi�
   await waitFor(() => expect(screen.getByLabelText('Đường dẫn')).toHaveTextContent('/giang-day'));
   expect(keep).toHaveFocus();
 });
+it('tiêu đề tab theo tiêu đề trang đang hiện', async () => {
+  vi.stubGlobal('fetch', mockApi()); mount('/khong-co');
+  await waitFor(() => expect(document.title).toBe('Không tìm thấy trang — DUTLearn'));
+  cleanup(); mount('/login');
+  await waitFor(() => expect(document.title).toBe('Đăng nhập — DUTLearn'));
+  cleanup(); mount('/hoc');
+  const heading = await screen.findByRole('heading', { level: 1 });
+  await waitFor(() => expect(heading.textContent?.trim()).not.toBe(''));
+  await waitFor(() => expect(document.title).toBe(`${heading.textContent!.replace(/\s+/g, ' ').trim()} — DUTLearn`));
+});

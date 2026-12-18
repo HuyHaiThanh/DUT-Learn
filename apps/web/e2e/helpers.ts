@@ -58,6 +58,7 @@ export async function reader(page: Page, item: { classId: string; title: string;
   await page.getByRole('link', { name: new RegExp(item.title) }).click();
   await expect(page).toHaveURL(new RegExp(`/doc/${item.versionId}\\?page=1`));
   await expect(page.getByRole('heading', { name: item.title, exact: true })).toBeVisible();
+  await expect(page).toHaveTitle(`${item.title} — DUTLearn`); // RV43
   await assistant(page);
 }
 

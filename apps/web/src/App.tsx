@@ -93,6 +93,26 @@ function NotFound() {
   const me = useMe();
   return <main className="standalone-page"><Brand /><div className="state-panel"><p className="metadata">404</p><h1>Không tìm thấy trang</h1><p>Đường dẫn này không tồn tại hoặc đã được thay đổi.</p><Button asChild><Link to={me.data ? homePath(me.data) : '/'}>Về trang chủ</Link></Button></div></main>;
 }
+/**
+ * Names the browser tab after the visible page's h1 ("<h1> — DUTLearn", WCAG 2.4.2), following the
+ * heading as data loads; the landing page sets its own title.
+ */
+function PageTitle() {
+  useEffect(() => {
+    const update = () => {
+      if (document.getElementById('landing-main')) return;
+      const heading = document.querySelector('main h1')?.textContent?.replace(/\s+/g, ' ').trim();
+      const title = heading ? `${heading} — DUTLearn` : 'DUTLearn';
+      if (document.title !== title) document.title = title;
+    };
+    update();
+    const observer = new MutationObserver(update);
+    observer.observe(document.body, { subtree: true, childList: true, characterData: true });
+    return () => observer.disconnect();
+  }, []);
+  return null;
+}
+
 export function App() {
-  return <Routes><Route path="/" element={<Landing />} /><Route path="/login" element={<Login />} /><Route element={<Shell />}><Route path="/hoc" element={<Classes role="student" />} /><Route path="/giang-day" element={<Classes role="lecturer" />} /><Route path="/quan-tri" element={<AdminLayout />}><Route index element={<Navigate to="nguoi-dung" replace />} /><Route path="nguoi-dung" element={<Users />} /><Route path="hoc-phan" element={<Courses />} /><Route path="lop-hoc-phan" element={<AdminClasses />} /><Route path="lop-hoc-phan/:classId" element={<Members />} /></Route><Route path="/lop/:classId" element={<ClassLayout />}><Route index element={<ClassPage />} /><Route path="bai-tap/*" element={<Assignments />} /><Route path="luyen-tap/*" element={<Practice />} /><Route path="tien-do" element={<Progress />} /></Route><Route path="/doc/:versionId" element={<Reader />} /></Route><Route path="*" element={<NotFound />} /></Routes>;
+  return <><PageTitle /><Routes><Route path="/" element={<Landing />} /><Route path="/login" element={<Login />} /><Route element={<Shell />}><Route path="/hoc" element={<Classes role="student" />} /><Route path="/giang-day" element={<Classes role="lecturer" />} /><Route path="/quan-tri" element={<AdminLayout />}><Route index element={<Navigate to="nguoi-dung" replace />} /><Route path="nguoi-dung" element={<Users />} /><Route path="hoc-phan" element={<Courses />} /><Route path="lop-hoc-phan" element={<AdminClasses />} /><Route path="lop-hoc-phan/:classId" element={<Members />} /></Route><Route path="/lop/:classId" element={<ClassLayout />}><Route index element={<ClassPage />} /><Route path="bai-tap/*" element={<Assignments />} /><Route path="luyen-tap/*" element={<Practice />} /><Route path="tien-do" element={<Progress />} /></Route><Route path="/doc/:versionId" element={<Reader />} /></Route><Route path="*" element={<NotFound />} /></Routes></>;
 }
