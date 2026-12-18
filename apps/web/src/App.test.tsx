@@ -1,3 +1,4 @@
+import { StrictMode } from 'react';
 import { act, cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider, focusManager } from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router-dom';
@@ -517,7 +518,18 @@ it('tiêu đề tab theo tiêu đề trang đang hiện', async () => {
   cleanup(); mount('/login');
   await waitFor(() => expect(document.title).toBe('Đăng nhập — DUTLearn'));
   cleanup(); mount('/hoc');
-  const heading = await screen.findByRole('heading', { level: 1 });
-  await waitFor(() => expect(heading.textContent?.trim()).not.toBe(''));
-  await waitFor(() => expect(document.title).toBe(`${heading.textContent!.replace(/\s+/g, ' ').trim()} — DUTLearn`));
+  // The greeting heading is not a page name; the student home is named "Học tập".
+  expect(await screen.findByRole('heading', { level: 1, name: 'Chào An' })).toBeInTheDocument();
+  await waitFor(() => expect(document.title).toBe('Học tập — DUTLearn'));
+  cleanup(); mount('/lop/c1');
+  await screen.findByRole('heading', { level: 2, name: 'Bài học' });
+  await waitFor(() => expect(document.title).toBe('Bài học · Kỹ thuật lập trình — DUTLearn'));
+});
+it('StrictMode (bản dev) cũng không giành focus ở lần tải đầu', async () => {
+  vi.stubGlobal('fetch', mockApi());
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData(['me'], student); // As right after logging in: the shell renders main at once.
+  render(<StrictMode><QueryClientProvider client={client}><MemoryRouter initialEntries={['/hoc']}><App /></MemoryRouter></QueryClientProvider></StrictMode>);
+  await screen.findByRole('heading', { level: 1, name: 'Chào An' });
+  expect(document.body).toHaveFocus();
 });

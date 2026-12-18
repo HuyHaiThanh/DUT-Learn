@@ -76,7 +76,7 @@ export function ClassPage() {
   const lessons = data.lessons.filter(l => lecturer || l.is_published);
   return <div className="lesson-page">
     <section aria-labelledby="lessons-heading" aria-busy={move.isPending}>
-      <div className="admin-heading"><h2 id="lessons-heading" className="section-title">Bài học</h2>{lecturer && <TitleDialog classId={classId} disabled={move.isPending} />}</div>
+      <div className="admin-heading"><h2 id="lessons-heading" className="section-title" data-page-title="">Bài học</h2>{lecturer && <TitleDialog classId={classId} disabled={move.isPending} />}</div>
       <LessonError error={move.error} />
       <MaterialError error={materials.error} />
       {materials.isError && <Button variant="outline" onClick={() => void materials.refetch()}>Thử tải lại học liệu</Button>}

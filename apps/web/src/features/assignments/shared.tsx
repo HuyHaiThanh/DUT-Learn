@@ -26,7 +26,7 @@ export function AssignmentStatus({ item }: { item: Assignment }) {
 }
 export const request = <T,>(path: string, body?: unknown, method = 'POST') => apiFetch<T>(path, { method, body: body === undefined ? undefined : JSON.stringify(body) });
 export function date(value: string | null) {
-  if (!value) return 'Không có hạn nộp';
+  if (!value) return 'không có';
   return formatDateTime(value);
 }
 export function localDate(value: string | null) {

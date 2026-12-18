@@ -53,7 +53,7 @@ export function Classes({ role }: { role: ClassRole }) {
   const terms = [...new Set(rows.map(c => c.term))];
   const givenName = greetingName(me.full_name);
   return <>
-    <PageBand title={role === 'student' ? `Chào ${givenName}` : 'Lớp phụ trách'} meta={terms.length > 0 ? terms.map(formatTerm).join(' · ') : undefined} aside={role === 'student' ? <ContinueReadingSection userId={me.id} /> : undefined} />
+    <PageBand title={role === 'student' ? `Chào ${givenName}` : 'Lớp phụ trách'} pageTitle={role === 'student' ? 'Học tập' : 'Giảng dạy'} meta={terms.length > 0 ? terms.map(formatTerm).join(' · ') : undefined} aside={role === 'student' ? <ContinueReadingSection userId={me.id} /> : undefined} />
     <div className={`page-body${role === 'student' ? ' dashboard-grid' : ''}`}><div>
     {role === 'student' && !classes.isError && <section className="dashboard-tasks" aria-labelledby="tasks-heading"><h2 id="tasks-heading" className="section-title">Việc cần làm</h2>
       {assignments.some(q => isUnauthorized(q.error)) && <LoginRedirect />}

@@ -34,5 +34,5 @@ export function Progress() {
   const lecturer = classroom.role === 'lecturer';
   const query = useQuery({ queryKey: ['progress', classroom.id, classroom.role], queryFn: () => apiFetch<ProgressData | StudentProgress[]>(`/classes/${classroom.id}/progress${lecturer ? '' : '/me'}`, { cache: 'no-store' }), retry: false });
   if (isUnauthorized(query.error)) return <LoginRedirect />;
-  return <section className="progress-page"><h2 className="section-title">Tiến độ</h2>{query.isPending ? <p role="status" className="state-panel loading-state"><span className="spinner" aria-hidden="true" />Đang tải tiến độ…</p> : query.isError ? <RetryError retry={() => void query.refetch()} /> : Array.isArray(query.data) ? <LecturerView rows={query.data} /> : <StudentView data={query.data} />}<p className="progress-note">{note}</p></section>;
+  return <section className="progress-page"><h2 className="section-title" data-page-title="">Tiến độ</h2>{query.isPending ? <p role="status" className="state-panel loading-state"><span className="spinner" aria-hidden="true" />Đang tải tiến độ…</p> : query.isError ? <RetryError retry={() => void query.refetch()} /> : Array.isArray(query.data) ? <LecturerView rows={query.data} /> : <StudentView data={query.data} />}<p className="progress-note">{note}</p></section>;
 }

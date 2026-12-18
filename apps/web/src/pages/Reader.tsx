@@ -239,7 +239,7 @@ export function Reader() {
   return <div className="reader-page">
     <header className="reader-topbar">
       <Link className="reader-back" to={backTo} aria-label="Về lớp">D</Link>
-      <div className="reader-title"><p>{context.data?.course_name}</p><h1>{context.data?.material_title || 'Trình đọc học liệu'}</h1></div>
+      <div className="reader-title"><p>{context.data?.course_name && <Link className="reader-course" to={backTo}>← {context.data.course_name}</Link>}</p><h1>{context.data?.material_title || 'Trình đọc học liệu'}</h1></div>
       <div className="reader-toolbar" aria-label="Điều khiển tài liệu">
         <div className="reader-view-modes" role="group" aria-label="Định dạng tài liệu"><button disabled={!isPdf} aria-pressed={viewMode === 'pdf'} onClick={() => setMode('pdf')}>PDF</button><button aria-pressed={viewMode === 'text'} onClick={() => setMode('text')}>Văn bản</button></div>
         <div className="reader-pagination"><button aria-label="Trang trước" disabled={page <= 1} onClick={() => navigate(page - 1)}>‹</button>

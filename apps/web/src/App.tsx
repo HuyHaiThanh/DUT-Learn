@@ -36,9 +36,12 @@ function useRouteFocus() {
   const type = useNavigationType();
   const navigationType = useRef(type);
   navigationType.current = type;
-  const first = useRef(true);
+  // The path the shell last handled: the first render is skipped, and StrictMode's second effect
+  // run in development sees the same path, so dev and production behave alike.
+  const handled = useRef(pathname);
   useEffect(() => {
-    if (first.current) { first.current = false; return; }
+    if (handled.current === pathname) return;
+    handled.current = pathname;
     const main = document.getElementById('main-content');
     if (!main) return;
     if (navigationType.current !== 'POP') window.scrollTo(0, 0);
@@ -101,8 +104,13 @@ function PageTitle() {
   useEffect(() => {
     const update = () => {
       if (document.getElementById('landing-main')) return;
-      const heading = document.querySelector('main h1')?.textContent?.replace(/\s+/g, ' ').trim();
-      const title = heading ? `${heading} — DUTLearn` : 'DUTLearn';
+      // Most specific first: "Bài tập · Kỹ thuật lập trình". A heading names itself unless its
+      // data-page-title gives a better tab name (the student home's greeting, for example).
+      const text = (e: Element) => (e.getAttribute('data-page-title') || e.textContent || '').replace(/\s+/g, ' ').trim();
+      const marked = [...document.querySelectorAll('main [data-page-title]')].map(text).filter(Boolean).reverse();
+      const heading = document.querySelector('main h1');
+      const parts = marked.length ? marked : heading ? [text(heading)].filter(Boolean) : [];
+      const title = parts.length ? `${parts.join(' · ')} — DUTLearn` : 'DUTLearn';
       if (document.title !== title) document.title = title;
     };
     update();
