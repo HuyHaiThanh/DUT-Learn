@@ -332,6 +332,32 @@ def test_material_history_includes_older_revoked_versions(db_client, material_db
     assert db_client.delete(f"/api/materials/{mid}", headers=CSRF).status_code == 409
 
 
+def test_lecturer_listing_page_count_is_the_published_version(db_client, material_db):
+    result = create(db_client, material_db)
+    mid = result["material"]["id"]
+
+    def listed():
+        listing = db_client.get(f"/api/classes/{class_id(material_db)}/materials")
+        assert listing.status_code == 200
+        return next(m for m in listing.json() if m["id"] == mid)
+
+    material_db.get(MaterialVersion, UUID(result["version"]["id"])).page_count = 9
+    material_db.commit()
+    assert listed()["page_count"] is None  # nothing published yet
+    publish(material_db, result)
+    added = db_client.post(
+        f"/api/materials/{mid}/versions", headers=CSRF, files={"file": ("new.pdf", PDF)}
+    )
+    assert added.status_code == 201
+    newer = material_db.get(MaterialVersion, UUID(added.json()["version"]["id"]))
+    newer.status, newer.page_count = "ready", 30
+    newer.quality_report = {"page_count": 30}
+    material_db.commit()
+    item = listed()
+    assert item["page_count"] == 4
+    assert item["quality_report"]["page_count"] == 30
+
+
 @pytest.mark.parametrize("edge", ["material_id", "version_id"])
 def test_delete_reading_position_edges_and_keep_polymorphic_history(db_client, material_db, edge):
     from app.idempotency import IdempotencyKey

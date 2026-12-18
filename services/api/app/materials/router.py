@@ -148,6 +148,8 @@ def list_materials(
             versions = by_material.get(material.id, [])
             item = material_view(db, material, versions)
             item.versions = [VersionSummary.model_validate(version) for version in versions]
+            active = next((v for v in versions if v.id == material.active_version_id), None)
+            item.page_count = active.page_count if active is not None else None
             latest = versions[-1] if versions else None
             if latest is not None and latest.quality_report is not None:
                 report = latest.quality_report

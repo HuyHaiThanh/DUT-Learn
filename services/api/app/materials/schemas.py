@@ -49,6 +49,8 @@ class LecturerMaterial(BaseModel):
     source_note: str | None
     license_note: str | None
     versions: list[VersionSummary] = []
+    # Pages of the published (active) version, which AI question drafts are made from.
+    page_count: int | None = None
     quality_report: dict[str, Any] | None = None
     has_published_versions: bool = False
 

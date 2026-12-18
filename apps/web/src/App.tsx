@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
+import { Link, NavLink, Navigate, Outlet, Route, Routes, matchPath, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { apiFetch } from '@/api/client';
 import { errorBlocks, useRefusalWatch } from '@/api/stale';
 import { homePath, isUnauthorized, useMe } from '@/features/auth';
@@ -60,7 +60,8 @@ function Shell() {
   const userTrigger = useRef<HTMLButtonElement>(null);
   const client = useQueryClient();
   const navigate = useNavigate();
-  const reader = useLocation().pathname.startsWith('/doc/');
+  const { pathname } = useLocation();
+  const reader = pathname.startsWith('/doc/');
   const logout = useMutation({
     mutationFn: () => apiFetch('/auth/logout', { method: 'POST' }),
     onSuccess: async () => { await client.cancelQueries(); client.clear(); Object.keys(sessionStorage).filter(key => key.startsWith('dutlearn:draft:')).forEach(key => sessionStorage.removeItem(key)); navigate('/login', { replace: true }); },
@@ -77,6 +78,11 @@ function Shell() {
   if (!user) return <main className="standalone-page"><h1>Không thể tải tài khoản</h1><RetryError retry={() => void me.refetch()} /></main>;
   const student = user.classes.some(c => c.role === 'student');
   const lecturer = user.classes.some(c => c.role === 'lecturer');
+  // A class page belongs to the section of the user's role in that class: it marks "Học tập" or
+  // "Giảng dạy" as the current section (not the current page) so the top bar still says where you are.
+  const classId = matchPath('/lop/:classId/*', pathname)?.params.classId;
+  const classRole = user.classes.find(c => c.class_id === classId)?.role;
+  const current = (to: string, role: 'student' | 'lecturer') => pathname === to || pathname.startsWith(`${to}/`) ? 'page' as const : classRole === role ? 'true' as const : undefined;
   // First and last word that start with a letter: "Quản trị viên (demo)" is "QV", not "Q(".
   const words = user.full_name.trim().split(/\s+/).filter(word => /^\p{L}/u.test(word));
   const initials = (words.length ? words.filter((_, i) => i === 0 || i === words.length - 1).map(word => word[0]).join('') : user.full_name.trim().slice(0, 1)).toUpperCase();
@@ -85,8 +91,8 @@ function Shell() {
     {!reader && <header className="topbar"><Link to={homePath(user)} className="brand-link"><Brand /></Link>
       <button type="button" className="mobile-toggle" aria-label="Menu" aria-expanded={open} aria-controls="main-nav" onClick={() => setOpen(!open)}><Icon name="menu" /></button>
       <nav id="main-nav" className="main-nav" data-open={open} aria-label="Điều hướng chính" onKeyDown={e => { if (e.key === 'Escape') { setOpen(false); document.querySelector<HTMLButtonElement>('.mobile-toggle')?.focus(); } }}>
-        {student && <NavLink className="nav-link" to="/hoc" onClick={() => setOpen(false)}>Học tập</NavLink>}
-        {lecturer && <NavLink className="nav-link" to="/giang-day" onClick={() => setOpen(false)}>Giảng dạy</NavLink>}
+        {student && <Link className="nav-link" to="/hoc" aria-current={current('/hoc', 'student')} onClick={() => setOpen(false)}>Học tập</Link>}
+        {lecturer && <Link className="nav-link" to="/giang-day" aria-current={current('/giang-day', 'lecturer')} onClick={() => setOpen(false)}>Giảng dạy</Link>}
         {user.system_role === 'admin' && <NavLink className="nav-link" to="/quan-tri" onClick={() => setOpen(false)}>Quản trị</NavLink>}
       </nav>
       <div className="user-menu"><DropdownMenu><DropdownMenuTrigger asChild><Button ref={userTrigger} variant="outline" className="user-trigger" aria-haspopup="menu"><span className="user-initials" aria-hidden="true">{initials}</span><span className="user-name">{user.full_name}</span><Chevron down /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" onCloseAutoFocus={e => { if (passwordOpen) e.preventDefault(); }}><p className="break-all px-3 py-2 text-sm text-muted-foreground">{user.email}</p><DropdownMenuItem onSelect={() => setPasswordOpen(true)}>Đổi mật khẩu</DropdownMenuItem><DropdownMenuItem disabled={logout.isPending} onSelect={() => logout.mutate()}>{logout.isPending ? 'Đang đăng xuất…' : 'Đăng xuất'}</DropdownMenuItem></DropdownMenuContent></DropdownMenu></div>

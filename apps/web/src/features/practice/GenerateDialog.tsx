@@ -32,7 +32,9 @@ export function GenerateDialog({ classId }: { classId: string }) {
   const id = useId();
   const materials = useMaterials(classId, 'lecturer');
   const published = (materials.isError ? undefined : materials.data)?.filter(m => m.active_version_id) ?? [];
-  const selected = published.find(m => m.id === materialId)?.id ?? published[0]?.id ?? '';
+  const material = published.find(m => m.id === materialId) ?? published[0];
+  const selected = material?.id ?? '';
+  const pages = material?.page_count ?? null;
   const client = useQueryClient();
   const mutation = useMutation({
     mutationFn: () => apiFetch<GenerateResult>(`/classes/${classId}/practice/generate`, {
@@ -46,7 +48,14 @@ export function GenerateDialog({ classId }: { classId: string }) {
     },
     onSettled: () => { pending.current = false; },
   });
-  const valid = [pageFrom, pageTo, count].every(Number.isInteger) && pageFrom >= 1 && pageTo >= pageFrom && pageTo - pageFrom <= 29 && count >= 1 && count <= 5;
+  // Say why "Tạo câu nháp" is off instead of leaving a greyed-out button.
+  const problem = ![pageFrom, pageTo, count].every(Number.isInteger) ? 'Nhập đủ số trang và số câu.'
+    : pageFrom < 1 ? 'Trang bắt đầu từ 1.'
+    : pages !== null && pageFrom > pages ? `Học liệu chỉ có ${pages} trang.`
+    : pageTo < pageFrom ? '"Đến trang" phải không nhỏ hơn "Từ trang".'
+    : pageTo - pageFrom > 29 ? 'Mỗi lần chọn tối đa 30 trang.'
+    : count < 1 || count > 5 ? 'Số câu từ 1 đến 5.' : '';
+  const valid = !problem;
   return <div className="practice-generate">
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Trigger asChild><Button variant="outline" className="practice-ai">AI đề xuất câu hỏi</Button></Dialog.Trigger>
@@ -59,7 +68,9 @@ export function GenerateDialog({ classId }: { classId: string }) {
             {materials.isPending ? <p role="status">Đang tải học liệu…</p> : !materials.isError && !published.length && <p>Lớp chưa có học liệu đã công bố.</p>}
             <MaterialError error={materials.error} />
             {materials.isError && <Button type="button" variant="outline" onClick={() => void materials.refetch()}>Thử tải lại học liệu</Button>}
-            <div className="practice-page-range">{([{ name: 'Từ trang', key: 'from', value: pageFrom, change: setPageFrom, min: 1, max: undefined }, { name: 'Đến trang', key: 'to', value: pageTo, change: setPageTo, min: pageFrom, max: pageFrom + 29 }, { name: 'Số câu', key: 'count', value: count, change: setCount, min: 1, max: 5 }]).map(field => <div className="form-field" key={field.key}><Label htmlFor={`${id}-${field.key}`}>{field.name}</Label><Input id={`${id}-${field.key}`} type="number" required step={1} min={field.min} max={field.max} value={Number.isNaN(field.value) ? '' : field.value} onChange={e => field.change(e.target.valueAsNumber)} /></div>)}</div>
+            <div className="practice-page-range">{([{ name: 'Từ trang', key: 'from', value: pageFrom, change: setPageFrom, min: 1, max: pages ?? undefined }, { name: 'Đến trang', key: 'to', value: pageTo, change: setPageTo, min: pageFrom, max: pages === null ? pageFrom + 29 : Math.min(pageFrom + 29, pages) }, { name: 'Số câu', key: 'count', value: count, change: setCount, min: 1, max: 5 }]).map(field => <div className="form-field" key={field.key}><Label htmlFor={`${id}-${field.key}`}>{field.name}</Label><Input id={`${id}-${field.key}`} type="number" required step={1} min={field.min} max={field.max} value={Number.isNaN(field.value) ? '' : field.value} onChange={e => field.change(e.target.valueAsNumber)} aria-describedby={field.key === 'count' ? undefined : `${id}-range`} /></div>)}</div>
+            <p id={`${id}-range`} className="metadata">{pages !== null ? `Học liệu có ${pages} trang. ` : ''}Mỗi lần chọn tối đa 30 trang; nên bỏ qua trang bìa và mục lục.</p>
+            {problem && <p className="form-error" role="status">{problem}</p>}
           </fieldset>
           <p className="metadata">AI soạn câu nháp từ học liệu. Sinh viên chỉ thấy câu sau khi bạn kiểm tra, duyệt và công bố.</p>
           {mutation.isPending && <p aria-live="polite">Đang soạn câu hỏi… có thể mất đến một phút</p>}

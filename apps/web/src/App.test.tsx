@@ -1,5 +1,5 @@
 import { StrictMode } from 'react';
-import { act, cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider, focusManager } from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -98,6 +98,18 @@ it('hiển thị hai điều hướng khi có hai vai trò', async () => {
   vi.stubGlobal('fetch', mockApi({ ...student, classes: [...student.classes, { class_id: 'c2', role: 'lecturer' }] })); mount();
   expect(await screen.findByRole('link', { name: 'Giảng dạy' })).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Học tập' })).toBeInTheDocument();
+});
+it.each([
+  ['/hoc', 'page', null],
+  ['/lop/c1', 'true', null],
+  ['/lop/c1/bai-tap', 'true', null],
+  ['/lop/c2', null, 'true'],
+  ['/giang-day', null, 'page'],
+])('the top bar marks the section of the user role in the class at %s', async (path, study, teach) => {
+  vi.stubGlobal('fetch', mockApi({ ...student, classes: [...student.classes, { class_id: 'c2', role: 'lecturer' }] })); mount(path);
+  const nav = await screen.findByRole('navigation', { name: 'Điều hướng chính' });
+  const check = (name: string, value: string | null) => { const link = within(nav).getByRole('link', { name }); if (value) expect(link).toHaveAttribute('aria-current', value); else expect(link).not.toHaveAttribute('aria-current'); };
+  check('Học tập', study); check('Giảng dạy', teach);
 });
 it('lọc đúng vai trò và trạng thái sinh viên', async () => {
   // /classes is authoritative for membership (server-side); the page filters role and status.

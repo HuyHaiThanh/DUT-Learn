@@ -18,7 +18,7 @@ function setup(role: 'student' | 'lecturer', items: StudentQuestion[] | Lecturer
 }
 afterEach(() => { vi.unstubAllGlobals(); sessionStorage.clear(); });
 
-function setupGeneration(write: () => Response | Promise<Response>, materials = [{ id: 'm1', title: 'Học liệu một', active_version_id: 'v1' }]) {
+function setupGeneration(write: () => Response | Promise<Response>, materials: { id: string; title: string; active_version_id: string; page_count?: number }[] = [{ id: 'm1', title: 'Học liệu một', active_version_id: 'v1' }]) {
   const mock = vi.fn(async (path: string, init: RequestInit = {}) => {
     if (init.method) return write();
     return response(path.endsWith('/materials') ? materials : []);
@@ -48,6 +48,24 @@ it('AI gửi số nguyên, khóa nút chờ, nạp lại danh sách và báo s�
   expect(await screen.findByText('Đã tạo 2 câu nháp. Bỏ qua 1 đoạn không tạo được câu hợp lệ.')).toBeInTheDocument();
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   expect(mock.mock.calls.filter(([path, init]) => path.includes('/practice?') && !init?.method).length).toBeGreaterThan(1);
+});
+
+it('the AI dialog shows the page count and says why it cannot create drafts', async () => {
+  const mock = setupGeneration(() => response({}), [{ id: 'm1', title: 'Học liệu một', active_version_id: 'v1', page_count: 12 }]);
+  await screen.findByRole('option', { name: 'Học liệu một' });
+  expect(screen.getByText(/^Học liệu có 12 trang\./)).toBeInTheDocument();
+  expect(screen.getByLabelText('Từ trang')).toHaveAccessibleDescription(/Học liệu có 12 trang/);
+  const create = screen.getByRole('button', { name: 'Tạo câu nháp' });
+  expect(create).toBeEnabled();
+  for (const [from, to, reason] of [[13, 13, 'Học liệu chỉ có 12 trang.'], [5, 4, '"Đến trang" phải không nhỏ hơn "Từ trang".'], [1, 31, 'Mỗi lần chọn tối đa 30 trang.']] as const) {
+    fireEvent.change(screen.getByLabelText('Từ trang'), { target: { value: String(from) } });
+    fireEvent.change(screen.getByLabelText('Đến trang'), { target: { value: String(to) } });
+    expect(screen.getByText(reason)).toBeInTheDocument();
+    expect(create).toBeDisabled();
+  }
+  fireEvent.change(screen.getByLabelText('Số câu'), { target: { value: '' } });
+  expect(screen.getByText('Nhập đủ số trang và số câu.')).toBeInTheDocument();
+  expect(mock.mock.calls.some(([, init]) => init?.method)).toBe(false);
 });
 
 it('Esc đóng hộp thoại trong lúc chờ, request vẫn cập nhật danh sách', async () => {
