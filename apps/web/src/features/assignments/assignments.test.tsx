@@ -501,3 +501,14 @@ it('danh sách bài nộp đang giữ sau lỗi máy chủ bị ẩn khi một y
   await act(async () => { await apiFetch('/refused', { method: 'POST' }).catch(() => undefined); });
   await waitFor(() => expect(screen.queryByRole('button', { name: 'Nguyễn An' })).not.toBeInTheDocument());
 });
+it('bài đã quá hạn: hiện "Đã quá hạn" và báo sinh viên lần nộp sẽ bị ghi muộn', async () => {
+  setup({ assignment: { ...item, due_at: '2020-01-01T00:00:00Z' } });
+  expect(await screen.findByText('Đã quá hạn')).toBeInTheDocument();
+  expect(screen.getByText('Bạn vẫn nộp được; lần nộp sau hạn được ghi là nộp muộn.')).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: '← Bài tập' })).toBeInTheDocument();
+});
+it('giảng viên thấy "Đã quá hạn" nhưng không có lời nhắn cho sinh viên', async () => {
+  setup({ role: 'lecturer', assignment: { ...item, due_at: '2020-01-01T00:00:00Z' } });
+  expect(await screen.findByText('Đã quá hạn')).toBeInTheDocument();
+  expect(screen.queryByText(/lần nộp sau hạn/)).not.toBeInTheDocument();
+});

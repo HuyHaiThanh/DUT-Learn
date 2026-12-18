@@ -533,3 +533,8 @@ it('StrictMode (bản dev) cũng không giành focus ở lần tải đầu', as
   await screen.findByRole('heading', { level: 1, name: 'Chào An' });
   expect(document.body).toHaveFocus();
 });
+it('chữ viết tắt trên nút tài khoản chỉ lấy từ bắt đầu bằng chữ cái', async () => {
+  vi.stubGlobal('fetch', mockApi({ ...student, full_name: 'Quản trị viên (demo)' })); mount('/hoc');
+  const trigger = await screen.findByRole('button', { name: 'Quản trị viên (demo)' });
+  expect(trigger.querySelector('.user-initials')).toHaveTextContent(/^QV$/);
+});

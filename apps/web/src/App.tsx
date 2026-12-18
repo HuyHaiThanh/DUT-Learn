@@ -77,7 +77,9 @@ function Shell() {
   if (!user) return <main className="standalone-page"><h1>Không thể tải tài khoản</h1><RetryError retry={() => void me.refetch()} /></main>;
   const student = user.classes.some(c => c.role === 'student');
   const lecturer = user.classes.some(c => c.role === 'lecturer');
-  const initials = user.full_name.trim().split(/\s+/).filter((_, i, names) => i === 0 || i === names.length - 1).map(name => name[0]).join('');
+  // First and last word that start with a letter: "Quản trị viên (demo)" is "QV", not "Q(".
+  const words = user.full_name.trim().split(/\s+/).filter(word => /^\p{L}/u.test(word));
+  const initials = (words.length ? words.filter((_, i) => i === 0 || i === words.length - 1).map(word => word[0]).join('') : user.full_name.trim().slice(0, 1)).toUpperCase();
   return <div className={`app-shell${reader ? ' reader-shell' : ''}`}>
     <a href="#main-content" className="skip-link">Bỏ qua đến nội dung chính</a>
     {!reader && <header className="topbar"><Link to={homePath(user)} className="brand-link"><Brand /></Link>

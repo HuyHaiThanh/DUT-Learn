@@ -38,8 +38,9 @@ function Detail({ id, classroom }: { id: string } & Pick<ClassOutletContext, 'cl
   if (query.isError) return <ErrorMessage error={query.error} retry={() => void query.refetch()} />;
   const item = query.data;
   if ((classroom.role === 'student' && item.status === 'draft') || item.class_id !== classroom.id) return <p role="alert" className="state-panel">Không tìm thấy bài tập.</p>;
-  return <><Link to={`/lop/${classroom.id}/bai-tap`}>Bài tập</Link><div className="admin-heading"><h2 className="section-title" data-page-title="">{item.title}</h2>{classroom.role === 'lecturer' && <AssignmentEditor classId={classroom.id} lessons={classroom.lessons} item={item} />}</div>
-    <section className="assignment-info"><p>Hạn nộp: {date(item.due_at)}</p><AssignmentStatus item={item} /><div className="assignment-info-grid"><section className="info-card"><h3 className="section-title">Hướng dẫn</h3><p className="assignment-content">{item.instructions}</p></section><section className="info-card"><h3 className="section-title">Tiêu chí chấm</h3><p className="assignment-content">{item.criteria}</p></section></div></section>
+  const overdue = item.due_at !== null && new Date(item.due_at).getTime() < Date.now();
+  return <><Link to={`/lop/${classroom.id}/bai-tap`}>← Bài tập</Link><div className="admin-heading"><h2 className="section-title" data-page-title="">{item.title}</h2>{classroom.role === 'lecturer' && <AssignmentEditor classId={classroom.id} lessons={classroom.lessons} item={item} />}</div>
+    <section className="assignment-info"><p>Hạn nộp: {date(item.due_at)}</p><div className="assignment-actions"><AssignmentStatus item={item} />{overdue && <StatusPill tone="bad" icon="clock">Đã quá hạn</StatusPill>}</div>{overdue && item.status === 'published' && classroom.role !== 'lecturer' && <p className="metadata">Bạn vẫn nộp được; lần nộp sau hạn được ghi là nộp muộn.</p>}<div className="assignment-info-grid"><section className="info-card"><h3 className="section-title">Hướng dẫn</h3><p className="assignment-content">{item.instructions}</p></section><section className="info-card"><h3 className="section-title">Tiêu chí chấm</h3><p className="assignment-content">{item.criteria}</p></section></div></section>
     {classroom.role === 'lecturer' ? <LecturerDetail item={item} /> : <StudentDetail item={item} />}
   </>;
 }
