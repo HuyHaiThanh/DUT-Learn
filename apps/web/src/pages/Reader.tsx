@@ -13,6 +13,7 @@ import { readerContext } from '@/features/tutor/api';
 import { useReadingPosition } from '@/features/tutor/ReadingProgress';
 import { sendEvent } from '@/features/events';
 import { reflowPageText } from '@/features/tutor/pageText';
+import { OutlineMenu } from '@/features/outline';
 import './reader.css';
 
 type PageText = { page_index: number; page_label: string; text: string; chunks: { id: string; ordinal: number; kind: string; char_start: number; char_end: number }[] };
@@ -240,6 +241,7 @@ export function Reader() {
     <header className="reader-topbar">
       <Link className="reader-back" to={backTo} aria-label="Về lớp">D</Link>
       <div className="reader-title"><p>{context.data?.course_name && <Link className="reader-course" to={backTo}>← {context.data.course_name}</Link>}</p><h1>{context.data?.material_title || 'Trình đọc học liệu'}</h1></div>
+      <OutlineMenu versionId={versionId} page={page} go={navigate} />
       <div className="reader-toolbar" aria-label="Điều khiển tài liệu">
         <div className="reader-view-modes" role="group" aria-label="Định dạng tài liệu"><button disabled={!isPdf} aria-pressed={viewMode === 'pdf'} onClick={() => setMode('pdf')}>PDF</button><button aria-pressed={viewMode === 'text'} onClick={() => setMode('text')}>Văn bản</button></div>
         <div className="reader-pagination"><button aria-label="Trang trước" disabled={page <= 1} onClick={() => navigate(page - 1)}>‹</button>

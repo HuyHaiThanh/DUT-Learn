@@ -43,11 +43,29 @@ class Page:
 
 
 @dataclass
+class OutlineEntry:
+    """A heading of the material's own table of contents (PDF outline or Markdown heading)."""
+
+    level: int
+    title: str
+    page_index: int
+
+
+@dataclass
 class Document:
     pages: list[Page]
     glued_tokens_before: int = 0
     glued_tokens_after: int = 0
     reading_order_warnings: list[int] = field(default_factory=list)
+    outline: list[OutlineEntry] = field(default_factory=list)
+
+
+_OUTLINE_LIMIT = 500
+_MD_HEADING = re.compile(r"^(#{1,3})[ \t]+(.+?)[ \t#]*$")
+
+
+def _outline_title(value: str) -> str:
+    return unicodedata.normalize("NFC", " ".join(value.split()))[:200]
 
 
 _GLUED = re.compile(r"[ảẳẩẻểỉỏổởủửỷãẵẫẽễĩõỗỡũữỹ][bdđfjklqrsvwxz]", re.IGNORECASE)
@@ -273,8 +291,14 @@ def extract_pdf(data: bytes, *, gap_ratio: float | None = None) -> Document:
                     before += glued_tokens(original)
                     lines.append(line)
             pages.append(Page(index, page.get_label() or str(index + 1), lines))
+        # Entries without a target page (-1) or outside the file are dropped, not guessed.
+        outline = [
+            OutlineEntry(level, _outline_title(title), number - 1)
+            for level, title, number, *_ in pdf.get_toc(simple=True)
+            if 1 <= number <= len(pages) and _outline_title(title)
+        ][:_OUTLINE_LIMIT]
     _mark_pdf_code(pages)
-    return Document(pages, before, sum(glued_tokens(p.text) for p in pages), warnings)
+    return Document(pages, before, sum(glued_tokens(p.text) for p in pages), warnings, outline)
 
 
 def extract_text(data: bytes, *, page_chars: int = 3000) -> Document:
@@ -314,6 +338,7 @@ def extract_text(data: bytes, *, page_chars: int = 3000) -> Document:
             text = text[1:]
     parts.append(text)
     pages = []
+    outline: list[OutlineEntry] = []
     fenced = False
     block = 0
     for index, part in enumerate(parts):
@@ -324,6 +349,12 @@ def extract_text(data: bytes, *, page_chars: int = 3000) -> Document:
                 fenced = not fenced
                 if fenced:
                     block += 1
+            # Markdown headings (# to ###) outside code fences; a C `#include` has no space.
+            heading = None if fenced or fence else _MD_HEADING.match(value)
+            if heading and _outline_title(heading.group(2)) and len(outline) < _OUTLINE_LIMIT:
+                outline.append(
+                    OutlineEntry(len(heading.group(1)), _outline_title(heading.group(2)), index)
+                )
             lines.append(
                 Line(
                     value,
@@ -333,4 +364,4 @@ def extract_text(data: bytes, *, page_chars: int = 3000) -> Document:
             )
         pages.append(Page(index, str(index + 1), lines))
     count = sum(glued_tokens(p.text) for p in pages)
-    return Document(pages, count, count)
+    return Document(pages, count, count, outline=outline)

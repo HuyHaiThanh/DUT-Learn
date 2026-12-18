@@ -4,6 +4,7 @@ export function Chevron({ down = false }: { down?: boolean }) {
 
 const paths = {
   book: 'M4 3h15v18H4a2 2 0 0 1 0-4h15M4 3v14',
+  list: 'M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01',
   clipboard: 'M9 4H6a2 2 0 0 0-2 2v14h16V6a2 2 0 0 0-2-2h-3M9 2h6v5H9zM8 12h8M8 16h5',
   check: 'm5 12 4 4L19 6',
   clock: 'M12 8v5l3 2M22 12a10 10 0 1 1-20 0 10 10 0 0 1 20 0',

@@ -83,6 +83,18 @@ class PageChunk(BaseModel):
     char_end: int
 
 
+class OutlineItem(BaseModel):
+    level: int
+    title: str
+    page_index: int
+    # Last page before the next heading of the same or a higher level (inclusive).
+    page_end: int
+
+
+class Outline(BaseModel):
+    entries: list[OutlineItem]
+
+
 class PageText(BaseModel):
     page_index: int
     page_label: str

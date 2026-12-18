@@ -32,6 +32,8 @@ from app.materials.publication import (
 from app.materials.schemas import (
     LecturerMaterial,
     MaterialUpdate,
+    Outline,
+    OutlineItem,
     PageChunk,
     PageText,
     StudentMaterial,
@@ -236,17 +238,12 @@ def remove_material(
     return Response(status_code=204)
 
 
-@router.get("/material-versions/{version_id}/pages/{page}/text")
-def page_text(
-    version_id: UUID,
-    page: int,
-    response: Response,
-    db: Session = Depends(get_db),
-    user: User = Depends(require_user),
-    storage: Storage = Depends(get_storage),
-) -> PageText:
+def readable_document(
+    db: Session, user: User, version_id: UUID, storage: Storage
+) -> tuple[MaterialVersion, Material, Document]:
+    """The canonical text of a version the user may read (I1), for the reader endpoints."""
     version = find_version(db, version_id)
-    if not can_read_version(db, user, version) or page < 0:
+    if not can_read_version(db, user, version):
         raise HTTPException(404)
     if version.status == "failed":
         raise APIError(409, "invalid_state", "Học liệu này xử lý lỗi, không đọc được.")
@@ -258,6 +255,45 @@ def page_text(
         raise HTTPException(404) from None
     except (ValueError, FileDataError):
         raise APIError(409, "invalid_state", "Học liệu này xử lý lỗi, không đọc được.") from None
+    return version, material, document
+
+
+@router.get("/material-versions/{version_id}/outline")
+def outline(
+    version_id: UUID,
+    response: Response,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_user),
+    storage: Storage = Depends(get_storage),
+) -> Outline:
+    _, _, document = readable_document(db, user, version_id, storage)
+    entries = document.outline
+    last = len(document.pages) - 1
+    items = []
+    for i, entry in enumerate(entries):
+        following = next((e for e in entries[i + 1 :] if e.level <= entry.level), None)
+        end = last if following is None else max(entry.page_index, following.page_index - 1)
+        items.append(
+            OutlineItem(
+                level=entry.level, title=entry.title, page_index=entry.page_index, page_end=end
+            )
+        )
+    response.headers["Cache-Control"] = "private, no-store"
+    return Outline(entries=items)
+
+
+@router.get("/material-versions/{version_id}/pages/{page}/text")
+def page_text(
+    version_id: UUID,
+    page: int,
+    response: Response,
+    db: Session = Depends(get_db),
+    user: User = Depends(require_user),
+    storage: Storage = Depends(get_storage),
+) -> PageText:
+    if page < 0:
+        raise HTTPException(404)  # Same answer as a version the user cannot read.
+    version, material, document = readable_document(db, user, version_id, storage)
     if page >= len(document.pages):
         raise HTTPException(404)
     current = document.pages[page]

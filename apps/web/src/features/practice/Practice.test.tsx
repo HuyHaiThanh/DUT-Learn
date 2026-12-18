@@ -18,9 +18,10 @@ function setup(role: 'student' | 'lecturer', items: StudentQuestion[] | Lecturer
 }
 afterEach(() => { vi.unstubAllGlobals(); sessionStorage.clear(); });
 
-function setupGeneration(write: () => Response | Promise<Response>, materials: { id: string; title: string; active_version_id: string; page_count?: number }[] = [{ id: 'm1', title: 'Học liệu một', active_version_id: 'v1' }]) {
+function setupGeneration(write: () => Response | Promise<Response>, materials: { id: string; title: string; active_version_id: string; page_count?: number }[] = [{ id: 'm1', title: 'Học liệu một', active_version_id: 'v1' }], entries: { level: number; title: string; page_index: number; page_end: number }[] = []) {
   const mock = vi.fn(async (path: string, init: RequestInit = {}) => {
     if (init.method) return write();
+    if (path.endsWith('/outline')) return response({ entries });
     return response(path.endsWith('/materials') ? materials : []);
   });
   vi.stubGlobal('fetch', mock);
@@ -66,6 +67,25 @@ it('the AI dialog shows the page count and says why it cannot create drafts', as
   fireEvent.change(screen.getByLabelText('Số câu'), { target: { value: '' } });
   expect(screen.getByText('Nhập đủ số trang và số câu.')).toBeInTheDocument();
   expect(mock.mock.calls.some(([, init]) => init?.method)).toBe(false);
+});
+
+it('a chapter from the table of contents fills in the page range, capped at 30 pages', async () => {
+  const mock = setupGeneration(() => response({}), undefined, [
+    { level: 1, title: 'Phần II', page_index: 20, page_end: 99 },
+    { level: 2, title: 'Chương V', page_index: 98, page_end: 114 },
+    { level: 3, title: 'Bài tập', page_index: 112, page_end: 114 },
+  ]);
+  const select = await screen.findByLabelText('Theo mục lục');
+  expect(mock.mock.calls.some(([path]) => path === '/api/material-versions/v1/outline')).toBe(true);
+  expect([...select.querySelectorAll('option')].map(o => o.textContent)).toEqual(['Tự chọn khoảng trang', 'Phần II (tr. 21–50, 30 trang đầu)', '— Chương V (tr. 99–115)']);
+  fireEvent.change(select, { target: { value: '1' } });
+  expect(screen.getByLabelText('Từ trang')).toHaveValue(99);
+  expect(screen.getByLabelText('Đến trang')).toHaveValue(115);
+  fireEvent.change(select, { target: { value: '0' } });
+  expect(screen.getByLabelText('Đến trang')).toHaveValue(50);
+  expect(screen.getByRole('button', { name: 'Tạo câu nháp' })).toBeEnabled();
+  fireEvent.change(screen.getByLabelText('Từ trang'), { target: { value: '22' } });
+  expect(select).toHaveValue('');
 });
 
 it('Esc đóng hộp thoại trong lúc chờ, request vẫn cập nhật danh sách', async () => {

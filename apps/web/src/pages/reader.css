@@ -75,3 +75,14 @@
   .reader-source-bar > div { flex-wrap: wrap; gap: 4px; }
   .reader-source-bar button { padding: 6px 8px; font-size: 12px; }
 }
+/* RV58: the material's own table of contents. */
+.reader-outline-trigger { display: inline-flex; flex-shrink: 0; align-items: center; gap: 6px; min-height: 44px; padding: 4px 14px; border-radius: 999px; font-weight: 700; background: var(--blue-pill); color: inherit; }
+.reader-outline { width: min(420px, calc(100vw - 2rem)); max-height: min(70vh, 520px); overflow-y: auto; }
+.reader-outline [role="menuitem"] { justify-content: space-between; gap: 12px; }
+.reader-outline [data-current] { font-weight: 700; box-shadow: inset 3px 0 0 var(--brand); }
+.reader-outline-page { flex-shrink: 0; color: var(--ink-2); font-size: 13px; }
+@media (max-width: 760px) {
+  .reader-topbar:has(.reader-outline-trigger) { grid-template-columns: 36px minmax(0, 1fr) auto; }
+  .reader-outline-trigger { min-width: 44px; justify-content: center; padding-inline: 10px; }
+  .reader-outline-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}

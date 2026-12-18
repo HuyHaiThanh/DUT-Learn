@@ -5,8 +5,10 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { HighlightedText, Reader } from './Reader';
 
 function Location() { return <output data-testid="location">{useLocation().search}</output>; }
-function setup(entry = '/doc/v1?page=1', fail?: number, withContext = false, text = 'A😀 Nội dung trang') {
+const outline = [{ level: 1, title: 'Chương 1', page_index: 0, page_end: 1 }, { level: 2, title: 'Mục 1.2', page_index: 1, page_end: 1 }, { level: 1, title: 'Chương 2', page_index: 2, page_end: 2 }];
+function setup(entry = '/doc/v1?page=1', fail?: number, withContext = false, text = 'A😀 Nội dung trang', entries: typeof outline = []) {
   const mock = vi.fn(async (path: string) => {
+    if (path.endsWith('/outline')) return new Response(JSON.stringify({ entries }));
     if (path === '/api/auth/me') return new Response(JSON.stringify({ id: 'u1', system_role: 'user', classes: [] }));
     if (path === '/api/classes') return new Response(JSON.stringify(withContext ? [{ id: 'c1', course_name: 'Kỹ thuật lập trình' }] : []));
     if (path === '/api/classes/c1/materials') return new Response(JSON.stringify([{ id: 'm1', title: 'Giáo trình C', active_version_id: 'v1' }]));
@@ -50,6 +52,25 @@ it('the scrolling document pane takes keyboard focus, with or without the tutor'
   expect(pane).toHaveAttribute('tabindex', '0');
   // A tab panel cannot sit on <aside> (its implicit role is complementary).
   expect(document.getElementById('reader-pane-assistant')?.tagName).toBe('SECTION');
+});
+
+it('the table of contents marks the section being read and jumps to a heading', async () => {
+  setup('/doc/v1?page=2', undefined, false, 'Nội dung', outline);
+  const trigger = await screen.findByRole('button', { name: 'Mục lục' });
+  fireEvent.keyDown(trigger, { key: 'Enter' });
+  const items = await screen.findAllByRole('menuitem');
+  expect(items.map(item => item.textContent)).toEqual(['Chương 1tr. 1', 'Mục 1.2tr. 2', 'Chương 2tr. 3']);
+  expect(items[1]).toHaveAttribute('aria-current', 'true');
+  expect(items[0]).not.toHaveAttribute('aria-current');
+  await waitFor(() => expect(items[1]).toHaveFocus());
+  fireEvent.click(items[2]);
+  await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent('?page=3'));
+});
+
+it('has no table of contents button when the material has none', async () => {
+  setup('/doc/v1?page=1');
+  await screen.findByRole('region', { name: 'Văn bản trang' });
+  expect(screen.queryByRole('button', { name: 'Mục lục' })).not.toBeInTheDocument();
 });
 
 it('links to the learning home when reader context is unavailable', async () => {

@@ -3,6 +3,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError, apiFetch } from '@/api/client';
 import { MaterialError, useMaterials } from '@/features/materials';
+import { useOutline } from '@/features/outline';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -35,6 +36,10 @@ export function GenerateDialog({ classId }: { classId: string }) {
   const material = published.find(m => m.id === materialId) ?? published[0];
   const selected = material?.id ?? '';
   const pages = material?.page_count ?? null;
+  // Chapters from the material's own table of contents fill in the page range (at most 30 pages).
+  const outline = useOutline(open ? material?.active_version_id : null);
+  const sections = (outline.data ?? []).filter(entry => entry.level <= 2).map(entry => ({ ...entry, from: entry.page_index + 1, to: Math.min(entry.page_end + 1, entry.page_index + 30) }));
+  const section = sections.findIndex(s => s.from === pageFrom && s.to === pageTo);
   const client = useQueryClient();
   const mutation = useMutation({
     mutationFn: () => apiFetch<GenerateResult>(`/classes/${classId}/practice/generate`, {
@@ -68,6 +73,7 @@ export function GenerateDialog({ classId }: { classId: string }) {
             {materials.isPending ? <p role="status">Đang tải học liệu…</p> : !materials.isError && !published.length && <p>Lớp chưa có học liệu đã công bố.</p>}
             <MaterialError error={materials.error} />
             {materials.isError && <Button type="button" variant="outline" onClick={() => void materials.refetch()}>Thử tải lại học liệu</Button>}
+            {sections.length > 0 && <div className="form-field"><Label htmlFor={`${id}-section`}>Theo mục lục</Label><select id={`${id}-section`} value={section < 0 ? '' : String(section)} onChange={e => { const chosen = sections[Number(e.target.value)]; if (chosen) { setPageFrom(chosen.from); setPageTo(chosen.to); } }}><option value="">Tự chọn khoảng trang</option>{sections.map((s, i) => <option key={i} value={i}>{`${s.level > 1 ? '— ' : ''}${s.title} (tr. ${s.from}–${s.to}${s.to < s.page_end + 1 ? ', 30 trang đầu' : ''})`}</option>)}</select></div>}
             <div className="practice-page-range">{([{ name: 'Từ trang', key: 'from', value: pageFrom, change: setPageFrom, min: 1, max: pages ?? undefined }, { name: 'Đến trang', key: 'to', value: pageTo, change: setPageTo, min: pageFrom, max: pages === null ? pageFrom + 29 : Math.min(pageFrom + 29, pages) }, { name: 'Số câu', key: 'count', value: count, change: setCount, min: 1, max: 5 }]).map(field => <div className="form-field" key={field.key}><Label htmlFor={`${id}-${field.key}`}>{field.name}</Label><Input id={`${id}-${field.key}`} type="number" required step={1} min={field.min} max={field.max} value={Number.isNaN(field.value) ? '' : field.value} onChange={e => field.change(e.target.valueAsNumber)} aria-describedby={field.key === 'count' ? undefined : `${id}-range`} /></div>)}</div>
             <p id={`${id}-range`} className="metadata">{pages !== null ? `Học liệu có ${pages} trang. ` : ''}Mỗi lần chọn tối đa 30 trang; nên bỏ qua trang bìa và mục lục.</p>
             {problem && <p className="form-error" role="status">{problem}</p>}
