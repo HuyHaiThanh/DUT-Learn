@@ -1,6 +1,6 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import { Link, NavLink, Navigate, Outlet, Route, Routes, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { apiFetch } from '@/api/client';
 import { errorBlocks, useRefusalWatch } from '@/api/stale';
 import { homePath, isUnauthorized, useMe } from '@/features/auth';
@@ -25,6 +25,31 @@ import { Members } from '@/pages/admin/Members';
 import { LoginRedirect, RetryError, StaleNotice } from '@/components/feedback';
 import { PasswordDialog } from '@/features/PasswordDialog';
 
+/**
+ * After an in-app navigation to another path, start the new page at the top and move focus to its
+ * heading (or the main region), so keyboard and screen-reader users are not left on a link of the
+ * old page or on <body>. A page that already put focus inside main (the reader's source bar, a tab
+ * that stays mounted) keeps it. The first render is left alone so the skip link stays first.
+ */
+function useRouteFocus() {
+  const { pathname } = useLocation();
+  const type = useNavigationType();
+  const navigationType = useRef(type);
+  navigationType.current = type;
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) { first.current = false; return; }
+    const main = document.getElementById('main-content');
+    if (!main) return;
+    if (navigationType.current !== 'POP') window.scrollTo(0, 0);
+    const active = document.activeElement;
+    if (active && active !== document.body && (main.contains(active) || active.closest('[role="dialog"]'))) return;
+    const heading = main.querySelector<HTMLElement>('h1');
+    if (heading && !heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
+    (heading ?? main).focus({ preventScroll: true });
+  }, [pathname]);
+}
+
 function Shell() {
   const me = useMe();
   const [open, setOpen] = useState(false);
@@ -39,6 +64,7 @@ function Shell() {
     onError: async error => { if (isUnauthorized(error)) { await client.cancelQueries(); client.clear(); Object.keys(sessionStorage).filter(key => key.startsWith('dutlearn:draft:')).forEach(key => sessionStorage.removeItem(key)); navigate('/login', { replace: true }); } },
   });
   useRefusalWatch();
+  useRouteFocus();
   // After a 401 the cached account (and the pages it unlocks) stays hidden until a load succeeds.
   const meBlocked = errorBlocks(me);
   if (isUnauthorized(me.error)) return <LoginRedirect />;

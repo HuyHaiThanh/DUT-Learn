@@ -487,3 +487,27 @@ it('tài khoản mới hơn báo đã bị hạ vai trò: tải lại lớp, kh�
   await waitFor(() => expect(api.mock.calls.filter(([path]) => path === '/api/classes/c1').length).toBeGreaterThan(1));
   await waitFor(() => expect(screen.queryByText('Bài nháp bí mật')).not.toBeInTheDocument());
 });
+it('điều hướng trong ứng dụng chuyển focus tới tiêu đề trang mới và cuộn về đầu; lần tải đầu không giành focus', async () => {
+  const scroll = vi.fn(); vi.stubGlobal('scrollTo', scroll);
+  vi.stubGlobal('fetch', mockApi({ ...student, classes: [...student.classes, { class_id: 'c2', role: 'lecturer' }] })); mount();
+  await screen.findByRole('heading', { level: 1 });
+  expect(document.body).toHaveFocus();
+  const nav = screen.getByRole('link', { name: 'Giảng dạy' });
+  nav.focus(); fireEvent.click(nav);
+  await waitFor(() => expect(screen.getByLabelText('Đường dẫn')).toHaveTextContent('/giang-day'));
+  await waitFor(() => expect(screen.getByRole('heading', { level: 1 })).toHaveFocus());
+  expect(nav).not.toHaveFocus();
+  expect(screen.getByRole('heading', { level: 1 })).toHaveAttribute('tabindex', '-1');
+  expect(scroll).toHaveBeenCalledWith(0, 0);
+});
+it('trang tự đặt focus trong nội dung chính thì giữ nguyên sau điều hướng', async () => {
+  vi.stubGlobal('fetch', mockApi({ ...student, classes: [...student.classes, { class_id: 'c2', role: 'lecturer' }] })); mount();
+  await screen.findByRole('heading', { level: 1 });
+  const main = document.getElementById('main-content')!;
+  const keep = document.createElement('button'); keep.textContent = 'Giữ focus'; main.append(keep);
+  const nav = screen.getByRole('link', { name: 'Giảng dạy' }); nav.focus();
+  // Simulates a page that focuses its own control while the route changes.
+  fireEvent.click(nav); keep.focus();
+  await waitFor(() => expect(screen.getByLabelText('Đường dẫn')).toHaveTextContent('/giang-day'));
+  expect(keep).toHaveFocus();
+});
