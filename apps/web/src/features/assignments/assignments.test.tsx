@@ -12,14 +12,14 @@ const item: Assignment = { id: 'a1', title: 'Con trỏ', instructions: 'Viết c
 const version: Version = { id: 'v1', version_id: 'v1', version_no: 1, content: 'int main() {\n  return 0;\n}', submitted_at: '2026-11-12T16:59:00Z', is_late: false, grade: null };
 const grade: Grade = { revision_id: 'g1', revision_no: 1, status: 'draft', grade: 8.25, comment: 'Nhận xét nháp', criteria_snapshot: 'Đúng kết quả', published_at: null };
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
-function setup({ role = 'student', detail = true, assignment = item, assignments, versions = [] as Version[], rosterVersions = [version], revisions = () => [grade], write = async () => response({}) }:
-  { role?: 'student' | 'lecturer'; detail?: boolean; assignment?: Assignment; assignments?: Assignment[]; versions?: Version[]; rosterVersions?: Version[]; revisions?: () => Grade[]; write?: (path: string, init: RequestInit) => Promise<Response> } = {}) {
+function setup({ role = 'student', detail = true, assignment = item, assignments, roster, versions = [] as Version[], rosterVersions = [version], revisions = () => [grade], write = async () => response({}) }:
+  { role?: 'student' | 'lecturer'; detail?: boolean; assignment?: Assignment; assignments?: Assignment[]; roster?: unknown[]; versions?: Version[]; rosterVersions?: Version[]; revisions?: () => Grade[]; write?: (path: string, init: RequestInit) => Promise<Response> } = {}) {
   const mock = vi.fn(async (path: string, init: RequestInit = {}) => {
     if (init?.method) return write(path, init);
     if (path === '/api/classes/c1/assignments') return response(assignments ?? [assignment]);
     if (path === '/api/assignments/a1') return response({ class_id: 'c1', ...assignment });
     if (path === '/api/assignments/a1/submissions/me') return response(versions);
-    if (path === '/api/assignments/a1/submissions') return response([{ student: { id: 's1', full_name: 'Nguyễn An', email: 'an@example.test' }, versions: rosterVersions, latest_grade: grade }]);
+    if (path === '/api/assignments/a1/submissions') return response(roster ?? [{ student: { id: 's1', full_name: 'Nguyễn An', email: 'an@example.test' }, versions: rosterVersions, latest_grade: grade }]);
     if (path === '/api/submission-versions/v1') return response({ ...version, revisions: revisions() });
     if (path === '/api/submission-versions/v2') return response({ ...version, id: 'v2', version_id: 'v2', version_no: 2, revisions: [] });
     throw new Error(`Unexpected ${path}`);
@@ -538,4 +538,15 @@ it('the deadline warns a student only while there is still something to hand in'
   expect(within(await card('Đã nộp')).getByText('Đã hết hạn')).toHaveClass('pill-neutral');
   expect(within(await card('Đã nộp')).queryByText('Đã quá hạn')).not.toBeInTheDocument();
   expect(within(await card('Đã đóng')).queryByText(/hạn$/)).not.toBeInTheDocument();
+});
+
+it('the score column says "Chưa chấm" only for a submission waiting for a grade', async () => {
+  const student = (id: string, full_name: string) => ({ id, full_name, email: `${id}@example.test` });
+  setup({ role: 'lecturer', roster: [
+    { student: student('s1', 'Có bài'), versions: [version], latest_grade: null },
+    { student: student('s2', 'Không có bài'), versions: [], latest_grade: null },
+  ] });
+  const row = async (name: string) => (await screen.findByRole('button', { name })).closest('tr')!;
+  expect((await row('Có bài')).cells[3]).toHaveTextContent(/^Chưa chấm$/);
+  expect((await row('Không có bài')).cells[3]).toHaveTextContent(/^—Không có bài để chấm$/);
 });
