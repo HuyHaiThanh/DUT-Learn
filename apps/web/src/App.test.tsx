@@ -35,6 +35,18 @@ function submit() {
 }
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.useRealTimers(); });
 
+it('the open user menu does not hide the page from assistive technology', async () => {
+  vi.stubGlobal('fetch', mockApi()); mount();
+  const trigger = await screen.findByRole('button', { name: /Nguyễn An/ });
+  fireEvent.keyDown(trigger, { key: 'Enter' });
+  await screen.findByRole('menuitem', { name: 'Đổi mật khẩu' });
+  expect(trigger.closest('[aria-hidden="true"]')).toBeNull();
+  expect(screen.getByRole('link', { name: 'Học tập' })).toBeInTheDocument();
+  fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
+  await waitFor(() => expect(trigger).toHaveFocus());
+});
+
 it('menu người dùng mở hộp đổi mật khẩu và hỗ trợ hủy', async () => {
   vi.stubGlobal('fetch', mockApi()); mount();
   const trigger = await screen.findByRole('button', { name: /Nguyễn An/ });
