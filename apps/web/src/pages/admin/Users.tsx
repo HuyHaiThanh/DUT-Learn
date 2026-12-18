@@ -8,6 +8,13 @@ import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Empty, Field, matches, MutationError, QueryState, SelectField, Table } from './shared';
 
+/** The role select plus the role it showed when the dialog opened; the dialog unmounts on close, so each opening records afresh. */
+function RoleField({ role }: { role: AdminUser['system_role'] }) {
+  const [opened] = useState(role);
+  return <><input type="hidden" name="expected_system_role" value={opened} />
+    <SelectField label="Vai trò hệ thống" name="system_role" defaultValue={opened}><option value="user">Người dùng</option><option value="admin">Quản trị viên</option></SelectField></>;
+}
+
 function UserActions({ user }: { user: AdminUser }) {
   const me = useMe();
   const client = useQueryClient();
@@ -15,13 +22,14 @@ function UserActions({ user }: { user: AdminUser }) {
   return <div className="material-actions">
     <EditAction label="Sửa người dùng" short="Sửa" name={user.full_name} queryKeys={[adminKeys.users]} onSuccess={self ? () => invalidateAccess(client) : undefined}
       action={data => {
-        // Send the role only when this form changes it: a form opened before another
-        // admin changed the role must not silently restore the role it was opened with.
+        // Send the role only when this form changes it, compared with what the form showed when it
+        // opened (the list may reload meanwhile). The server refuses it if the role has changed since (RV40).
         const role = data.get('system_role') as AdminUser['system_role'] | null;
-        return updateUser(user.id, { full_name: String(data.get('full_name')), ...(self || !role || role === user.system_role ? {} : { system_role: role }) });
+        const opened = data.get('expected_system_role') as AdminUser['system_role'] | null;
+        return updateUser(user.id, { full_name: String(data.get('full_name')), ...(self || !role || !opened || role === opened ? {} : { system_role: role, expected_system_role: opened }) });
       }}>
       <Field label="Họ tên" name="full_name" defaultValue={user.full_name} required maxLength={200} />
-      {!self && <SelectField label="Vai trò hệ thống" name="system_role" defaultValue={user.system_role}><option value="user">Người dùng</option><option value="admin">Quản trị viên</option></SelectField>}
+      {!self && <RoleField role={user.system_role} />}
     </EditAction>
     {!self && <ConfirmAction label={user.is_active ? 'Khóa tài khoản' : 'Mở khóa tài khoản'} short={user.is_active ? 'Khóa' : 'Mở khóa'} name={user.full_name}
       description={user.is_active ? `Khóa ${user.full_name}? Mọi phiên đăng nhập sẽ bị thu hồi; lịch sử học tập vẫn được giữ.` : `Mở khóa ${user.full_name}? Người dùng cần đăng nhập lại.`}

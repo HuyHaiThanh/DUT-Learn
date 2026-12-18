@@ -68,6 +68,8 @@ class PatchInput(BaseModel):
 class UserUpdate(PatchInput):
     full_name: str | None = Field(default=None, min_length=1, max_length=200)
     system_role: Literal["admin", "user"] | None = None
+    # The role the editing form showed; a mismatch means someone changed it since (RV40).
+    expected_system_role: Literal["admin", "user"] | None = None
     is_active: bool | None = None
 
 

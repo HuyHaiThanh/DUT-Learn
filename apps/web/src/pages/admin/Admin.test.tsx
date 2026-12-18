@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from '@/App';
-import type { AdminUser, Course, AdminClass, Member } from '@/api/admin';
+import { adminKeys, type AdminUser, type Course, type AdminClass, type Member } from '@/api/admin';
 import type { ClassDetail, Me } from '@/api/types';
 
 const thao: AdminUser = { id: 'u1', full_name: 'Nguyễn Thị Phương Thảo', email: 'nguyen.thi.phuong.thao.102229999@sv1.dut.udn.vn', system_role: 'user', is_active: true };
@@ -50,7 +50,7 @@ it('sửa tên và vai trò người khác, không cho tự khóa hoặc tự h�
   fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   expect(writes(mock, 'PATCH')[0][0]).toBe('/api/admin/users/u2');
-  expect(JSON.parse(String(writes(mock, 'PATCH')[0][1].body))).toEqual({ full_name: 'Tên mới', system_role: 'admin' });
+  expect(JSON.parse(String(writes(mock, 'PATCH')[0][1].body))).toEqual({ full_name: 'Tên mới', system_role: 'admin', expected_system_role: 'user' });
 });
 
 it('chỉ sửa tên thì không gửi lại vai trò hệ thống (giữ thay đổi vai trò của quản trị viên khác)', async () => {
@@ -62,7 +62,20 @@ it('chỉ sửa tên thì không gửi lại vai trò hệ thống (giữ thay �
   expect(JSON.parse(String(writes(mock, 'PATCH')[0][1].body))).toEqual({ full_name: 'Tên mới' });
 });
 
-it.each(['self_lockout', 'last_admin'])('hiển thị nguyên văn lỗi sửa người dùng %s', async code => {
+it('danh sách tải lại trong lúc đang sửa: so vai trò với lúc mở form và gửi kèm vai trò đã thấy', async () => {
+  let users = [thao, duc];
+  const { mock, client } = setup({ read: path => path === '/api/admin/users' ? response(users) : undefined, write: () => response(duc) });
+  fireEvent.click(await screen.findByRole('button', { name: `Sửa người dùng: ${duc.full_name}` }));
+  users = [thao, { ...duc, system_role: 'admin' }];
+  await act(() => client.invalidateQueries({ queryKey: adminKeys.users }));
+  await waitFor(() => expect(mock.mock.calls.filter(([path]) => path === '/api/admin/users')).toHaveLength(2));
+  change('Họ tên', 'Tên mới');
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+  await waitFor(() => expect(writes(mock, 'PATCH')).toHaveLength(1));
+  expect(JSON.parse(String(writes(mock, 'PATCH')[0][1].body))).toEqual({ full_name: 'Tên mới' });
+});
+
+it.each(['self_lockout', 'last_admin', 'stale_role'])('hiển thị nguyên văn lỗi sửa người dùng %s', async code => {
   setup({ write: () => response({ error: { code, message: `Máy chủ: ${code}` } }, 409) });
   fireEvent.click(await screen.findByRole('button', { name: `Sửa người dùng: ${duc.full_name}` }));
   fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));

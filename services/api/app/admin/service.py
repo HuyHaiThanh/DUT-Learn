@@ -52,6 +52,7 @@ def commit_change(db: Session, code: str = "conflict", message: str | None = Non
 
 def update_user(db: Session, actor: User, user_id: UUID, data: UserUpdate) -> User:
     changes = data.model_dump(exclude_unset=True)
+    expected_role = changes.pop("expected_system_role", None)
     db.execute(text(ADMIN_SET_LOCK))
     target = db.get(User, user_id, populate_existing=True)
     if target is None:
@@ -68,6 +69,12 @@ def update_user(db: Session, actor: User, user_id: UUID, data: UserUpdate) -> Us
     if target is None:
         raise HTTPException(404)
     recheck_admin(db, actor)
+    if expected_role is not None and target.system_role != expected_role:
+        raise APIError(
+            409,
+            "stale_role",
+            "Vai trò của người dùng này vừa được thay đổi. Hãy tải lại danh sách rồi sửa lại.",
+        )
     loses_admin = changes.get("system_role", target.system_role) != "admin" or not changes.get(
         "is_active", target.is_active
     )
