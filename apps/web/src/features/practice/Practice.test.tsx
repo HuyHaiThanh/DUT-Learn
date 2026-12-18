@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+﻿import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider, focusManager } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -503,4 +503,17 @@ it('sau khi làm câu AI, sinh viên mở được đoạn nguồn (tab mới, �
   fireEvent.click(screen.getByRole('button', { name: 'Nộp' }));
   await screen.findByText('Đúng');
   expect(screen.queryByRole('link', { name: /Xem đoạn nguồn/ })).not.toBeInTheDocument();
+});
+
+it('a practised question shows how the latest attempt went, updated by a new attempt', async () => {
+  setup('student', [{ ...student, my_attempts: 2, my_last_correct: false }, { ...student, id: 'q2', kind: 'short', stem: 'Giải thích', options: null, my_attempts: 1, my_last_correct: null }], () => response({ ...result, is_correct: true }));
+  const card = (await screen.findByRole('group', { name: '1 + 1?' })).closest('article')!;
+  expect(within(card).getByText('Lần gần nhất: Chưa đúng')).toHaveClass('pill-bad');
+  expect(screen.getAllByText(/^Lần gần nhất/)).toHaveLength(1); // a short answer has no automatic outcome
+  fireEvent.click(within(card).getByRole('radio', { name: '2' }));
+  fireEvent.click(within(card).getByRole('button', { name: 'Nộp' }));
+  expect(await within(card).findByText('Đúng')).toBeInTheDocument();
+  expect(within(card).queryByText(/^Lần gần nhất/)).not.toBeInTheDocument(); // the result itself says it
+  fireEvent.click(within(card).getByRole('button', { name: 'Làm lại' }));
+  expect(within(card).getByText('Lần gần nhất: Đúng')).toHaveClass('pill-ok');
 });
