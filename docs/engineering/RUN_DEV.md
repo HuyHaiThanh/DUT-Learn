@@ -253,12 +253,17 @@ Tài khoản seed: `gv1@dutlearn.local`, `sv1@dutlearn.local` ở KTLT-01;
 thời điểm và test ID, không phụ thuộc spec trước. Hai viewport là 1280×800 và
 360×740; một worker, không retry; tất cả locator theo role/nhãn. Fixture kiểm
 console/pageerror và chiều rộng trang; chỉ cho phép HTTP 404/410 ở ca thu hồi/quyền,
-503/504 ở ca cố tình gây lỗi mô hình. Không giả lập API ứng dụng hoặc embedding.
+503/504 ở ca cố tình gây lỗi mô hình, 401 của `auth/me` khi khách mở trang chủ (spec 10). Không giả lập API ứng dụng hoặc embedding.
 Teardown đăng nhập API bằng tài khoản seed GV và thu hồi đúng các phiên bản do
 test vừa tạo, tránh các bản fixture giống nhau tích lũy vượt cửa sổ 20 ứng viên
 truy xuất dense. Bài tập, câu luyện tập và lịch sử vẫn giữ trong DB E2E để điều tra.
 DevDependency `@types/node` bổ sung cho `process.env` trong cấu hình và mã E2E;
 đây là khai báo kiểu cần cho typecheck, không thêm dependency runtime ứng dụng.
+
+Spec `10-a11y` (RV53) chạy axe-core (`@axe-core/playwright`, devDependency) với luật WCAG 2.1 A/AA trên trang chủ,
+đăng nhập, các trang SV (lớp, bài tập, luyện tập, tiến độ, đọc tài liệu), GV (gồm hộp AI đề xuất câu hỏi và menu
+người dùng đang mở) và quản trị, ở cả hai viewport; mọi vi phạm làm test hỏng. Đây là kiểm tra tự động theo luật,
+không thay cho thử với trình đọc màn hình hay người dùng thật.
 
 LLM chuẩn thư viện Python tại `e2e/fake_llm.py` chỉ bind `127.0.0.1:11500`,
 có `/v1/models`, `/v1/chat/completions` và `/__control` nhận mode `ok/down/slow`.

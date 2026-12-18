@@ -5,7 +5,7 @@ export { questions };
 export const password = 'e2e-only-password';
 export const unique = (info: TestInfo, label: string) => `T26 ${label} ${info.project.name} ${Date.now()} ${info.testId.slice(-8)}`;
 
-export async function login(page: Page, account: 'gv1' | 'gv2' | 'sv1') {
+export async function login(page: Page, account: 'gv1' | 'gv2' | 'sv1' | 'admin') {
   await page.goto('/login');
   await page.context().clearCookies();
   await page.getByLabel('Email', { exact: true }).fill(`${account}@dutlearn.local`);
