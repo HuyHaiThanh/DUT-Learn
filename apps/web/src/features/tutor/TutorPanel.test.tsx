@@ -160,6 +160,8 @@ it('thiếu căn cứ là thông báo trung tính, limitation hiển thị và f
   expect(screen.getByText('Chưa đủ căn cứ.').closest('.tutor-neutral')).not.toBeNull();
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   expect(screen.getByText('Hãy kiểm tra với giảng viên.')).toBeInTheDocument();
+  // The server text already says what to do next; the panel does not repeat it (RV57).
+  expect(screen.getByText('Chưa đủ căn cứ.').closest('.tutor-neutral')?.querySelectorAll('p')).toHaveLength(0);
   expect(screen.getByLabelText('Câu hỏi cho trợ giảng')).toHaveFocus();
 });
 
