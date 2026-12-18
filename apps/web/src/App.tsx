@@ -24,6 +24,7 @@ import { AdminClasses } from '@/pages/admin/Classes';
 import { Members } from '@/pages/admin/Members';
 import { LoginRedirect, RetryError, StaleNotice } from '@/components/feedback';
 import { PasswordDialog } from '@/features/PasswordDialog';
+import { useFocusRescue } from '@/components/focusRescue';
 
 /**
  * After an in-app navigation to another path, start the new page at the top and move focus to its
@@ -69,6 +70,7 @@ function Shell() {
   });
   useRefusalWatch();
   useRouteFocus();
+  useFocusRescue();
   // After a 401 the cached account (and the pages it unlocks) stays hidden until a load succeeds.
   const meBlocked = errorBlocks(me);
   if (isUnauthorized(me.error)) return <LoginRedirect />;
