@@ -12,11 +12,11 @@ const item: Assignment = { id: 'a1', title: 'Con trỏ', instructions: 'Viết c
 const version: Version = { id: 'v1', version_id: 'v1', version_no: 1, content: 'int main() {\n  return 0;\n}', submitted_at: '2026-11-12T16:59:00Z', is_late: false, grade: null };
 const grade: Grade = { revision_id: 'g1', revision_no: 1, status: 'draft', grade: 8.25, comment: 'Nhận xét nháp', criteria_snapshot: 'Đúng kết quả', published_at: null };
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
-function setup({ role = 'student', detail = true, assignment = item, versions = [] as Version[], rosterVersions = [version], revisions = () => [grade], write = async () => response({}) }:
-  { role?: 'student' | 'lecturer'; detail?: boolean; assignment?: Assignment; versions?: Version[]; rosterVersions?: Version[]; revisions?: () => Grade[]; write?: (path: string, init: RequestInit) => Promise<Response> } = {}) {
+function setup({ role = 'student', detail = true, assignment = item, assignments, versions = [] as Version[], rosterVersions = [version], revisions = () => [grade], write = async () => response({}) }:
+  { role?: 'student' | 'lecturer'; detail?: boolean; assignment?: Assignment; assignments?: Assignment[]; versions?: Version[]; rosterVersions?: Version[]; revisions?: () => Grade[]; write?: (path: string, init: RequestInit) => Promise<Response> } = {}) {
   const mock = vi.fn(async (path: string, init: RequestInit = {}) => {
     if (init?.method) return write(path, init);
-    if (path === '/api/classes/c1/assignments') return response([assignment]);
+    if (path === '/api/classes/c1/assignments') return response(assignments ?? [assignment]);
     if (path === '/api/assignments/a1') return response({ class_id: 'c1', ...assignment });
     if (path === '/api/assignments/a1/submissions/me') return response(versions);
     if (path === '/api/assignments/a1/submissions') return response([{ student: { id: 's1', full_name: 'Nguyễn An', email: 'an@example.test' }, versions: rosterVersions, latest_grade: grade }]);
@@ -524,4 +524,18 @@ it('the time left before a deadline is rounded down, never up', () => {
   expect(deadlineLabel(at(24 * hour), now)).toBe('Còn 1 ngày');
   expect(deadlineLabel(at(47 * hour), now)).toBe('Còn 1 ngày');
   expect(deadlineLabel(at(72 * hour), now)).toBe('Còn 3 ngày');
+});
+
+it('the deadline warns a student only while there is still something to hand in', async () => {
+  const past = '2020-01-01T00:00:00Z';
+  setup({ detail: false, assignments: [
+    { ...item, id: 'a1', title: 'Chưa nộp', due_at: past },
+    { ...item, id: 'a2', title: 'Đã nộp', due_at: past, my_versions: 2 },
+    { ...item, id: 'a3', title: 'Đã đóng', due_at: past, status: 'closed', my_versions: 1 },
+  ] });
+  const card = async (title: string) => (await screen.findByRole('link', { name: title })).closest('li')!;
+  expect(within(await card('Chưa nộp')).getByText('Đã quá hạn')).toHaveClass('pill-bad');
+  expect(within(await card('Đã nộp')).getByText('Đã hết hạn')).toHaveClass('pill-neutral');
+  expect(within(await card('Đã nộp')).queryByText('Đã quá hạn')).not.toBeInTheDocument();
+  expect(within(await card('Đã đóng')).queryByText(/hạn$/)).not.toBeInTheDocument();
 });

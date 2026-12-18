@@ -25,6 +25,13 @@ export function deadlineLabel(due: string, now = Date.now()): string {
   if (remaining < 86400000) return `Còn ${Math.floor(remaining / 3600000)} giờ`;
   return `Còn ${Math.floor(remaining / 86400000)} ngày`;
 }
+// What the deadline means for this student: a warning only while there is still something to hand in.
+export function DeadlinePill({ item }: { item: Pick<Assignment, 'due_at' | 'status' | 'my_versions'> }) {
+  if (!item.due_at || item.status === 'closed') return null;
+  const overdue = new Date(item.due_at).getTime() < Date.now();
+  if (item.my_versions) return <StatusPill tone="neutral" icon="clock">{overdue ? 'Đã hết hạn' : deadlineLabel(item.due_at)}</StatusPill>;
+  return <StatusPill tone={overdue ? 'bad' : 'warn'} icon="clock">{deadlineLabel(item.due_at)}</StatusPill>;
+}
 export function AssignmentStatus({ item }: { item: Assignment }) {
   return <StatusPill tone={item.status === 'published' ? 'ok' : 'neutral'} icon={item.status === 'closed' ? 'lock' : item.status === 'published' ? 'check' : 'clipboard'}>{labels[item.status]}</StatusPill>;
 }
