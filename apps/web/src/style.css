@@ -394,3 +394,13 @@ input:focus, textarea:focus, select:focus { border-color: var(--brand); }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; }
 }
+
+/* On a phone the wide tables scroll sideways: keep the row's name in view (RV54). Only the real
+   first column: the progress header's second row starts with a data column, so it stays put. */
+@media (max-width: 760px) {
+  .admin-table tr > :first-child, .progress-table thead tr:first-child > :first-child, .progress-table tbody tr > :first-child {
+    position: sticky; left: 0; z-index: 1; background: var(--surface); box-shadow: inset -1px 0 0 var(--line);
+  }
+  .admin-table thead tr > :first-child { background: var(--sky-2); }
+  .progress-table thead tr:first-child > :first-child { background: var(--sky-2); }
+}
