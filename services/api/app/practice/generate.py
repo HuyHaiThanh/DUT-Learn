@@ -66,6 +66,36 @@ def _refers_to_options(option: str) -> bool:
     )
 
 
+# Students never see the passage a draft came from, and the model writes "theo đoạn học
+# liệu" despite the prompt (RV46: 12 of 40 development drafts, unchanged by a stricter
+# prompt). Name the course material instead, which the attempt result links to (RV45).
+# Code fragments ("đoạn mã", "đoạn chương trình", "đoạn lệnh") are left as they are.
+_NOT_CODE = r"(?!\s+(mã|code|chương trình|lệnh|chuỗi))"
+_PASSAGE_REFS = [
+    (re.compile(r"\bđoạn\s+(học liệu|tài liệu|văn bản|văn)\b", re.IGNORECASE), "học liệu"),
+    (
+        re.compile(r"\b(theo|trong|của|từ)\s+đoạn(\s+(trên|này))?\b" + _NOT_CODE, re.IGNORECASE),
+        None,
+    ),
+    (re.compile(r"^đoạn\s+(trên|này)\b", re.IGNORECASE), "học liệu"),
+]
+
+
+def _match_case(original: str, replacement: str) -> str:
+    return replacement[:1].upper() + replacement[1:] if original[:1].isupper() else replacement
+
+
+def neutralize_passage_refs(text: str) -> str:
+    for pattern, replacement in _PASSAGE_REFS:
+
+        def replace(match: re.Match[str], fixed: str | None = replacement) -> str:
+            name = fixed if fixed is not None else f"{match.group(1)} học liệu"
+            return _match_case(match.group(0), name)
+
+        text = pattern.sub(replace, text)
+    return text
+
+
 _WORD = re.compile(r"\w+")
 
 
@@ -92,10 +122,10 @@ def parse_generated(text: str) -> ParsedQuestion | None:
             return None
         question = QuestionCreate(
             kind="mcq",
-            stem=data["cau_hoi"].strip(),
+            stem=neutralize_passage_refs(data["cau_hoi"].strip()),
             options=[option.strip() for option in options],
             answer_key=str(answer),
-            explanation=data["giai_thich"].strip(),
+            explanation=neutralize_passage_refs(data["giai_thich"].strip()),
         )
         assert question.options is not None
         if (

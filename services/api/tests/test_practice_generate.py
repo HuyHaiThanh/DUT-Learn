@@ -13,7 +13,12 @@ from app.config import get_settings
 from app.courses.models import ClassMember, Lesson
 from app.main import app
 from app.materials.models import Chunk, Material, MaterialVersion
-from app.practice.generate import parse_generated, shuffle_options, spread_chunks
+from app.practice.generate import (
+    neutralize_passage_refs,
+    parse_generated,
+    shuffle_options,
+    spread_chunks,
+)
 from app.practice.models import PracticeQuestion
 from app.practice.schemas import GenerateRequest, StudentQuestion
 from app.rag.fake_llm import FakeLLMClient
@@ -500,3 +505,37 @@ def test_drafts_follow_lesson_moved_during_generation(generation):
     saved = questions(generation)
     assert len(saved) == 3 and old_lesson != moved.id
     assert {q.lesson_id for q in saved} == {moved.id}
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Theo đoạn học liệu, khi gán địa chỉ?", "Theo học liệu, khi gán địa chỉ?"),
+        ("Ngôn ngữ C có đặc điểm gì theo đoạn?", "Ngôn ngữ C có đặc điểm gì theo học liệu?"),
+        ("Đoạn học liệu nêu rõ phần dừng.", "Học liệu nêu rõ phần dừng."),
+        ("Đoạn văn nêu rõ rằng C mạnh.", "Học liệu nêu rõ rằng C mạnh."),
+        ("Theo đoạn trên, x bằng 3.", "Theo học liệu, x bằng 3."),
+        # Code fragments and other senses of "đoạn" stay.
+        ("Trong đoạn mã sau, biến nào?", "Trong đoạn mã sau, biến nào?"),
+        ("Đoạn chương trình in ra gì?", "Đoạn chương trình in ra gì?"),
+        ("Hàm in đoạn [a, b].", "Hàm in đoạn [a, b]."),
+    ],
+)
+def test_passage_references_name_the_material(text, expected):
+    assert neutralize_passage_refs(text) == expected
+
+
+def test_parser_neutralizes_stem_and_explanation():
+    question = parse_generated(
+        json.dumps(
+            {
+                **VALID,
+                "cau_hoi": "Theo đoạn học liệu, " + VALID["cau_hoi"],
+                "giai_thich": "Đoạn học liệu nêu rõ.",
+            },
+            ensure_ascii=False,
+        )
+    )
+    assert question is not None
+    assert question.stem.startswith("Theo học liệu, ")
+    assert question.explanation == "Học liệu nêu rõ."

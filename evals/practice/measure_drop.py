@@ -10,6 +10,7 @@ git-ignored evals/runs/; only the counts are meant for the report.
 
 import argparse
 import json
+import re
 import sys
 from collections import Counter
 from datetime import UTC, datetime
@@ -58,6 +59,29 @@ def classify(text: str) -> str:
     return "schema"
 
 
+# Kept drafts that still lean on the passage the student never sees (practice-v3 rule).
+PASSAGE_REF = re.compile(
+    r"đoạn học liệu|(theo|trong) đoạn(?!\s+(mã|code|chương trình|lệnh|chuỗi))|đoạn (văn|trên|này)",
+    re.I,
+)
+
+
+def passage_refs(text: str) -> tuple[bool, bool]:
+    """(stem refers to the passage, explanation refers to it) for a kept draft."""
+    question = g.parse_generated(text)
+    if question is None:
+        return False, False
+    return bool(PASSAGE_REF.search(question.stem)), bool(PASSAGE_REF.search(question.explanation))
+
+
+def dev_pages(manifest: Path = ROOT / "evals/manifest.json") -> set[int]:
+    """1-based PDF pages of the development chapters; test chapters stay unseen."""
+    data = json.loads(manifest.read_text(encoding="utf-8"))
+    return {
+        p for entry in data["dev"] for p in range(entry["pdf_pages"][0], entry["pdf_pages"][1] + 1)
+    }
+
+
 def spread(items: list, count: int) -> list:
     if len(items) <= count:
         return items
@@ -69,7 +93,13 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--count", type=int, default=40)
     parser.add_argument("--title", default="Giáo trình Lập trình căn bản")
+    parser.add_argument(
+        "--all-chapters",
+        action="store_true",
+        help="Also use test chapters (default: development chapters only, as for every tuning run)",
+    )
     args = parser.parse_args()
+    allowed = None if args.all_chapters else dev_pages()
     settings = get_settings()
     llm = build_llm_client(settings)
     with Session(create_engine(settings.database_url)) as db:
@@ -87,10 +117,15 @@ def main() -> int:
             )
             .order_by(Chunk.ordinal)
         ).all()
+        if allowed is not None:
+            chunks = [
+                c for c in chunks if c.page_index + 1 in allowed and c.page_index_end + 1 in allowed
+            ]
         selected = spread(list(chunks), args.count)
         out_dir = ROOT / "evals/runs" / f"practice-drop-{datetime.now(UTC):%Y%m%dT%H%M%SZ}"
         out_dir.mkdir(parents=True)
         counts: Counter[str] = Counter()
+        refs: Counter[str] = Counter()
         durations = []
         with (out_dir / "drafts.jsonl").open("w", encoding="utf-8") as raw:
             for index, chunk in enumerate(selected, 1):
@@ -104,6 +139,9 @@ def main() -> int:
                 durations.append(perf_counter() - started)
                 reason = classify(result.text)
                 counts[reason] += 1
+                stem_ref, explanation_ref = passage_refs(result.text)
+                refs["stem"] += stem_ref
+                refs["explanation"] += explanation_ref
                 raw.write(
                     json.dumps(
                         {
@@ -124,6 +162,8 @@ def main() -> int:
         "drafts": len(selected),
         "counts": dict(counts.most_common()),
         "kept_rate": round(counts["kept"] / len(selected), 3) if selected else None,
+        "chapters": "all" if allowed is None else "dev",
+        "kept_referring_to_passage": {"stem": refs["stem"], "explanation": refs["explanation"]},
         "median_seconds": round(sorted(durations)[len(durations) // 2], 1) if durations else None,
     }
     (out_dir / "summary.json").write_text(
