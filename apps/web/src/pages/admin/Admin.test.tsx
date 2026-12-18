@@ -6,7 +6,7 @@ import { App } from '@/App';
 import type { AdminUser, Course, AdminClass, Member } from '@/api/admin';
 import type { ClassDetail, Me } from '@/api/types';
 
-const thao: AdminUser = { id: 'u1', full_name: 'Nguyễn Thị Phương Thảo', email: 'nguyen.thi.phuong.thao.102220108@sv1.dut.udn.vn', system_role: 'user', is_active: true };
+const thao: AdminUser = { id: 'u1', full_name: 'Nguyễn Thị Phương Thảo', email: 'nguyen.thi.phuong.thao.102229999@sv1.dut.udn.vn', system_role: 'user', is_active: true };
 const duc: AdminUser = { ...thao, id: 'u2', full_name: 'Trần Văn Đức', email: 'duc@example.test', is_active: false };
 const course: Course = { id: 'course1', code: '1022201', name: 'Lập trình hướng đối tượng và thiết kế phần mềm ứng dụng nâng cao' };
 const classroom: AdminClass = { id: 'c1', course_id: course.id, code: '1022201.2610.24.11A', term: '2026-2027 HK1', status: 'open', content_version: 0 };
