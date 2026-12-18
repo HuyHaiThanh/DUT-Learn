@@ -308,7 +308,7 @@ input[aria-invalid="true"] { border: 2px solid var(--danger); }
 .feature-icon { display: inline-grid; place-items: center; width: 44px; height: 44px; border-radius: var(--r-md); flex-shrink: 0; }
 .icon-sky { color: var(--brand); background: var(--sky); }
 .icon-warn { color: var(--warn); background: var(--warn-soft); }
-.status-pill { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; font-size: 13px; font-weight: 700; padding: 5px 10px; vertical-align: middle; width: fit-content; }
+.status-pill { display: inline-flex; align-items: center; gap: 6px; border-radius: 999px; font-size: 13px; font-weight: 700; padding: 5px 10px; vertical-align: middle; width: fit-content; white-space: nowrap; }
 .status-pill .icon { width: 16px; height: 16px; }
 .pill-neutral { color: var(--ink-2); background: var(--ground); }
 .pill-ok { color: var(--ok); background: var(--ok-soft); }

@@ -17,9 +17,13 @@ export type Grade = { revision_id: string; revision_no: number; status: 'draft' 
 export type Version = { id: string; version_id: string; version_no: number; content: string; submitted_at: string; is_late: boolean; grade: Pick<Grade, 'revision_id' | 'grade' | 'comment' | 'published_at'> | null };
 export type Student = { student: { id: string; full_name: string; email: string }; versions: Pick<Version, 'id' | 'version_no' | 'submitted_at' | 'is_late'>[]; latest_grade: Grade | null };
 export const labels = { draft: 'Nháp', published: 'Đang mở nộp', closed: 'Đã đóng' };
-export function deadlineLabel(due: string): string {
-  const remaining = new Date(due).getTime() - Date.now();
-  return remaining < 0 ? 'Đã quá hạn' : `Còn ${Math.ceil(remaining / 86400000)} ngày`;
+// Time left, rounded down so a close deadline never reads as further away than it is.
+export function deadlineLabel(due: string, now = Date.now()): string {
+  const remaining = new Date(due).getTime() - now;
+  if (remaining < 0) return 'Đã quá hạn';
+  if (remaining < 3600000) return 'Còn dưới 1 giờ';
+  if (remaining < 86400000) return `Còn ${Math.floor(remaining / 3600000)} giờ`;
+  return `Còn ${Math.floor(remaining / 86400000)} ngày`;
 }
 export function AssignmentStatus({ item }: { item: Assignment }) {
   return <StatusPill tone={item.status === 'published' ? 'ok' : 'neutral'} icon={item.status === 'closed' ? 'lock' : item.status === 'published' ? 'check' : 'clipboard'}>{labels[item.status]}</StatusPill>;

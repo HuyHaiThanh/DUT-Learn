@@ -6,7 +6,7 @@ import { Assignments } from '@/pages/class/Assignments';
 import type { ClassOutletContext } from '@/pages/class/ClassLayout';
 import { apiFetch } from '@/api/client';
 import { reconcileAssignmentRole } from './cache';
-import { date, localDate, type Assignment, type Grade, type Version } from './shared';
+import { date, deadlineLabel, localDate, type Assignment, type Grade, type Version } from './shared';
 
 const item: Assignment = { id: 'a1', title: 'Con trỏ', instructions: 'Viết chương trình', criteria: 'Đúng kết quả', due_at: null, lesson_id: null, status: 'published', submission_count: 1, my_versions: 0, my_grade_published: false };
 const version: Version = { id: 'v1', version_id: 'v1', version_no: 1, content: 'int main() {\n  return 0;\n}', submitted_at: '2026-11-12T16:59:00Z', is_late: false, grade: null };
@@ -511,4 +511,17 @@ it('giảng viên thấy "Đã quá hạn" nhưng không có lời nhắn cho si
   setup({ role: 'lecturer', assignment: { ...item, due_at: '2020-01-01T00:00:00Z' } });
   expect(await screen.findByText('Đã quá hạn')).toBeInTheDocument();
   expect(screen.queryByText(/lần nộp sau hạn/)).not.toBeInTheDocument();
+});
+
+it('the time left before a deadline is rounded down, never up', () => {
+  const now = Date.parse('2026-12-19T10:00:00Z');
+  const at = (ms: number) => new Date(now + ms).toISOString();
+  const hour = 3600000;
+  expect(deadlineLabel(at(-1), now)).toBe('Đã quá hạn');
+  expect(deadlineLabel(at(30 * 60000), now)).toBe('Còn dưới 1 giờ');
+  expect(deadlineLabel(at(hour), now)).toBe('Còn 1 giờ');
+  expect(deadlineLabel(at(23.9 * hour), now)).toBe('Còn 23 giờ');
+  expect(deadlineLabel(at(24 * hour), now)).toBe('Còn 1 ngày');
+  expect(deadlineLabel(at(47 * hour), now)).toBe('Còn 1 ngày');
+  expect(deadlineLabel(at(72 * hour), now)).toBe('Còn 3 ngày');
 });
