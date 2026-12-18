@@ -423,3 +423,18 @@ it.each([[503, true], [403, false]] as const)('SV: nạp lại lỗi %s giữ đ
   else expect(screen.queryByRole('radio', { name: '2' })).not.toBeInTheDocument();
   focusManager.setFocused(undefined);
 });
+it('sau khi làm câu AI, sinh viên mở được đoạn nguồn (tab mới, đúng trang và đoạn); không có nguồn thì không hiện link', async () => {
+  const source = { version_id: 'v1', material_title: 'Giáo trình C', page_index: 11, page_label: '12', char_start: 40, char_end: 90 };
+  setup('student', [student], () => response({ ...result, source }));
+  fireEvent.click(await screen.findByRole('radio', { name: /2$/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Nộp' }));
+  const link = await screen.findByRole('link', { name: 'Xem đoạn nguồn: Giáo trình C, trang 12' });
+  expect(link).toHaveAttribute('href', '/doc/v1?page=12&hl=40-90');
+  expect(link).toHaveAttribute('target', '_blank');
+  cleanup();
+  setup('student', [student], () => response({ ...result, source: null }));
+  fireEvent.click(await screen.findByRole('radio', { name: /2$/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Nộp' }));
+  await screen.findByText('Đúng');
+  expect(screen.queryByRole('link', { name: /Xem đoạn nguồn/ })).not.toBeInTheDocument();
+});

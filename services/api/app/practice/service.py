@@ -14,11 +14,13 @@ from app.courses.models import Class, Lesson
 from app.deps import class_role, require_class_lecturer, require_class_member
 from app.errors import APIError
 from app.materials.models import Chunk, Material, MaterialVersion
+from app.materials.policy import can_read_version
 from app.practice.models import PracticeAttempt, PracticeQuestion
 from app.practice.schemas import (
     AttemptCreate,
     AttemptResult,
     LecturerQuestion,
+    PracticeSource,
     QuestionCreate,
     QuestionPatch,
     QuestionSource,
@@ -270,13 +272,48 @@ def transition(
     return question
 
 
-def attempt_result(attempt: PracticeAttempt) -> AttemptResult:
+def student_source(db: Session, user: User, question: PracticeQuestion) -> PracticeSource | None:
+    """The question's source passage if this student may open its version now.
+
+    The same rule as the reader (can_read_version): the class's active, published,
+    student-visible version. A superseded or revoked source gives null rather than a
+    link the reader would refuse, and never exposes a version the student cannot read.
+    """
+    if question.source_chunk_id is None or question.source_version_id is None:
+        return None
+    row = db.execute(
+        select(Chunk, MaterialVersion, Material)
+        .join(MaterialVersion, MaterialVersion.id == Chunk.version_id)
+        .join(Material, Material.id == MaterialVersion.material_id)
+        .where(
+            Chunk.id == question.source_chunk_id,
+            Chunk.version_id == question.source_version_id,
+            Material.class_id == question.class_id,
+        )
+    ).first()
+    if row is None:
+        return None
+    chunk, version, material = row
+    if not can_read_version(db, user, version):
+        return None
+    return PracticeSource(
+        version_id=version.id,
+        material_title=material.title,
+        page_index=chunk.page_index,
+        page_label=chunk.page_label,
+        char_start=chunk.char_start,
+        char_end=chunk.char_end,
+    )
+
+
+def attempt_result(attempt: PracticeAttempt, source: PracticeSource | None = None) -> AttemptResult:
     return AttemptResult(
         attempt_id=attempt.id,
         is_correct=attempt.is_correct,
         answer_key=attempt.question_snapshot["answer_key"],
         explanation=attempt.question_snapshot["explanation"],
         submitted_at=attempt.submitted_at,
+        source=source,
     )
 
 
@@ -294,7 +331,7 @@ def submit_attempt(
         attempt = db.get(PracticeAttempt, stored[1])
         if attempt is None:
             raise HTTPException(404)
-        return attempt_result(attempt)
+        return attempt_result(attempt, student_source(db, user, question))
 
     existing = replay()
     if existing is not None:
@@ -340,6 +377,9 @@ def submit_attempt(
         record_event(
             db, user.id, question.class_id, "practice_attempted", "practice_question", question.id
         )
+        # Read with the attempt's checks, before commit. The link is a convenience; the
+        # reader itself still refuses a version revoked after this point.
+        source = student_source(db, user, question)
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -348,4 +388,4 @@ def submit_attempt(
             return existing
         raise
     db.refresh(attempt)
-    return attempt_result(attempt)
+    return attempt_result(attempt, source)

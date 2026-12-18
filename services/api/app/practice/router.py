@@ -170,9 +170,10 @@ def own_attempts(
         )
         .order_by(PracticeAttempt.submitted_at, PracticeAttempt.id)
     ).all()
+    source = service.student_source(db, user, question)
     return [
         AttemptHistory(
-            **service.attempt_result(a).model_dump(),
+            **service.attempt_result(a, source).model_dump(),
             response=a.response,
             question_snapshot=a.question_snapshot,
         )

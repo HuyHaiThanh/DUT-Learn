@@ -186,6 +186,8 @@ function StudentCard({ question, classId, userId }: { question: StudentQuestion;
       <p className={`row-title${result.is_correct === null ? '' : result.is_correct ? ' practice-correct' : ' practice-incorrect'}`}>{result.is_correct === null ? 'Đã ghi nhận câu trả lời' : <><Icon name={result.is_correct ? 'check' : 'close'} />{result.is_correct ? 'Đúng' : 'Chưa đúng'}</>}</p>
       <p><strong>{question.kind === 'mcq' ? 'Đáp án đúng' : 'Đáp án mẫu'}</strong></p><QuestionStem text={question.kind === 'mcq' ? question.options?.[Number(result.answer_key)] ?? result.answer_key : result.answer_key} />
       <p><strong>Giải thích</strong></p><QuestionStem text={result.explanation} />
+      {/* A new tab keeps this result on screen while the student reads the passage. */}
+      {result.source && <p className="practice-source"><a href={`/doc/${result.source.version_id}?page=${result.source.page_index + 1}&hl=${result.source.char_start}-${result.source.char_end}`} target="_blank" rel="noopener noreferrer">Xem đoạn nguồn: {result.source.material_title}, trang {result.source.page_label ?? result.source.page_index + 1}</a></p>}
       {question.kind === 'short' && <p>Câu tự luận không chấm tự động; hãy tự đối chiếu với đáp án mẫu.</p>}
     </div>}
     {(result || mutation.isError || resumed) && <Button variant="outline" disabled={mutation.isPending} onClick={restart}>Làm lại</Button>}

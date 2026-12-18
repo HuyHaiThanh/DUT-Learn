@@ -106,12 +106,25 @@ class AttemptCreate(BaseModel):
     idempotency_key: str = Field(min_length=8, max_length=100)
 
 
+class PracticeSource(BaseModel):
+    """The passage an AI-drafted question came from, for the student who answered it (RV45)."""
+
+    version_id: UUID
+    material_title: str
+    page_index: int
+    page_label: str | None
+    char_start: int
+    char_end: int
+
+
 class AttemptResult(BaseModel):
     attempt_id: UUID
     is_correct: bool | None
     answer_key: str
     explanation: str
     submitted_at: datetime
+    # Only when the student may open that version now (I2/I3): otherwise null.
+    source: PracticeSource | None = None
 
 
 class AttemptHistory(AttemptResult):
