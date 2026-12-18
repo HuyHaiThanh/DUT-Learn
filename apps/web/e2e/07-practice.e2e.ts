@@ -42,6 +42,9 @@ test('Luyện tập: câu GV công bố, câu AI có nguồn và chờ duyệt',
   const student = page.getByRole('article').filter({ has: page.getByRole('group', { name: stem, exact: true }) });
   await student.getByRole('radio', { name: /Địa chỉ của đối tượng/ }).check();
   await student.getByRole('button', { name: 'Nộp', exact: true }).click();
-  await expect(student.getByRole('status')).toContainText('Đúng');
-  await expect(student.getByRole('status')).toContainText('Con trỏ chứa địa chỉ của đối tượng.');
+  const result = student.getByRole('region', { name: 'Kết quả lượt làm' });
+  await expect(result).toContainText('Đúng');
+  await expect(result).toContainText('Con trỏ chứa địa chỉ của đối tượng.');
+  // RV55: the submit button is gone, so focus moves to the result instead of falling to <body>.
+  await expect(result).toBeFocused();
 });

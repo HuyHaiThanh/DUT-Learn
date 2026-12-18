@@ -150,12 +150,26 @@ function StudentCard({ question, classId, userId }: { question: StudentQuestion;
   const baseline = useRef(question.my_attempts);
   const pending = useRef(false);
   const id = useId();
+  // The submit button and "Làm lại" disappear when pressed: move focus to what replaced them
+  // (the result, or the first answer field) unless the student already went elsewhere.
+  const card = useRef<HTMLElement>(null);
+  const resultBox = useRef<HTMLDivElement>(null);
+  const refocus = useRef<'result' | 'answer' | null>(null);
+  const [focusTick, setFocusTick] = useState(0);
+  useEffect(() => {
+    const target = refocus.current;
+    refocus.current = null;
+    const active = document.activeElement;
+    if (!target || (active && active !== document.body && !card.current?.contains(active))) return;
+    if (target === 'result') resultBox.current?.focus();
+    else card.current?.querySelector<HTMLElement>('input:not([disabled]), textarea:not([disabled])')?.focus();
+  }, [focusTick]);
   const mutation = useMutation({
     mutationFn: (body: { response: string; idempotency_key: string }) => apiFetch<AttemptResult>(`/practice/${question.id}/attempts`, { method: 'POST', body: JSON.stringify(body) }),
     onSuccess: (data, sent) => {
       // A late success of an older attempt must not drop the key of a newer pending one.
       if (readPending(storageKey)?.idempotency_key === sent.idempotency_key) sessionStorage.removeItem(storageKey);
-      setResumed(false); void client.invalidateQueries({ queryKey: ['progress', classId] }); setResult(data);
+      setResumed(false); void client.invalidateQueries({ queryKey: ['progress', classId] }); refocus.current = 'result'; setFocusTick(n => n + 1); setResult(data);
       if (replay.current) { replay.current = false; void client.invalidateQueries({ queryKey: ['practice', classId] }); setCount(n => Math.max(n, question.my_attempts)); }
       else setCount(n => Math.max(n, question.my_attempts, baseline.current + 1));
     },
@@ -173,8 +187,8 @@ function StudentCard({ question, classId, userId }: { question: StudentQuestion;
     if (!submission.current) { baseline.current = Math.max(count, question.my_attempts); submission.current = { response, idempotency_key: crypto.randomUUID() }; sessionStorage.setItem(storageKey, JSON.stringify(submission.current)); }
     setLocked(true); mutation.mutate(submission.current);
   }
-  function restart() { sessionStorage.removeItem(storageKey); sessionStorage.removeItem(unsentKey); setResumed(false); replay.current = false; submission.current = null; setResponse(''); setResult(null); setLocked(false); mutation.reset(); }
-  return <article className="practice-card">
+  function restart() { refocus.current = 'answer'; setFocusTick(n => n + 1); sessionStorage.removeItem(storageKey); sessionStorage.removeItem(unsentKey); setResumed(false); replay.current = false; submission.current = null; setResponse(''); setResult(null); setLocked(false); mutation.reset(); }
+  return <article className="practice-card" ref={card}>
     <div className="practice-labels"><StatusPill tone="sky" icon="clipboard">{question.kind === 'mcq' ? 'Trắc nghiệm' : 'Tự luận ngắn'}</StatusPill><p className="metadata" aria-live="polite">Đã làm {Math.max(count, question.my_attempts)} lần</p></div>{question.kind === 'short' && <div className="practice-prompt"><QuestionStem text={question.stem} /></div>}
     <form onSubmit={e => { e.preventDefault(); submit(); }}>
       {question.kind === 'mcq' ? <fieldset disabled={locked || mutation.isPending}><legend><QuestionStem text={question.stem} /></legend>{question.options?.map((option, i) => <label className="practice-radio" key={i}><input type="radio" name={id} checked={response === String(i)} onChange={() => setResponse(String(i))} /><span className="option-letter" aria-hidden="true">{String.fromCharCode(65 + i)}</span><span className="practice-option-content"><OptionText text={option} /></span></label>)}</fieldset> : <div className="form-field"><Label htmlFor={id}>Câu trả lời</Label><textarea id={id} required maxLength={5000} disabled={locked || mutation.isPending} value={response} onChange={e => setResponse(e.target.value)} /></div>}
@@ -182,7 +196,7 @@ function StudentCard({ question, classId, userId }: { question: StudentQuestion;
     </form>
     {resumed && !mutation.isPending && !mutation.isError && <p role="status" className="metadata">Lần nộp trước chưa nhận được kết quả. Bấm “Nộp” để gửi lại đúng câu trả lời này (không tính thêm lượt), hoặc “Làm lại”.</p>}
     <PracticeError error={mutation.error} />
-    {result && <div className={`practice-result result-${result.is_correct === null ? 'neutral' : result.is_correct ? 'ok' : 'bad'}`} role="status">
+    {result && <div ref={resultBox} tabIndex={-1} className={`practice-result result-${result.is_correct === null ? 'neutral' : result.is_correct ? 'ok' : 'bad'}`} role="region" aria-label="Kết quả lượt làm">
       <p className={`row-title${result.is_correct === null ? '' : result.is_correct ? ' practice-correct' : ' practice-incorrect'}`}>{result.is_correct === null ? 'Đã ghi nhận câu trả lời' : <><Icon name={result.is_correct ? 'check' : 'close'} />{result.is_correct ? 'Đúng' : 'Chưa đúng'}</>}</p>
       <p><strong>{question.kind === 'mcq' ? 'Đáp án đúng' : 'Đáp án mẫu'}</strong></p><QuestionStem text={question.kind === 'mcq' ? question.options?.[Number(result.answer_key)] ?? result.answer_key : result.answer_key} />
       <p><strong>Giải thích</strong></p><QuestionStem text={result.explanation} />

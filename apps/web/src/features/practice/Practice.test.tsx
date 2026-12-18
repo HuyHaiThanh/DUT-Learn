@@ -188,6 +188,34 @@ it.each([true, false])('SV chỉ thấy kết quả và giải thích sau nộp:
   expect(JSON.parse(String(mock.mock.calls.find(([, init]) => init?.method)?.[1]?.body)).response).toBe('1');
 });
 
+it('focus moves to the result after Nộp and back to the answer after Làm lại', async () => {
+  setup('student', [student], () => response(result));
+  fireEvent.click(await screen.findByRole('radio', { name: '2' }));
+  const submit = screen.getByRole('button', { name: 'Nộp' });
+  submit.focus();
+  fireEvent.click(submit);
+  const box = await screen.findByRole('region', { name: 'Kết quả lượt làm' });
+  await waitFor(() => expect(box).toHaveFocus());
+  const again = screen.getByRole('button', { name: 'Làm lại' });
+  again.focus();
+  fireEvent.click(again);
+  await waitFor(() => expect(screen.getAllByRole('radio')[0]).toHaveFocus());
+});
+
+it('a result that arrives after the student moved on does not take focus', async () => {
+  let finish!: (value: Response) => void;
+  setup('student', [student], () => new Promise<Response>(resolve => { finish = resolve; }));
+  fireEvent.click(await screen.findByRole('radio', { name: '2' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Nộp' }));
+  const elsewhere = document.body.appendChild(document.createElement('button'));
+  elsewhere.focus();
+  await waitFor(() => expect(finish).toBeTypeOf('function'));
+  finish(response(result));
+  await screen.findByRole('region', { name: 'Kết quả lượt làm' });
+  expect(elsewhere).toHaveFocus();
+  elsewhere.remove();
+});
+
 it('lượt làm thành công làm mới tiến độ của lớp', async () => {
   const spy = vi.spyOn(QueryClient.prototype, 'invalidateQueries');
   setup('student', [student], () => response(result));
