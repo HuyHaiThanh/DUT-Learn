@@ -31,6 +31,11 @@ export function SelectField({ label, children, ...props }: React.SelectHTMLAttri
 export function Table({ label, headers, children }: { label: string; headers: string[]; children: ReactNode }) {
   return <div className="admin-table-scroll" role="region" aria-label={label} tabIndex={0}><table className="admin-table"><caption className="sr-only">{label}</caption>{headers.at(-1) === 'Thao tác' && <colgroup>{headers.map(h => <col key={h} className={h === 'Thao tác' ? 'col-actions' : undefined} />)}</colgroup>}<thead><tr>{headers.map(h => <th scope="col" key={h}>{h}</th>)}</tr></thead><tbody>{children}</tbody></table></div>;
 }
+/** An email that wraps before "@" when the column is narrow, not in the middle of a word. */
+export function Email({ value }: { value: string }) {
+  const at = value.indexOf('@');
+  return at > 0 ? <>{value.slice(0, at)}<wbr />{value.slice(at)}</> : <>{value}</>;
+}
 export function Empty({ children }: { children: ReactNode }) { return <div className="state-panel"><p>{children}</p></div>; }
 // Client-side filtering is case-insensitive, preserves Vietnamese accents.
 export const matches = (name: string, email: string, search: string) => `${name} ${email}`.normalize('NFC').toLocaleLowerCase('vi').includes(search.trim().normalize('NFC').toLocaleLowerCase('vi'));

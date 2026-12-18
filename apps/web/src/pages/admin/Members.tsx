@@ -8,7 +8,7 @@ import { EditAction } from '@/features/crud';
 import { ApiError } from '@/api/client';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
-import { Empty, Field, matches, MutationError, QueryState, SelectField, Table } from './shared';
+import { Email, Empty, Field, matches, MutationError, QueryState, SelectField, Table } from './shared';
 
 function Remove({ member, name, classroom, onRemoved }: { member: Member; name: string; classroom: AdminClass; onRemoved: (name: string) => void }) {
   const client = useQueryClient();
@@ -70,7 +70,7 @@ function MemberPage({ classId }: { classId: string }) {
       return <section className="admin-member-group" aria-label={label} key={group}><h3 className="section-title">{label} ({rows.length})</h3>{rows.length ? <Table label={`Danh sách ${label.toLocaleLowerCase('vi')}`} headers={['Họ tên', 'Email', 'Thao tác']}>{rows.map(m => {
         const user = users.data?.find(u => u.id === m.user_id);
         const name = user?.full_name ?? `${m.user_id.slice(0, 8)}…`;
-        return <tr key={m.id}><td className="admin-name">{name}</td><td>{user?.email ?? 'Không tìm thấy người dùng'}</td><td><div className="material-actions"><EditAction label="Đổi vai trò" name={name} queryKeys={[adminKeys.members(classId)]} onSuccess={() => invalidateAccess(client, classId)} action={data => updateMember(classId, m.user_id, data.get('role') as Member['role'])}>
+        return <tr key={m.id}><td className="admin-name">{name}</td><td className="admin-email">{user ? <Email value={user.email} /> : 'Không tìm thấy người dùng'}</td><td><div className="material-actions"><EditAction label="Đổi vai trò" name={name} queryKeys={[adminKeys.members(classId)]} onSuccess={() => invalidateAccess(client, classId)} action={data => updateMember(classId, m.user_id, data.get('role') as Member['role'])}>
           <SelectField label="Vai trò trong lớp" name="role" defaultValue={m.role}><option value="student">Sinh viên</option><option value="lecturer">Giảng viên</option></SelectField>
         </EditAction><Remove member={m} name={name} classroom={classroom} onRemoved={name => setNotice(`Đã gỡ ${name} khỏi lớp.`)} /></div></td></tr>;
       })}</Table> : <Empty>Chưa có {label.toLocaleLowerCase('vi')}. Chọn người dùng và vai trò trong form Ghi danh phía trên để thêm.</Empty>}</section>;

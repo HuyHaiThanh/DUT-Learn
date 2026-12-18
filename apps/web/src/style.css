@@ -201,6 +201,8 @@ input[aria-invalid="true"] { border: 2px solid var(--danger); }
 .admin-table th { background: var(--ground); font-size: 14px; color: var(--ink-2); font-weight: 500; }
 .admin-table th, .admin-table td { padding: 12px 16px; vertical-align: top; overflow-wrap: anywhere; }
 .admin-table td { border-top: 1px solid var(--line); }
+/* Break emails at the <wbr> before "@"; only a part that still does not fit breaks inside. */
+.admin-table td.admin-email { overflow-wrap: break-word; }
 .admin-table .material-actions { margin: 0; gap: 6px; }
 .admin-table .col-actions { width: 210px; }
 @media (min-width: 1100px) { .admin-table .col-actions { width: 350px; } }

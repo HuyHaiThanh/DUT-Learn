@@ -6,7 +6,7 @@ import { useMe, invalidateAccess } from '@/features/auth';
 import { ConfirmAction, EditAction } from '@/features/crud';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
-import { Empty, Field, matches, MutationError, QueryState, SelectField, Table } from './shared';
+import { Email, Empty, Field, matches, MutationError, QueryState, SelectField, Table } from './shared';
 
 /** The role select plus the role it showed when the dialog opened; the dialog unmounts on close, so each opening records afresh. */
 function RoleField({ role }: { role: AdminUser['system_role'] }) {
@@ -72,6 +72,6 @@ export function Users() {
   return <section aria-labelledby="admin-users-heading"><div className="admin-heading"><h2 id="admin-users-heading" className="section-title">Người dùng</h2>{add}</div>
     {notice && <p role="status" className="admin-success">{notice}</p>}
     <QueryState queries={[users]}><div className="admin-toolbar"><Field label="Tìm theo tên hoặc email" type="search" value={search} onChange={e => setSearch(e.target.value)} /><p className="metadata">Lọc trong {users.data?.length ?? 0} người dùng đã tải<br />Không phân biệt hoa thường, có phân biệt dấu.</p></div>
-      {rows.length ? <Table label="Danh sách người dùng" headers={['Họ tên', 'Email', 'Vai trò hệ thống', 'Trạng thái', 'Thao tác']}>{rows.map(u => <tr key={u.id}><td className="admin-name">{u.full_name}</td><td>{u.email}</td><td>{u.system_role === 'admin' ? 'Quản trị viên' : 'Người dùng'}</td><td><StatusPill tone={u.is_active ? 'ok' : 'neutral'} icon={u.is_active ? 'check' : 'lock'}>{u.is_active ? 'Đang hoạt động' : 'Đã khóa'}</StatusPill></td><td><UserActions user={u} /></td></tr>)}</Table> : <Empty>{search ? 'Không có người dùng khớp bộ lọc. Thử tên hoặc email khác.' : 'Chưa có người dùng. Chọn “Thêm người dùng” để tạo tài khoản.'}</Empty>}
+      {rows.length ? <Table label="Danh sách người dùng" headers={['Họ tên', 'Email', 'Vai trò hệ thống', 'Trạng thái', 'Thao tác']}>{rows.map(u => <tr key={u.id}><td className="admin-name">{u.full_name}</td><td className="admin-email"><Email value={u.email} /></td><td>{u.system_role === 'admin' ? 'Quản trị viên' : 'Người dùng'}</td><td><StatusPill tone={u.is_active ? 'ok' : 'neutral'} icon={u.is_active ? 'check' : 'lock'}>{u.is_active ? 'Đang hoạt động' : 'Đã khóa'}</StatusPill></td><td><UserActions user={u} /></td></tr>)}</Table> : <Empty>{search ? 'Không có người dùng khớp bộ lọc. Thử tên hoặc email khác.' : 'Chưa có người dùng. Chọn “Thêm người dùng” để tạo tài khoản.'}</Empty>}
     </QueryState></section>;
 }

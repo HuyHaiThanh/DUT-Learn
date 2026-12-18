@@ -417,3 +417,10 @@ it.each(['short', '          '])('blocks invalid reset passwords: %s', async pas
   fireEvent.submit(screen.getByRole('form', { name: 'Đặt lại mật khẩu' }));
   expect(writes(mock, 'POST')).toHaveLength(0);
 });
+it('email dài trong bảng người dùng xuống dòng trước "@", không ngắt giữa chữ', async () => {
+  setup({});
+  const cell = (await screen.findByText(thao.email)).closest('td')!;
+  expect(cell).toHaveClass('admin-email');
+  const wbr = cell.querySelector('wbr');
+  expect(wbr?.nextSibling?.textContent).toBe(thao.email.slice(thao.email.indexOf('@')));
+});
