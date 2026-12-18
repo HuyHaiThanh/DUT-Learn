@@ -58,7 +58,8 @@
 .landing-faq { border-bottom: 1px solid var(--line); padding-block: 12px; }
 .landing-faq summary { font-weight: 700; cursor: pointer; min-height: 44px; padding-block: 10px; }
 .landing-faq p { color: var(--ink-2); padding-block: 8px; max-width: 900px; }
-.landing-faq a, .landing-footer a { color: var(--brand); }
+/* Inline links in running text are underlined: the colour alone is too close to the text (WCAG 1.4.1). */
+.landing-faq a, .landing-footer a { color: var(--brand); text-decoration: underline; }
 .landing-footer { color: var(--ink-3); font-size: 13px; padding-block: 48px 32px; }
 .landing-footer p + p { margin-top: 8px; }
 @media (max-width: 960px) {
