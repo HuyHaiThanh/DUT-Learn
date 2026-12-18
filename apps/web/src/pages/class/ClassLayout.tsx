@@ -30,7 +30,7 @@ export function ClassLayout() {
   const blocking = errorBlocks(classroom) || (outdatedRole && classroom.isError);
   if (isUnauthorized(classroom.error)) return <LoginRedirect />;
   const back = classroom.data ? classroom.data.role === 'lecturer' ? '/giang-day' : '/hoc' : me.classes.find(c => c.class_id === classId)?.role === 'lecturer' ? '/giang-day' : homePath(me);
-  const backLink = <Link to={back} aria-label="Quay lại danh sách lớp">← Lớp của tôi</Link>;
+  const backLink = <Link to={back}><span aria-hidden="true">← </span>Lớp của tôi</Link>;
   if (blocking && classroom.error instanceof ApiError && classroom.error.status === 404) return <div className="state-panel"><p role="alert">Không tìm thấy lớp hoặc bạn không có quyền xem.</p>{backLink}</div>;
   if (blocking) return <RetryError homeTo={back} retry={() => void classroom.refetch()} />;
   if (classroom.isPending || outdatedRole) return <p role="status" className="state-panel"><span className="spinner" aria-hidden="true" />Đang tải lớp…</p>;

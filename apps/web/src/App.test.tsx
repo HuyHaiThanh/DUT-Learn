@@ -241,7 +241,7 @@ it('429 làm tròn phút, chặn gửi lại và mở nút sau đếm ngược',
   expect(screen.queryByText('Phản hồi mới')).not.toBeInTheDocument();
   fireEvent.click(row);
   expect(await screen.findByRole('heading', { name: 'Kỹ thuật lập trình' })).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'Quay lại danh sách lớp' })).toHaveAttribute('href', '/hoc');
+  expect(screen.getByRole('link', { name: 'Lớp của tôi' })).toHaveAttribute('href', '/hoc');
   expect(fetchMock.mock.calls.every(([path]) => ['/api/auth/me', '/api/classes', '/api/me/continue', '/api/classes/c1/assignments', '/api/classes/c1', '/api/classes/c1/materials'].includes(path))).toBe(true);
 });
 it('nút tài khoản có đúng họ tên hiển thị trong tên trợ năng và mở menu', async () => {

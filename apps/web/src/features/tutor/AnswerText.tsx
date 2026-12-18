@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import type { Citation } from './api';
 
 export function CitationButton({ citation, open }: { citation: Citation; open: (citation: Citation) => void }) {
-  return <button type="button" className="tutor-citation" aria-label={`Nguồn ${citation.ordinal}, trang ${citation.page_label ?? citation.page_index + 1}`} onClick={() => open(citation)}>{citation.ordinal} · tr.{citation.page_label ?? citation.page_index + 1}</button>;
+  return <button type="button" className="tutor-citation" onClick={() => open(citation)}><span aria-hidden="true">{citation.ordinal} · tr.{citation.page_label ?? citation.page_index + 1}</span><span className="sr-only">{`Nguồn ${citation.ordinal}, trang ${citation.page_label ?? citation.page_index + 1}`}</span></button>;
 }
 
 /** Only parse citation markers outside fenced and inline code; React escapes all text. */

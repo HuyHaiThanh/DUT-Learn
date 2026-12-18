@@ -109,8 +109,8 @@ export function ReaderLayout({ children, assistant, tab, setTab }: { children: R
     {assistant && <div className="reader-mobile-tabs" role="tablist" aria-label="Chế độ xem" onKeyDown={e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); select(tab === 'document' ? 'assistant' : 'document'); } }}>
       {(['document', 'assistant'] as const).map(value => <button key={value} id={`reader-tab-${value}`} role="tab" aria-controls={`reader-pane-${value}`} tabIndex={tab === value ? 0 : -1} aria-selected={tab === value} onClick={() => setTab(value)}>{value === 'document' ? 'Tài liệu' : 'Trợ giảng'}</button>)}
     </div>}
-    <div id="reader-pane-document" role={assistant ? 'tabpanel' : undefined} aria-labelledby={assistant ? 'reader-tab-document' : undefined} className="reader-document" data-mobile-hidden={tab !== 'document'}>{children}</div>
-    {assistant && <aside id="reader-pane-assistant" role="tabpanel" aria-labelledby="reader-tab-assistant" className="reader-assistant" data-mobile-hidden={tab !== 'assistant'}>{assistant}</aside>}
+    <div id="reader-pane-document" role={assistant ? 'tabpanel' : 'region'} aria-labelledby={assistant ? 'reader-tab-document' : undefined} aria-label={assistant ? undefined : 'Nội dung tài liệu'} tabIndex={0} className="reader-document" data-mobile-hidden={tab !== 'document'}>{children}</div>
+    {assistant && <section id="reader-pane-assistant" role="tabpanel" aria-labelledby="reader-tab-assistant" className="reader-assistant" data-mobile-hidden={tab !== 'assistant'}>{assistant}</section>}
   </div>;
 }
 

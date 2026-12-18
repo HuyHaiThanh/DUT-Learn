@@ -57,7 +57,7 @@ it('SV chỉ thấy bài công bố, chưa có học liệu và link về đúng
   expect(screen.queryByText(draft.title)).not.toBeInTheDocument();
   expect(await screen.findByText('Chưa có học liệu')).toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Thêm bài học' })).not.toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'Quay lại danh sách lớp' })).toHaveAttribute('href', '/hoc');
+  expect(screen.getByRole('link', { name: 'Lớp của tôi' })).toHaveAttribute('href', '/hoc');
 });
 it('SV có trạng thái rỗng', async () => {
   setup({ lessons: [] });
@@ -67,7 +67,7 @@ it('GV thấy nhãn, mở thêm bài, focus và Escape trả focus', async () =>
   setup({ lecturer: true, lessons: [published, draft] });
   expect(await screen.findByText('Nháp')).toBeInTheDocument();
   expect(screen.getByText('Đã công bố')).toBeInTheDocument();
-  expect(screen.getByRole('link', { name: 'Quay lại danh sách lớp' })).toHaveAttribute('href', '/giang-day');
+  expect(screen.getByRole('link', { name: 'Lớp của tôi' })).toHaveAttribute('href', '/giang-day');
   const trigger = screen.getByRole('button', { name: 'Thêm bài học' });
   trigger.focus(); fireEvent.click(trigger);
   expect(screen.getByRole('dialog')).toHaveTextContent('Thêm bài học');
@@ -150,7 +150,7 @@ it('đang gửi chặn đóng và gửi lặp', async () => {
 it('404 có thông báo và link về', async () => {
   setup({ status: 404 });
   expect(await screen.findByRole('alert')).toHaveTextContent('Không tìm thấy lớp hoặc bạn không có quyền xem.');
-  expect(screen.getByRole('link', { name: 'Quay lại danh sách lớp' })).toHaveAttribute('href', '/hoc');
+  expect(screen.getByRole('link', { name: 'Lớp của tôi' })).toHaveAttribute('href', '/hoc');
 });
 it('đang tải và lỗi mạng có thể thử lại', async () => {
   let resolve!: (value: Response) => void;

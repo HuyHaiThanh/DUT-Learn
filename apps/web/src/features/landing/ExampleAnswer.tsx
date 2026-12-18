@@ -19,7 +19,7 @@ export function ExampleAnswer() {
       const citation = /^\[(\d)\]$/.exec(part);
       if (!citation) return part;
       const value = example.sources[Number(citation[1]) - 1];
-      return <button key={index} type="button" className="landing-citation" data-active={source?.id === value.id} aria-label={`Nguồn ${value.id}, trang ${value.page}`} aria-controls="landing-source" aria-expanded={source?.id === value.id} aria-describedby={source?.id === value.id ? 'landing-source-open' : undefined} onClick={event => open(value, event.currentTarget)}>{value.id} · tr.{value.page}</button>;
+      return <button key={index} type="button" className="landing-citation" data-active={source?.id === value.id} aria-controls="landing-source" aria-expanded={source?.id === value.id} aria-describedby={source?.id === value.id ? 'landing-source-open' : undefined} onClick={event => open(value, event.currentTarget)}><span aria-hidden="true">{value.id} · tr.{value.page}</span><span className="sr-only">{`Nguồn ${value.id}, trang ${value.page}`}</span></button>;
     })}</div>
     <section id="landing-source" ref={panel} tabIndex={-1} className="landing-source" aria-labelledby="landing-source-title" hidden={!source}>
       <h4 id="landing-source-title">Nguồn</h4>

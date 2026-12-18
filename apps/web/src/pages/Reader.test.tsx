@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -20,6 +20,7 @@ function setup(entry = '/doc/v1?page=1', fail?: number, withContext = false, tex
   return { mock, client };
 }
 afterEach(() => vi.unstubAllGlobals());
+function cleanupAll() { cleanup(); vi.unstubAllGlobals(); }
 
 it('reflows the display while keeping source highlight offsets from the raw page', async () => {
   setup('/doc/v1?page=1&hl=12-15', undefined, false, '😀 Trong câu\nvăn này.\n\nĐoạn mới');
@@ -35,6 +36,20 @@ it('links to the class and shows the material title from existing lists', async 
   // The class name in the header is a visible way back too, not only the "D" mark.
   expect(screen.getByRole('link', { name: '← Kỹ thuật lập trình' })).toHaveAttribute('href', '/lop/c1');
   expect(mock).toHaveBeenCalledWith('/api/classes/c1/materials', expect.anything());
+});
+
+it('the scrolling document pane takes keyboard focus, with or without the tutor', async () => {
+  setup('/doc/v1?page=1');
+  const alone = await screen.findByRole('region', { name: 'Nội dung tài liệu' });
+  expect(alone).toHaveAttribute('tabindex', '0');
+  alone.focus();
+  expect(alone).toHaveFocus();
+  cleanupAll();
+  setup('/doc/v1?page=1', undefined, true);
+  const pane = await screen.findByRole('tabpanel', { name: 'Tài liệu', hidden: true });
+  expect(pane).toHaveAttribute('tabindex', '0');
+  // A tab panel cannot sit on <aside> (its implicit role is complementary).
+  expect(document.getElementById('reader-pane-assistant')?.tagName).toBe('SECTION');
 });
 
 it('links to the learning home when reader context is unavailable', async () => {
