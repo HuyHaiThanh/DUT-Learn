@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { useOutletContext } from 'react-router-dom';
+import { Link, useOutletContext } from 'react-router-dom';
 import { apiFetch } from '@/api/client';
 import { LoginRedirect, RetryError } from '@/components/feedback';
 import { Input } from '@/components/ui/input';
@@ -16,11 +16,11 @@ const note = 'Các số liệu chỉ phản ánh hoạt động đã được gh
 function Metric({ label, value, total }: { label: string; value: number; total?: number }) {
   return <div className="progress-metric"><div><span>{label}</span><span>{value}{total !== undefined && ` / ${total}`}</span></div>{total !== undefined && <div className="progress-track" aria-hidden="true"><div style={{ width: `${total > 0 ? Math.min(100, value / total * 100) : 0}%` }} /></div>}</div>;
 }
-function StudentView({ data }: { data: ProgressData }) {
+function StudentView({ data, classId }: { data: ProgressData; classId: string }) {
   const { activity: a, results: r } = data;
   return <>{!a.last_activity_at && r.assignments_submitted === 0 && r.practice_attempted === 0 && <p>Chưa có hoạt động nào được ghi nhận.</p>}<div className="progress-blocks">
     <section className="progress-block"><h3>Hoạt động</h3><Metric label="Học liệu đã mở" value={a.materials_opened} total={a.materials_available} /><Metric label="Câu hỏi đã hỏi" value={a.questions_asked} /><Metric label="Trích dẫn đã mở" value={a.citations_opened} /></section>
-    <section className="progress-block"><h3>Kết quả</h3><Metric label="Bài đã nộp" value={r.assignments_submitted} total={r.assignments_available} /><Metric label="Luyện tập đã làm" value={r.practice_attempted} total={r.practice_available} /><Metric label="Trắc nghiệm đúng (lần gần nhất)" value={r.practice_mcq_correct_last} total={r.practice_mcq_attempted} /><ul className="progress-grades">{r.grades.map(g => <li key={g.assignment_id}>{g.title}: {formatScore(g.grade)}/10 · {date(g.published_at)}</li>)}</ul></section>
+    <section className="progress-block"><h3>Kết quả</h3><Metric label="Bài đã nộp" value={r.assignments_submitted} total={r.assignments_available} /><Metric label="Luyện tập đã làm" value={r.practice_attempted} total={r.practice_available} /><Metric label="Trắc nghiệm đúng (lần gần nhất)" value={r.practice_mcq_correct_last} total={r.practice_mcq_attempted} />{r.grades.length > 0 && <><h4 className="progress-grades-title">Điểm đã công bố</h4><ul className="progress-grades">{r.grades.map(g => <li key={g.assignment_id}><Link to={`/lop/${classId}/bai-tap/${g.assignment_id}`}>{g.title}</Link>: <strong>{formatScore(g.grade)}/10</strong><span className="metadata">Công bố {date(g.published_at)}</span></li>)}</ul></>}</section>
   </div></>;
 }
 function LecturerView({ rows }: { rows: StudentProgress[] }) {
@@ -34,5 +34,5 @@ export function Progress() {
   const lecturer = classroom.role === 'lecturer';
   const query = useQuery({ queryKey: ['progress', classroom.id, classroom.role], queryFn: () => apiFetch<ProgressData | StudentProgress[]>(`/classes/${classroom.id}/progress${lecturer ? '' : '/me'}`, { cache: 'no-store' }), retry: false });
   if (isUnauthorized(query.error)) return <LoginRedirect />;
-  return <section className="progress-page"><h2 className="section-title" data-page-title="">Tiến độ</h2>{query.isPending ? <p role="status" className="state-panel loading-state"><span className="spinner" aria-hidden="true" />Đang tải tiến độ…</p> : query.isError ? <RetryError retry={() => void query.refetch()} /> : Array.isArray(query.data) ? <LecturerView rows={query.data} /> : <StudentView data={query.data} />}<p className="progress-note">{note}</p></section>;
+  return <section className="progress-page"><h2 className="section-title" data-page-title="">Tiến độ</h2>{query.isPending ? <p role="status" className="state-panel loading-state"><span className="spinner" aria-hidden="true" />Đang tải tiến độ…</p> : query.isError ? <RetryError retry={() => void query.refetch()} /> : Array.isArray(query.data) ? <LecturerView rows={query.data} /> : <StudentView data={query.data} classId={classroom.id} />}<p className="progress-note">{note}</p></section>;
 }

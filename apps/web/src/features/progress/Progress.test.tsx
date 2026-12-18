@@ -29,7 +29,10 @@ it('shows student counts, separate sections, grades and the exact note', async (
   for (const [label, value] of [['Học liệu đã mở', '3 / 5'], ['Bài đã nộp', '1 / 2'], ['Luyện tập đã làm', '4 / 6'], ['Trắc nghiệm đúng (lần gần nhất)', '3 / 3']]) {
     expect(screen.getByText(label).parentElement).toHaveTextContent(value);
   }
-  expect(screen.getByText(/Bài tập mảng: 8,5\/10/)).toBeInTheDocument();
+  expect(screen.getByRole('heading', { name: 'Điểm đã công bố' })).toBeInTheDocument();
+  const grade = screen.getByRole('link', { name: 'Bài tập mảng' });
+  expect(grade).toHaveAttribute('href', '/lop/c1/bai-tap/a1');
+  expect(grade.closest('li')).toHaveTextContent(/^Bài tập mảng: 8,5\/10Công bố /);
   expect(screen.getByText('Các số liệu chỉ phản ánh hoạt động đã được ghi nhận trên DUTLearn, không phải đánh giá năng lực.')).toBeInTheDocument();
   expect(document.querySelectorAll('.progress-track[aria-hidden="true"]')).toHaveLength(4);
   expect(mock).toHaveBeenCalledWith('/api/classes/c1/progress/me', expect.anything());
@@ -55,6 +58,7 @@ it('shows the lecturer empty state', async () => {
 it('shows the student empty state', async () => {
   setup({ activity: { ...data.activity, materials_opened: 0, questions_asked: 0, citations_opened: 0, last_activity_at: null }, results: { ...data.results, assignments_submitted: 0, practice_attempted: 0, grades: [] } });
   expect(await screen.findByText('Chưa có hoạt động nào được ghi nhận.')).toBeInTheDocument();
+  expect(screen.queryByRole('heading', { name: 'Điểm đã công bố' })).not.toBeInTheDocument();
 });
 
 it('retries a failed progress request', async () => {
