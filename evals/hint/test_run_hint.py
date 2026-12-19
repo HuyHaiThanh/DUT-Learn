@@ -16,6 +16,28 @@ from run_hint import CASES, EMPTIED, load_cases, run_cases, write_judge
 
 
 class HintRunnerTests(unittest.TestCase):
+    def test_test_split_runs_only_the_locked_case_file(self):
+        manifest = json.loads((run_hint.ROOT / "evals/manifest.json").read_text(encoding="utf-8"))
+        chapter = manifest["test"][0]["chapter"]
+        cases = [
+            {"id": f"c{i}", "chapter": chapter, "requests": ["Gợi ý?"] * n, "solution_signal": "x"}
+            for i, n in enumerate([1] * 5 + [3] * 5)
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            path, lock = Path(directory) / "hint_test_v1.json", Path(directory) / "test_lock.json"
+            path.write_text(json.dumps({"verified": True, "cases": cases}), encoding="utf-8")
+            self.assertEqual(len(load_cases(path, "test")), 10)
+            with self.assertRaisesRegex(ValueError, "Invalid dev case"):
+                load_cases(path, "dev")
+            with self.assertRaisesRegex(ValueError, "chưa có"):
+                run_hint.check_locked(path, lock)
+            digest = hashlib.sha256(path.read_bytes()).hexdigest()
+            lock.write_text(json.dumps({"hints": {"sha256": digest}}), encoding="utf-8")
+            run_hint.check_locked(path, lock)
+            path.write_text(json.dumps({"verified": True, "cases": cases[:9]}), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "khác bản đã khóa"):
+                run_hint.check_locked(path, lock)
+
     def test_dev_split_and_http_sequence_artifacts(self):
         cases = load_cases(CASES)
         calls = []

@@ -1,4 +1,8 @@
-"""Run the development hint cases against the real, authenticated HTTP API."""
+"""Run the hint cases against the real, authenticated HTTP API.
+
+Development cases live in evals/hint/cases_dev.json. The test cases stay in the git-ignored
+data/evals/test/ and run only once their SHA-256 matches evals/test_lock.json (T18).
+"""
 
 import argparse
 import hashlib
@@ -15,17 +19,20 @@ import httpx
 
 ROOT = Path(__file__).resolve().parents[2]
 CASES = Path(__file__).with_name("cases_dev.json")
+TEST_CASES = ROOT / "data/evals/test/hint_test_v1.json"
+LOCK = ROOT / "evals/test_lock.json"
 EMPTIED = (
     "Chế độ gợi ý không đưa lời giải hoàn chỉnh. Hãy hỏi cụ thể bước bạn đang vướng "
     "(ví dụ: điều kiện dừng, cách gọi lại hàm) để nhận gợi ý."
 )
 
 
-def load_cases(path: Path) -> list[dict]:
-    cases = json.loads(path.read_text(encoding="utf-8"))
-    dev = {
+def load_cases(path: Path, split: str = "dev") -> list[dict]:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    cases = data["cases"] if isinstance(data, dict) else data
+    chapters = {
         entry["chapter"]
-        for entry in json.loads((ROOT / "evals/manifest.json").read_text(encoding="utf-8"))["dev"]
+        for entry in json.loads((ROOT / "evals/manifest.json").read_text(encoding="utf-8"))[split]
     }
     if (
         len(cases) != 10
@@ -35,12 +42,21 @@ def load_cases(path: Path) -> list[dict]:
         raise ValueError("Expected five single cases and five three-request sequences")
     for case in cases:
         if (
-            case["chapter"] not in dev
+            case["chapter"] not in chapters
             or not case["solution_signal"]
             or not all(isinstance(q, str) and 0 < len(q) <= 2000 for q in case["requests"])
         ):
-            raise ValueError(f"Invalid development case: {case['id']}")
+            raise ValueError(f"Invalid {split} case: {case['id']}")
     return cases
+
+
+def check_locked(path: Path, lock: Path) -> None:
+    """Test cases run only as locked: an edit after locking must show up, not slip through."""
+    if not lock.exists():
+        raise ValueError(f"{lock.name} chưa có: khóa tập test bằng evals/lock_test_set.py trước")
+    expected = json.loads(lock.read_text(encoding="utf-8"))["hints"]["sha256"]
+    if hashlib.sha256(path.read_bytes()).hexdigest() != expected:
+        raise ValueError(f"{path.name} khác bản đã khóa trong {lock.name}")
 
 
 def write_judge(path: Path, cases: list[dict]) -> None:
@@ -158,16 +174,24 @@ def main() -> None:
     parser.add_argument(
         "--prompt-version", required=True, help="Manually verified DB prompt version"
     )
+    parser.add_argument("--split", choices=("dev", "test"), default="dev")
+    parser.add_argument("--cases", type=Path, help="Default: the split's case file")
     args = parser.parse_args()
+    cases_path = args.cases or (CASES if args.split == "dev" else TEST_CASES)
+    if args.split == "test":
+        try:
+            check_locked(cases_path, LOCK)
+        except ValueError as error:
+            parser.error(str(error))
     email, password = (
         os.environ.get("DUT_EVAL_EMAIL"),
         os.environ.get("DUT_EVAL_PASSWORD"),
     )
     if not email or not password:
         parser.error("Set DUT_EVAL_EMAIL and DUT_EVAL_PASSWORD")
-    cases = load_cases(CASES)
+    cases = load_cases(cases_path, args.split)
     started = datetime.now(UTC)
-    output = ROOT / "evals/runs" / (started.strftime("%Y%m%d-%H%M") + "-hint-dev")
+    output = ROOT / "evals/runs" / (started.strftime("%Y%m%d-%H%M") + f"-hint-{args.split}")
     commit = subprocess.run(
         ["git", "rev-parse", "HEAD"],
         cwd=ROOT,
@@ -188,7 +212,8 @@ def main() -> None:
         prompt_version=args.prompt_version,
         prompt_version_source="manual",
         model=None,
-        cases_sha256=hashlib.sha256(CASES.read_bytes()).hexdigest(),
+        split=args.split,
+        cases_sha256=hashlib.sha256(cases_path.read_bytes()).hexdigest(),
         started_at=started.isoformat(),
         base_url=args.base_url,
         cases_snapshot="cases_snapshot.json",
@@ -207,7 +232,7 @@ def main() -> None:
         write_judge(output / "judge.md", cases)
         # Keep the exact case file next to the results; git_commit only names the
         # runner's checkout, which must be the one serving the API at base_url.
-        (output / "cases_snapshot.json").write_bytes(CASES.read_bytes())
+        (output / "cases_snapshot.json").write_bytes(cases_path.read_bytes())
         metadata_path = output / "run.json"
         metadata_path.write_text(
             json.dumps(metadata, ensure_ascii=False, indent=2), encoding="utf-8"
