@@ -245,6 +245,22 @@ uv run python -m app.rag.retriever --class-id <UUID> --user-email <EMAIL> --ques
 - Thời gian BM25: lần đầu (dựng chỉ mục, cache lạnh) 84 ms; các câu sau trung vị 4,3 ms. Tìm kiếm trung vị: dense 4,5 ms, hybrid 17 ms (không tính embed).
 - Đây là số trên dev chưa xác minh hết, chỉ dùng để chọn cấu hình; ngưỡng `DUT_MIN_SCORE_HYBRID` chưa khóa, tập test chưa chạy.
 
+### Bằng chứng nghiệm thu RG1 (20/12/2026)
+
+- `uv run pytest` trên PostgreSQL 16 + pgvector: 1344 passed, 3 skipped (nhánh RG1); trên `main` sau khi merge RG3 + RG1: 1345 passed, 3 skipped; evals 115 passed; web lint, typecheck, 460 test, build: đạt. ruff, format, mypy: đạt.
+- `backfill_context --all` trên DB dev: hai version VOER đã công bố đều `code=ok chunks=411` (chia đoạn lại khớp từng đoạn đã lưu), khoảng 2,5 phút; 4/411 đoạn không có `section_path` (nằm trước tiêu đề đầu tiên).
+- E-R dev (`dev_v0.json`, 36 câu có đáp án, 14 đã xác minh; 9 câu không trả lời được), k = 10. **Số sơ bộ**: bộ dev chưa xác minh hết, chỉ dùng để chọn cấu hình.
+
+| Truy xuất | Hit@5 | MRR@10 | CP@5 | MRR@10 đã xác minh | CP@5 đã xác minh | AUROC cosine (36/9) | Từ chối đúng / sai ở ngưỡng chọn |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| dense | 0,917 | 0,778 | 0,725 | 0,771 | 0,683 | 0,858 | 0,78 / 0,06 |
+| dense+ctx | 0,944 | 0,813 | 0,791 | 0,871 | 0,808 | 0,821 | 0,33 / 0,03 |
+| hybrid | 0,944 | 0,828 | 0,782 | 0,741 | 0,719 | 0,858 | 0,78 / 0,06 |
+| hybrid+ctx | 0,917 | 0,859 | 0,816 | 0,839 | 0,816 | 0,827 | 0,44 / 0,06 |
+
+- So sánh ghép cặp (bootstrap 10 000 lần, seed 42): hybrid+ctx − hybrid: MRR@10 +0,031 [−0,044; +0,105], CP@5 +0,034 [−0,049; +0,107], thắng/thua/hòa 5/2/29; trên 14 câu đã xác minh CP@5 +0,096 [+0,013; +0,207]. dense+ctx − dense: MRR@10 +0,036 [−0,056; +0,128], CP@5 +0,067 [−0,028; +0,159]; trên 14 câu đã xác minh CP@5 +0,125 [+0,012; +0,258].
+- Đánh đổi: tiêu đề làm tăng cosine của cả câu không trả lời được (cùng chương), nên cổng **cosine** tách kém hơn. Nếu dùng `+ctx` thì cổng nên đọc điểm xếp hạng lại (RG2) hoặc hiệu chỉnh lại ngưỡng riêng cho cấu hình `+ctx`; không dùng lại ngưỡng của hybrid.
+
 ### Phân tích E-R và định nghĩa chỉ số (RV13)
 
 Tại `services/api` (cần `PYTHONPATH=.` để script nạp `app`):

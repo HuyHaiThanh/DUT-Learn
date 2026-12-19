@@ -112,6 +112,11 @@ def load_run(run, data, dataset_hash, relabel, parser):
     return {t["id"]: t for t in entries}, trace_hash
 
 
+def gate_value(trace):
+    """Gate score of one trace: top_score when recorded (RG2), else top_cosine."""
+    return trace["top_score"] if "top_score" in trace else trace["top_cosine"]
+
+
 def compare_rows(rows, other, rng):
     output = {"n": len(rows)}
     for key, name in (("hit5", "hit5"), ("rr10", "mrr10"), ("cp5", "cp5")):
@@ -168,6 +173,7 @@ def main() -> None:
             "rr10": 1 / rank if rank is not None and rank <= 10 else 0.0,
             "cp5": cp5(hits, q["accepted_pages"]),
             "top_cosine": traces[q["id"]]["top_cosine"],
+            "top_score": gate_value(traces[q["id"]]),
         }
         answerable.append(row)
         if not row["hit5"]:
@@ -189,6 +195,7 @@ def main() -> None:
             "verified": bool(q.get("verified")),
             "kind": q.get("negative_kind"),
             "top_cosine": traces[q["id"]]["top_cosine"],
+            "top_score": gate_value(traces[q["id"]]),
         }
         for q in data["unanswerable"]
     ]
@@ -202,11 +209,13 @@ def main() -> None:
         "code_yes": [r for r in answerable if r["code"] == "yes"],
         "code_no": [r for r in answerable if r["code"] == "no"],
     }
-    pos_all = [r["top_cosine"] for r in answerable]
-    neg_all = [n["top_cosine"] for n in negatives]
-    pos_v = [r["top_cosine"] for r in answerable if r["verified"]]
-    neg_v = [n["top_cosine"] for n in negatives if n["verified"]]
-    valid_pos = [v for v in pos_all if v is not None]
+    # The gate reads top_score (the rerank score under RG2, else top cosine).
+    pos_all = [r["top_score"] for r in answerable]
+    neg_all = [n["top_score"] for n in negatives]
+    pos_v = [r["top_score"] for r in answerable if r["verified"]]
+    neg_v = [n["top_score"] for n in negatives if n["verified"]]
+    gate_kinds = {t.get("gate_kind", "cosine") for t in traces.values()}
+    valid_pos = [r["top_cosine"] for r in answerable if r["top_cosine"] is not None]
     summary = {
         "dataset_sha256": dataset_hash,
         "trace_dataset_sha256": trace_hash,
@@ -225,8 +234,13 @@ def main() -> None:
         "layers": {
             layer: sum(m["auto_layer"] == layer for m in misses) for layer in ("rank", "retrieve")
         },
+        "gate_kind": gate_kinds.pop() if len(gate_kinds) == 1 else sorted(gate_kinds),
         "threshold_all": sweep(pos_all, neg_all),
         "threshold_verified_only": sweep(pos_v, neg_v),
+        # Same hits, cosine gate: the comparison RG2 reports next to the rerank gate.
+        "threshold_all_cosine": sweep(
+            [r["top_cosine"] for r in answerable], [n["top_cosine"] for n in negatives]
+        ),
         "negatives": negatives,
         "positive_cosine_range": [min(valid_pos), max(valid_pos)] if valid_pos else None,
     }

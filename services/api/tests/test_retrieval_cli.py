@@ -109,6 +109,7 @@ def test_pilot_dev_trace_sweep_no_content(tmp_path, capsys):
         "dataset_sha256",
         "retriever",
         "chunk_context",
+        "reranker",
         "k",
         "embedding_model",
         "created_at",

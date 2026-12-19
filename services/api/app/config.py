@@ -40,6 +40,14 @@ class Settings(BaseSettings):
     min_score_hybrid: float = 0.0
     prefer_material_bonus: float = Field(default=0.02, ge=0, allow_inf_nan=False)
     prefer_page_bonus: float = Field(default=0.01, ge=0, allow_inf_nan=False)
+    # RG2: optional cross-encoder reranking of the already-scoped candidates.
+    reranker: Literal["none", "bge"] = "none"
+    rerank_model: str = "BAAI/bge-reranker-v2-m3"
+    rerank_candidates: int = Field(default=20, gt=0)
+    rerank_max_length: int = Field(default=1024, gt=0)
+    rerank_batch: int = Field(default=8, gt=0)
+    # Gate threshold on the sigmoid rerank score when the reranker is on (T14c calibrates).
+    min_score_rerank: float = Field(default=0.0, allow_inf_nan=False)
 
 
 @lru_cache

@@ -302,6 +302,12 @@ it('shows embedding unavailable and retries the original question', async () => 
   expect(requests[1][1]?.body).toBe(requests[0][1]?.body);
 });
 
+it('shows reranker unavailable as its own message', async () => {
+  setup({ ask: async () => response({ error: { code: 'reranker_unavailable' } }, 503) });
+  await ready(); type(); submit();
+  expect(await screen.findByRole('alert')).toHaveTextContent('Mô hình xếp hạng chưa sẵn sàng. Vui lòng thử lại sau.');
+});
+
 it('keeps live region text stable while the waiting counter advances', async () => {
   setup({ ask: () => new Promise<Response>(() => {}) }); await ready();
   vi.useFakeTimers(); type(); submit();

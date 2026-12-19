@@ -18,9 +18,10 @@ from app.materials.policy import can_read_version
 from app.progress.events import record_event
 from app.rag.embedder import EmbeddingUnavailable
 from app.rag.llm import LLMClient, LLMError, LLMUnavailable
+from app.rag.rerank import RerankerUnavailable
 from app.rag.retriever import RetrievalResult, Retriever, config_label
 from app.rag.scope import versions_still_valid
-from app.rag.threshold import passes_evidence_gate
+from app.rag.threshold import gate_score, gate_threshold, passes_evidence_gate
 from app.tutor.budget import fit_prompt
 from app.tutor.citations import LIMITATION, parse_citations
 from app.tutor.hint_guard import enforce_hint
@@ -167,6 +168,10 @@ def ask(
         raise APIError(
             503, "embedding_unavailable", "Mô hình tìm kiếm chưa sẵn sàng. Vui lòng thử lại sau."
         ) from exc
+    except RerankerUnavailable as exc:
+        raise APIError(
+            503, "reranker_unavailable", "Mô hình xếp hạng chưa sẵn sàng. Vui lòng thử lại sau."
+        ) from exc
 
     timings = {"retrieve": (perf_counter() - retrieved_at) * 1000, "llm": 0.0, "total": 0.0}
     prompt_version = PROMPT_VERSION_HINT if data.mode == "hint" else PROMPT_VERSION_ANSWER
@@ -179,13 +184,17 @@ def ask(
     model = settings.llm_model
     limitation = None
     source_version_ids: set[UUID] = set()
-    threshold = (
-        settings.min_score_dense if retrieval.retriever == "dense" else settings.min_score_hybrid
-    )
+    threshold = gate_threshold(retrieval, settings)
     if passes_evidence_gate(retrieval, threshold):
         try:
             retrieval, messages, tokens = fit_prompt(retrieval, data.question, data.mode, settings)
-            used_scores = [h.cosine for h in retrieval.hits if h.used_in_prompt]
+            # RV8: re-check the gate on the chunks kept after the budget cut, with the
+            # same kind of score the gate used.
+            used_scores = [
+                score
+                for h in retrieval.hits
+                if h.used_in_prompt and (score := gate_score(h, retrieval.gate_kind)) is not None
+            ]
             if used_scores and max(used_scores) >= threshold:
                 source_version_ids = {h.version_id for h in retrieval.hits if h.used_in_prompt}
                 llm_started = perf_counter()
