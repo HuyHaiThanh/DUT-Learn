@@ -157,7 +157,7 @@ it('formats date and editor values in Asia/Ho_Chi_Minh', () => {
 
 it.each(['8,5', '8.5'])('sends decimal input %s as a number and displays Vietnamese scores', async input => {
   const mock = setup({ role: 'lecturer' });
-  expect(await screen.findByText('Nháp: 8,25')).toBeInTheDocument();
+  expect(await screen.findByText('Nháp: 8,25/10')).toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Nguyễn An' }));
   fireEvent.change(await screen.findByLabelText('Điểm'), { target: { value: input } });
   fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }));
