@@ -28,7 +28,10 @@ GOOD = ["Biến cục bộ", "Biến toàn cục", "Hằng số", "Con trỏ hà
         (draft([*GOOD[:3], "Đáp án B"]), "option_position_ref"),
         (draft([*GOOD[:3], "Tất cả các phương án trên"]), "option_cross_ref"),
         (draft([*GOOD[:3], "A và B đều đúng"]), "option_letter_combo"),
-        (draft([*GOOD[:3], "cục bộ Biến"]), "duplicate_options"),
+        (
+                draft(["Biến cục bộ và hằng số", "Hằng số, biến cục bộ", "Biến toàn cục", "Hằng"]),
+                "duplicate_options",
+            ),
         (draft(GOOD, answer=7), "schema"),
         (draft(GOOD).replace("Câu hỏi?", META), "objectives_stem"),
         (json.dumps({"cau_hoi": "x", "lua_chon": "abc"}), "schema"),

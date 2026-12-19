@@ -104,7 +104,12 @@ def neutralize_passage_refs(text: str) -> str:
     return text
 
 
-_WORD = re.compile(r"\w+")
+# Options that list the same items in another order ("Phần gọi hàm và phần dừng" / "Phần dừng
+# và phần gọi hàm") are the same answer twice. Compare the listed items and the joining words;
+# every other character counts, so "n+1" and "(n-1)" or "x, y = a, b" and "x = a, y = b" differ
+# (RV77: comparing bare words dropped 4 of 5 such drafts in a development run).
+_LIST_SEPARATOR = re.compile(r"\s*(,|;|\bvà\b|\bhoặc\b)\s*")
+_JOINS = {",": "và", ";": "và", "và": "và", "hoặc": "hoặc"}
 
 # A chapter's learning objectives ("Học xong chương này, sinh viên sẽ nắm được…") list topics
 # without teaching them; drafts from them ask what the chapter covers, which tests nothing
@@ -146,8 +151,10 @@ def teaches(text: str) -> bool:
     return not (is_objectives(text) or is_contents(text) or is_credits(text))
 
 
-def _word_bag(text: str) -> tuple[str, ...]:
-    return tuple(sorted(_WORD.findall(text.casefold())))
+def option_key(option: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    parts = _LIST_SEPARATOR.split(" ".join(option.casefold().split()).rstrip(". "))
+    items = tuple(sorted(item.strip() for item in parts[::2]))
+    return items, tuple(sorted(_JOINS[join] for join in parts[1::2]))
 
 
 def parse_generated(text: str) -> ParsedQuestion | None:
@@ -180,8 +187,7 @@ def parse_generated(text: str) -> ParsedQuestion | None:
             or _META_STEM.search(question.stem)
             or _POSITION_REF.search(question.explanation)
             or any(_refers_to_options(option) for option in question.options)
-            # Options that differ only in word order are the same answer twice.
-            or len({_word_bag(option) for option in question.options}) != len(question.options)
+            or len({option_key(option) for option in question.options}) != len(question.options)
         ):
             return None
         return question

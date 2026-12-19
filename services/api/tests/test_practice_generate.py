@@ -65,10 +65,42 @@ def test_parser_valid(answer):
         {"giai_thich": "Chọn phương án thứ 3."},
         # ...and two options that are the same answer in a different word order.
         {"lua_chon": ["Phần gọi hàm và phần dừng", "Phần dừng và phần gọi hàm", "X", "Y"]},
+        {"lua_chon": ["int, float và char", "char, int và float.", "X", "Y"]},
+        {"lua_chon": ["Đúng", "đúng.", "X", "Y"]},
     ],
 )
 def test_parser_invalid(changes):
     assert parse_generated(json.dumps({**VALID, **changes})) is None
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        # Dropped as duplicates in the RV77 dev run, though each pair means different things.
+        ["1 lần", "n lần", "(n-1) lần", "n+1 lần"],
+        [
+            "chuoi1 = Duong, chuoi2 = Van Hieu",
+            "chuoi1 = Duong Van, chuoi2 = Hieu",
+            "chuoi1 = Duong, chuoi2 = Van",
+            "chuoi1 = Duong Van Hieu, chuoi2 = rỗng",
+        ],
+        [
+            "<Tên mảng>[0] tương đương với <Tên mảng>",
+            "<Tên mảng> [<Vị trí>] tương đương với <Tên mảng> + <Vị trí>",
+            "<Tên mảng>[<Vị trí>] tương đương với *(<Tên mảng> + <Vị trí>)",
+            "Không thể truy cập",
+        ],
+        [
+            "Các phần tử của mảng có cùng kiểu, trong khi các trường của cấu trúc có thể khác kiểu",
+            "Mảng và cấu trúc đều chỉ có một kiểu",
+            "Các trường của cấu trúc có cùng kiểu, trong khi các phần tử của mảng có thể khác kiểu",
+            "Không có khác biệt",
+        ],
+        ["x và y", "x hoặc y", "x", "y"],
+    ],
+)
+def test_parser_keeps_options_with_the_same_words_and_different_meaning(options):
+    assert parse_generated(json.dumps({**VALID, "lua_chon": options})) is not None
 
 
 @pytest.mark.parametrize(

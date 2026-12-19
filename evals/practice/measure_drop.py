@@ -57,7 +57,7 @@ def classify(text: str) -> str:
         return "option_cross_ref"
     if any(g._LETTER_COMBO.search(o) for o in options):
         return "option_letter_combo"
-    if len({g._word_bag(o) for o in options}) != len(options):
+    if len({g.option_key(o) for o in options}) != len(options):
         return "duplicate_options"
     return "schema"
 
