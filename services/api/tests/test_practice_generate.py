@@ -519,6 +519,15 @@ def test_drafts_follow_lesson_moved_during_generation(generation):
         ("Trong đoạn mã sau, biến nào?", "Trong đoạn mã sau, biến nào?"),
         ("Đoạn chương trình in ra gì?", "Đoạn chương trình in ra gì?"),
         ("Hàm in đoạn [a, b].", "Hàm in đoạn [a, b]."),
+        ("Theo đoạn, do đó x bằng 3.", "Theo học liệu, do đó x bằng 3."),
+        ("Theo đoạn đã cho, C có kiểu con trỏ.", "Theo học liệu, C có kiểu con trỏ."),
+        ("Tính độ dài của đoạn thẳng AB.", "Tính độ dài của đoạn thẳng AB."),
+        ("In các số nguyên trong đoạn [1, 100].", "In các số nguyên trong đoạn [1, 100]."),
+        ("Lệnh break thoát vòng lặp trong đoạn nào?", "Lệnh break thoát vòng lặp trong đoạn nào?"),
+        ("Giá trị trong đoạn từ 1 đến 10.", "Giá trị trong đoạn từ 1 đến 10."),
+        ("Đoạn chỉ ra rằng C không có số phức.", "Học liệu chỉ ra rằng C không có số phức."),
+        ("Sai. Đoạn nêu rõ phần dừng.", "Sai. Học liệu nêu rõ phần dừng."),
+        ("Đoạn mã chỉ in ra 3.", "Đoạn mã chỉ in ra 3."),
     ],
 )
 def test_passage_references_name_the_material(text, expected):

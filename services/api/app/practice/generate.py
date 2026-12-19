@@ -69,15 +69,23 @@ def _refers_to_options(option: str) -> bool:
 # Students never see the passage a draft came from, and the model writes "theo đoạn học
 # liệu" despite the prompt (RV46: 12 of 40 development drafts, unchanged by a stricter
 # prompt). Name the course material instead, which the attempt result links to (RV45).
-# Code fragments ("đoạn mã", "đoạn chương trình", "đoạn lệnh") are left as they are.
-_NOT_CODE = r"(?!\s+(mã|code|chương trình|lệnh|chuỗi))"
+# A bare "đoạn" is replaced only when it ends the phrase or is "đoạn trên/này/đã cho":
+# "đoạn mã", "đoạn chương trình", "đoạn thẳng AB", "trong đoạn [0, 1]" and "trong đoạn
+# nào?" keep their own meaning.
+_PASSAGE_END = r"(\s+(trên|này|đã cho)\b|(?=\s*([,.;:?!)\"”]|$)))"
 _PASSAGE_REFS = [
     (re.compile(r"\bđoạn\s+(học liệu|tài liệu|văn bản|văn)\b", re.IGNORECASE), "học liệu"),
-    (
-        re.compile(r"\b(theo|trong|của|từ)\s+đoạn(\s+(trên|này))?\b" + _NOT_CODE, re.IGNORECASE),
-        None,
-    ),
+    (re.compile(r"\b(theo|trong|của|từ)\s+đoạn" + _PASSAGE_END, re.IGNORECASE), None),
     (re.compile(r"^đoạn\s+(trên|này)\b", re.IGNORECASE), "học liệu"),
+    # A sentence opening "Đoạn chỉ ra/nêu/đề cập…": the passage is the subject.
+    (
+        re.compile(
+            r"(?:^|(?<=[.!?]\s))đoạn"
+            r"(?=\s+(chỉ|nêu|cho biết|đề cập|nói|mô tả|trình bày|giải thích)\b)",
+            re.IGNORECASE,
+        ),
+        "học liệu",
+    ),
 ]
 
 

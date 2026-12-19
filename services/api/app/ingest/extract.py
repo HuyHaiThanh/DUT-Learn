@@ -292,9 +292,14 @@ def extract_pdf(data: bytes, *, gap_ratio: float | None = None) -> Document:
                     lines.append(line)
             pages.append(Page(index, page.get_label() or str(index + 1), lines))
         # Entries without a target page (-1) or outside the file are dropped, not guessed.
+        # The outline is optional: a malformed bookmark tree must not fail the version.
+        try:
+            toc = pdf.get_toc(simple=True)
+        except Exception:
+            toc = []
         outline = [
             OutlineEntry(level, _outline_title(title), number - 1)
-            for level, title, number, *_ in pdf.get_toc(simple=True)
+            for level, title, number, *_ in toc
             if 1 <= number <= len(pages) and _outline_title(title)
         ][:_OUTLINE_LIMIT]
     _mark_pdf_code(pages)

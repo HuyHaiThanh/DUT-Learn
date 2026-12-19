@@ -104,13 +104,13 @@ def test_inline_restricted(code):
 
 
 def test_inline_note_once_and_after_step_cut():
-    hints = "\n".join(f"Gợi ý {n}: thử `printf(\"{n}\");` [1]." for n in range(1, 5))
+    hints = "\n".join(f'Gợi ý {n}: thử `printf("{n}");` [1].' for n in range(1, 5))
     result = enforce_hint(hints)
     assert result.text.count(REMOVED) == 1 and result.text.endswith(REMOVED)
     assert "Gợi ý 4" not in result.text and "printf" not in result.text
-    fenced = enforce_hint("Gợi ý 1: thử `printf(\"a\");`.\n```c\nint main(){}\n```")
+    fenced = enforce_hint('Gợi ý 1: thử `printf("a");`.\n```c\nint main(){}\n```')
     assert fenced.text.count(REMOVED) == 1
-    only_code = enforce_hint("`printf(\"a\");`")
+    only_code = enforce_hint('`printf("a");`')
     assert only_code.actions[-1] == "emptied"
 
 

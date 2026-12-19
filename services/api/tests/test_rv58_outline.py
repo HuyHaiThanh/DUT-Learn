@@ -33,6 +33,15 @@ def test_pdf_outline_keeps_targets_inside_the_file():
     ]
 
 
+def test_broken_outline_leaves_the_pages_readable(monkeypatch):
+    def broken(*args, **kwargs):
+        raise RuntimeError("bad outline tree")
+
+    monkeypatch.setattr(pymupdf.Document, "get_toc", broken)
+    document = extract_pdf(pdf_with_outline())
+    assert document.outline == [] and len(document.pages) == 4
+
+
 def test_markdown_headings_outside_code_fences():
     outline = extract_text(MD).outline
     assert outline == [
