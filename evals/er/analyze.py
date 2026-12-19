@@ -1,6 +1,6 @@
 """Summarise an E-R retrieval run: chunk-rank Hit@5/MRR@10 by slice (RV13 definition,
-shared with app.rag.retriever), question-level bootstrap CI, first-failing-layer labels
-for misses, threshold sweeps on all / verified questions, and an optional paired
+shared with app.rag.retriever), rank-weighted context precision CP@5 (RG3), question-level
+bootstrap CI, first-failing-layer labels for misses, threshold sweeps on all / verified questions, and an optional paired
 comparison with another run of the same questions.
 
 Run from services/api with PYTHONPATH=. (needs app.rag):
@@ -19,7 +19,7 @@ from dataclasses import asdict
 from io import TextIOWrapper
 from pathlib import Path
 
-from app.rag.retriever import first_relevant_rank
+from app.rag.retriever import context_precision, first_relevant_rank
 from app.rag.threshold import sweep_thresholds
 
 BOOTSTRAP = 10_000
@@ -39,6 +39,10 @@ def first_rank(hits: list[dict], accepted: list[int]) -> int | None:
     return first_relevant_rank([(h["page_index"], h["page_index_end"]) for h in hits], accepted)
 
 
+def cp5(hits: list[dict], accepted: list[int]) -> float:
+    return context_precision([(h["page_index"], h["page_index_end"]) for h in hits], accepted, 5)
+
+
 def ci(values: list[float], rng: random.Random) -> list[float] | None:
     if not values:
         return None
@@ -50,12 +54,15 @@ def ci(values: list[float], rng: random.Random) -> list[float] | None:
 def summarise(rows: list[dict], rng: random.Random) -> dict:
     hit = [r["hit5"] for r in rows]
     rr = [r["rr10"] for r in rows]
+    cp = [r["cp5"] for r in rows]
     return {
         "n": len(rows),
         "hit5": round(sum(hit) / len(hit), 4) if hit else None,
         "hit5_ci95": ci(hit, rng),
         "mrr10": round(sum(rr) / len(rr), 4) if rr else None,
         "mrr10_ci95": ci(rr, rng),
+        "cp5": round(sum(cp) / len(cp), 4) if cp else None,
+        "cp5_ci95": ci(cp, rng),
     }
 
 
@@ -107,7 +114,7 @@ def load_run(run, data, dataset_hash, relabel, parser):
 
 def compare_rows(rows, other, rng):
     output = {"n": len(rows)}
-    for key, name in (("hit5", "hit5"), ("rr10", "mrr10")):
+    for key, name in (("hit5", "hit5"), ("rr10", "mrr10"), ("cp5", "cp5")):
         a = [r[key] for r in rows]
         b = [other[r["id"]][key] for r in rows]
         diffs = [x - y for x, y in zip(a, b)]
@@ -159,6 +166,7 @@ def main() -> None:
             "rank": rank,
             "hit5": float(rank is not None and rank <= 5),
             "rr10": 1 / rank if rank is not None and rank <= 10 else 0.0,
+            "cp5": cp5(hits, q["accepted_pages"]),
             "top_cosine": traces[q["id"]]["top_cosine"],
         }
         answerable.append(row)
@@ -230,6 +238,7 @@ def main() -> None:
                 "rank": rank,
                 "hit5": float(rank is not None and rank <= 5),
                 "rr10": 1 / rank if rank else 0.0,
+                "cp5": cp5(other_traces[q["id"]]["hits"], q["accepted_pages"]),
             }
         comparison = {
             "other_run": str(args.compare),

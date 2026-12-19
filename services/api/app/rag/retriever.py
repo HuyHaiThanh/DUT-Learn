@@ -344,6 +344,28 @@ def first_relevant_rank(spans: Iterable[tuple[int, int]], accepted_pages: list[i
     return None
 
 
+def context_precision(
+    spans: Iterable[tuple[int, int]], accepted_pages: list[int], k: int = 5
+) -> float:
+    """Rank-weighted precision of the first k chunks (RG3, CP@k).
+
+    rel_i = 1 when chunk i's page span intersects accepted_pages (the same rule as
+    first_relevant_rank). CP@k = sum(precision@i * rel_i) / sum(rel_i); 0.0 when no
+    chunk among the first k is relevant.
+    """
+    if k <= 0:
+        raise ValueError("k phải lớn hơn 0.")
+    relevant = 0
+    total = 0.0
+    for rank, (start, end) in enumerate(spans, 1):
+        if rank > k:
+            break
+        if any(start + 1 <= page <= end + 1 for page in accepted_pages):
+            relevant += 1
+            total += relevant / rank
+    return total / relevant if relevant else 0.0
+
+
 def page_metrics(result: RetrievalResult, accepted_pages: list[int]) -> tuple[float, float]:
     """Score chunks in returned order, retaining duplicate and cross-page chunks."""
     rank = first_relevant_rank(
@@ -390,6 +412,7 @@ def run_questions(
     traces: list[dict[str, object]] = []
     version_ids: set[str] = set()
     metrics: list[tuple[float, float]] = []
+    precisions: list[float] = []
     pos: list[float] = []
     neg: list[float] = []
     for question in [*questions.e_r, *questions.unanswerable]:
@@ -407,6 +430,12 @@ def run_questions(
         print(f"id={question.id} top_cosine={result.top_cosine}")
         if isinstance(question, AnswerableQuestion):
             metrics.append(page_metrics(result, question.accepted_pages))
+            precisions.append(
+                context_precision(
+                    ((h.page_index, h.page_index_end) for h in result.hits),
+                    question.accepted_pages,
+                )
+            )
             for hit in result.hits:
                 print(f"  {hit.rank} page={hit.page_index + 1} {hit.cosine:.4f} {hit.text[:80]}")
         if result.top_cosine is not None:
@@ -431,6 +460,7 @@ def run_questions(
     if metrics and report_metrics:
         print(f"Hit@5={sum(m[0] for m in metrics) / len(metrics):.4f}")
         print(f"MRR@10={sum(m[1] for m in metrics) / len(metrics):.4f}")
+        print(f"CP@5={sum(precisions) / len(precisions):.4f}")
     sweep = None
     if questions.e_r and questions.unanswerable:
         if len(pos) != len(questions.e_r) or len(neg) != len(questions.unanswerable):
