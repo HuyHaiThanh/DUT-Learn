@@ -103,6 +103,14 @@ def test_parser_keeps_options_with_the_same_words_and_different_meaning(options)
     assert parse_generated(json.dumps({**VALID, "lua_chon": options})) is not None
 
 
+def test_parser_keeps_the_selection_structure_named_by_number():
+    # RV78: the textbook calls if and switch "cấu trúc lựa chọn 1/2"; neither is an option.
+    explanation = "Gồm tuần tự, Cấu trúc lựa chọn 1 và cấu trúc lựa chọn 2, như trong học liệu."
+    assert parse_generated(json.dumps({**VALID, "giai_thich": explanation})) is not None
+    for wrong in ("Lựa chọn 2 đúng vì đoạn nói vậy.", "Vì vậy lựa chọn thứ 2 là đúng."):
+        assert parse_generated(json.dumps({**VALID, "giai_thich": wrong})) is None
+
+
 @pytest.mark.parametrize(
     "option",
     [

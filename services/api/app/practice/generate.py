@@ -39,8 +39,9 @@ Nếu không đủ nội dung để ra câu hỏi, trả đúng KHONG_DU_CAN_CU.
 Chỉ trả một đối tượng JSON, không thêm văn bản:
 {"cau_hoi": str, "lua_chon": [str, str, str, str], "dap_an": 0..3, "giai_thich": str}."""
 # Positional references break once options are shuffled ("phương án 2", "đáp án B").
+# "Cấu trúc lựa chọn 1/2" is the textbook's name for if/switch, not an answer (RV78).
 _POSITION_REF = re.compile(
-    r"(phương án|đáp án|lựa chọn|câu)\s*(thứ\s*)?([1-6]|[A-F])\b", re.IGNORECASE
+    r"(?<!cấu trúc )(phương án|đáp án|lựa chọn|câu)\s*(thứ\s*)?([1-6]|[A-F])\b", re.IGNORECASE
 )
 # Options must stand alone: one that points at other options ("A và B đều đúng",
 # "cả hai phương án trên", "all of the above") changes meaning once shuffled.
