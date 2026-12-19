@@ -102,6 +102,7 @@ it('a chapter from the table of contents fills in the page range, capped at 30 p
 it('a chapter longer than 30 pages also lists its sections, so its last pages can be chosen', async () => {
   setupGeneration(() => response({}), undefined, [
     { level: 2, title: 'Chương IV', page_index: 61, page_end: 97 },
+    { level: 3, title: 'Mục tiêu', page_index: 61, page_end: 61 },
     { level: 3, title: 'Khối lệnh', page_index: 62, page_end: 81 },
     { level: 3, title: 'Vòng lặp', page_index: 82, page_end: 95 },
     { level: 2, title: 'Chương V', page_index: 98, page_end: 114 },
@@ -111,11 +112,12 @@ it('a chapter longer than 30 pages also lists its sections, so its last pages ca
   expect([...select.querySelectorAll('option')].map(o => o.textContent)).toEqual([
     'Tự chọn khoảng trang',
     '— Chương IV (tr. 62–91, 30 trang đầu)',
+    '— — Mục tiêu (tr. 62)',
     '— — Khối lệnh (tr. 63–82)',
     '— — Vòng lặp (tr. 83–96)',
     '— Chương V (tr. 99–115)',
   ]);
-  fireEvent.change(select, { target: { value: '2' } });
+  fireEvent.change(select, { target: { value: '3' } });
   expect(screen.getByLabelText('Từ trang')).toHaveValue(83);
   expect(screen.getByLabelText('Đến trang')).toHaveValue(96);
 });
