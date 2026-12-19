@@ -8,11 +8,19 @@ export function CitationButton({ citation, open }: { citation: Citation; open: (
 
 // Converted textbooks keep a placeholder where the original page had a picture or video. A source
 // card shows a plain excerpt, so name it; the reader keeps the text as is for exact offsets.
-// Excerpts are cut at 300 characters, so the placeholder may also end the text unfinished:
-// inside the closing asterisks ("SUPPORTED.*"), inside the word ("***SOR") or right after "***".
-const MEDIA_PLACEHOLDER = /\*{3}\s*(?:SORRY\b[^*]*(?:\*{1,3}|$)|(?:S(?:O(?:R(?:R)?)?)?)?$)/gi;
+// The server cuts excerpts at 300 characters (tutor/service.py), so the placeholder may also end
+// the text unfinished: inside the closing asterisks ("SUPPORTED.*"), inside the word ("***SOR")
+// or right after "***". Without "SORRY" that ending is only a placeholder if the excerpt was cut
+// there and the "***" opens a span; one that closes bold text is the material's own.
+const MEDIA_PLACEHOLDER = /\*{3}\s*SORRY\b[^*]*(?:\*{1,3}|$)/gi;
+const CUT_PLACEHOLDER = /\*{3}\s*(?:S(?:O(?:R(?:R)?)?)?)?$/;
+const EXCERPT_LENGTH = 300;
 export function readableExcerpt(text: string) {
-  return text.replace(MEDIA_PLACEHOLDER, '[hình minh họa]');
+  const named = text.replace(MEDIA_PLACEHOLDER, '[hình minh họa]');
+  const cut = CUT_PLACEHOLDER.exec(named);
+  if (!cut || [...text].length < EXCERPT_LENGTH) return named;
+  const before = named.slice(0, cut.index);
+  return (before.match(/\*{3}/g)?.length ?? 0) % 2 === 0 ? `${before}[hình minh họa]` : named;
 }
 
 /**
