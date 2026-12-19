@@ -16,9 +16,6 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 10
     env:
       DUT_TEST_DATABASE_URL: postgresql+psycopg://dutlearn:dutlearn@127.0.0.1:5433/dutlearn_test
-      # Run pg_dump/pg_restore inside the pg16 service: the runner's own client is newer
-      # and emits settings (transaction_timeout) a 16 server rejects on restore.
-      DUT_TEST_PG_CONTAINER: ${{ job.services.postgres.id }}
     defaults:
       run:
         working-directory: services/api
@@ -32,7 +29,12 @@ jobs:
       - run: pg_dump --version || true
       - run: uv run ruff check .
       - run: uv run mypy app
-      - run: uv run pytest --cov=app --cov-report=term:skip-covered
+      - name: Tests with coverage
+        env:
+          # Run pg_dump/pg_restore inside the pg16 service: the runner's own client is newer
+          # and emits settings (transaction_timeout) a 16 server rejects on restore.
+          DUT_TEST_PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: uv run pytest --cov=app --cov-report=term:skip-covered
       - name: Migrations match the models
         env:
           PGPASSWORD: dutlearn
