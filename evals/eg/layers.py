@@ -58,6 +58,17 @@ def label(question: dict, item: dict, trace: dict | None, prompt_k: int) -> str 
     return "cite"
 
 
+def trace_label(run: dict) -> str | None:
+    """The configuration label of an E-R run.json, as the API reports it (config_label)."""
+    if not run.get("retriever"):
+        return None
+    return (
+        run["retriever"]
+        + ("+ctx" if run.get("chunk_context") else "")
+        + ("+rerank" if run.get("reranker") else "")
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         if isinstance(stream, TextIOWrapper):
@@ -82,9 +93,9 @@ def main(argv: list[str] | None = None) -> int:
         for row in map(json.loads, (args.trace / "trace.jsonl").read_text("utf-8").splitlines())
     }
     run = args.trace / "run.json"
-    traced_config = json.loads(run.read_text("utf-8")).get("retriever") if run.exists() else None
-    if traced_config is not None and not args.config.startswith(traced_config):
-        parser.error(f"Trace là của retriever={traced_config}, không phải {args.config}")
+    traced_config = trace_label(json.loads(run.read_text("utf-8"))) if run.exists() else None
+    if traced_config is not None and traced_config != args.config:
+        parser.error(f"Trace là của cấu hình {traced_config}, không phải {args.config}")
     rows = []
     for item in items:
         layer = label(questions[item["id"]], item, traces.get(item["id"]), args.prompt_k)

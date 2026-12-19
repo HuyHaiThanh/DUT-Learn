@@ -65,7 +65,22 @@ def test_cli_counts_one_configuration(tmp_path, capsys):
     assert result["layers"]["threshold"] == 1 and result["missing_trace"] == ["N"]
     with pytest.raises(SystemExit):
         layers.main([*args, "--config", "dense"])  # trace belongs to hybrid
+    rows.append({"id": "G", "config": "hybrid+ctx", **item(1)})
+    items.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in rows), "utf-8")
+    with pytest.raises(SystemExit):
+        layers.main([*args, "--config", "hybrid+ctx"])  # a plain hybrid trace
+    (run / "run.json").write_text(json.dumps({"retriever": "hybrid", "chunk_context": True}))
+    assert layers.main([*args, "--config", "hybrid+ctx"]) == 0
+    with pytest.raises(SystemExit):
+        layers.main([*args, "--config", "hybrid"])  # the trace ran with +ctx
     capsys.readouterr()
+
+
+def test_trace_label_matches_config_label():
+    assert layers.trace_label({"retriever": "dense"}) == "dense"
+    run = {"retriever": "hybrid", "chunk_context": True, "reranker": "BAAI/bge-reranker-v2-m3"}
+    assert layers.trace_label(run) == "hybrid+ctx+rerank"
+    assert layers.trace_label({}) is None
 
 
 def test_to_er_splits_answerable():
