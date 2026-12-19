@@ -351,3 +351,14 @@ it('đổi sang phiên bản mới của cùng học liệu thì tải lại l�
   await ready();
   expect(fetchMock.mock.calls.filter(([path]) => String(path).includes('/messages'))).toHaveLength(2);
 });
+
+it('numbers sources in the order the answer cites them, not by retrieval rank', async () => {
+  const second = { ...citation, id: 'cite2', ordinal: 2, page_index: 106, page_label: '107', excerpt: 'Tham trị.' };
+  const first = { ...citation, page_index: 146, page_label: '147', excerpt: 'Con trỏ.' };
+  setup({ ask: async () => response({ ...answer, answer: 'Tham trị [2]. Con trỏ [1]. Lại tham trị [2].', citations: [first, second] }) });
+  await ready(); type(); submit();
+  const chips = await screen.findAllByRole('button', { name: /^Nguồn \d, trang/ });
+  expect(chips.map(chip => chip.textContent)).toEqual(['1 · tr.107Nguồn 1, trang 107', '2 · tr.147Nguồn 2, trang 147', '1 · tr.107Nguồn 1, trang 107', '1 · tr.107Nguồn 1, trang 107', '2 · tr.147Nguồn 2, trang 147']);
+  const sources = within(screen.getByRole('list', { name: 'Nguồn trích dẫn' })).getAllByRole('listitem');
+  expect(sources.map(item => item.querySelector('p')?.textContent)).toEqual(['Tham trị.', 'Con trỏ.']);
+});

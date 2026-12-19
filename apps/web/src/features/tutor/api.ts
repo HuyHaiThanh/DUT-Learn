@@ -4,6 +4,8 @@ import type { ClassSummary } from '@/api/types';
 export interface Citation {
   id: string; ordinal: number; material_id: string; material_title: string;
   version_id: string; page_index: number; page_label: string | null; excerpt: string;
+  /** Display number by first appearance in the answer (web only); `ordinal` is the stored one. */
+  label?: number;
 }
 export interface Message {
   id: string; role: string; content: string | null; status: string;

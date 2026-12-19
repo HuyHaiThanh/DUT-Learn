@@ -7,7 +7,7 @@ import { sendEvent } from '@/features/events';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Icon } from '@/components/icons';
-import { AnswerText, CitationButton } from './AnswerText';
+import { AnswerText, CitationButton, numberByAppearance } from './AnswerText';
 import type { Answer, Citation, Context, Message } from './api';
 import './tutor.css';
 
@@ -161,7 +161,7 @@ export function TutorPanel({ context, pageIndex, readingMode = 'pdf', readingMat
       if (!controller.signal.aborted && currentGeneration === generation.current) {
         void sendEvent(context.class_id, 'citation_opened', citation.id); setNotice('');
         const previous = (location.state as { source?: { returnTo: string; returnMode: 'pdf' | 'text'; tutorVersionId?: string; returnMaterialId?: string } } | null)?.source;
-        navigate(`/doc/${source.version_id}?page=${source.page_index + 1}&hl=${source.char_start}-${source.char_end}`, { state: { source: { ordinal: citation.ordinal, returnTo: previous?.returnTo ?? location.pathname + location.search, returnMode: previous?.returnMode ?? readingMode, returnMaterialId: previous ? previous.returnMaterialId : readingMaterialId, tutorPageIndex: pageIndex, tutorVersionId: previous?.tutorVersionId ?? (location.state as { tutorVersionId?: string } | null)?.tutorVersionId ?? location.pathname.split('/').at(-1) } } });
+        navigate(`/doc/${source.version_id}?page=${source.page_index + 1}&hl=${source.char_start}-${source.char_end}`, { state: { source: { ordinal: citation.label ?? citation.ordinal, returnTo: previous?.returnTo ?? location.pathname + location.search, returnMode: previous?.returnMode ?? readingMode, returnMaterialId: previous ? previous.returnMaterialId : readingMaterialId, tutorPageIndex: pageIndex, tutorVersionId: previous?.tutorVersionId ?? (location.state as { tutorVersionId?: string } | null)?.tutorVersionId ?? location.pathname.split('/').at(-1) } } });
       }
     } catch (error) {
       if (!controller.signal.aborted) {
@@ -184,15 +184,15 @@ export function TutorPanel({ context, pageIndex, readingMode = 'pdf', readingMat
       {history === 'loading' && <p role="status" className="state-panel loading-state"><span className="spinner" aria-hidden="true" />Đang tải lịch sử…</p>}
       {history === 'error' && <div role="alert">Không tải được lịch sử. <Button variant="outline" onClick={() => { setHistory('loading'); setHistoryAttempt(n => n + 1); }}>Thử lại lịch sử</Button></div>}
       {history === 'ready' && messages.length === 0 && <p className="metadata">Hỏi về học liệu đang đọc. Hãy mở nguồn để kiểm tra câu trả lời.</p>}
-      {messages.map((message, index) => <article key={message.id} data-last-answer={message.role === 'assistant' && index === messages.length - 1 ? 'true' : undefined} className={`tutor-message ${message.role === 'user' ? 'tutor-question' : ''}`}>
+      {messages.map((message, index) => { const cited = numberByAppearance(message.content ?? '', message.citations); return <article key={message.id} data-last-answer={message.role === 'assistant' && index === messages.length - 1 ? 'true' : undefined} className={`tutor-message ${message.role === 'user' ? 'tutor-question' : ''}`}>
         <p className="metadata">{message.role === 'user' ? message.mode ? message.mode === 'hint' ? 'Dẫn dắt' : 'Trả lời' : 'Bạn' : message.mode === 'hint' ? 'Trợ giảng · Gợi ý' : 'Trợ giảng'}</p>
         {message.status === 'source_withdrawn' ? <p className="tutor-neutral"><Icon name="alert" />{message.notice ?? 'Nguồn này đã bị thu hồi hoặc thay thế.'}</p> : <>
-          <div className={message.status === 'insufficient_evidence' ? 'tutor-neutral' : undefined}>{message.status === 'insufficient_evidence' && <strong><Icon name="alert" />Học liệu chưa đủ căn cứ</strong>}<AnswerText text={message.content ?? message.notice ?? ''} citations={message.citations} open={open} /></div>
+          <div className={message.status === 'insufficient_evidence' ? 'tutor-neutral' : undefined}>{message.status === 'insufficient_evidence' && <strong><Icon name="alert" />Học liệu chưa đủ căn cứ</strong>}<AnswerText text={message.content ?? message.notice ?? ''} citations={cited} open={open} /></div>
           {message.role === 'assistant' && ['ok', 'insufficient_evidence'].includes(message.status) && message.model && <p className="tutor-model">Mô hình: {message.model}</p>}
           {message.limitation && <p className="tutor-neutral"><Icon name="alert" />{message.limitation}</p>}
-          {message.citations.length > 0 && <ol className="tutor-sources" aria-label="Nguồn trích dẫn">{message.citations.map(citation => <li key={citation.id}><CitationButton citation={citation} open={open} /> <span>{citation.material_title} · tr. {citation.page_label ?? citation.page_index + 1}</span><p>{citation.excerpt}</p><button className="source-open-button" onClick={() => void open(citation)}>Mở đoạn này</button></li>)}</ol>}
+          {cited.length > 0 && <ol className="tutor-sources" aria-label="Nguồn trích dẫn">{cited.map(citation => <li key={citation.id}><CitationButton citation={citation} open={open} /> <span>{citation.material_title} · tr. {citation.page_label ?? citation.page_index + 1}</span><p>{citation.excerpt}</p><button className="source-open-button" onClick={() => void open(citation)}>Mở đoạn này</button></li>)}</ol>}
         </>}
-      </article>)}
+      </article>; })}
       {pending && <div className="tutor-waiting"><span className="spinner" aria-hidden="true" /><strong>Đang tìm trong học liệu và soạn câu trả lời…</strong><p>Đã chờ {seconds} giây</p><Button variant="outline" onClick={() => { request.current?.abort(); request.current = null; setPending(false); setNotice('Đã hủy chờ kết quả.'); }}>Hủy chờ</Button></div>}
       <div ref={scrollSpace} className="tutor-scroll-space" aria-hidden="true" />
     </div>

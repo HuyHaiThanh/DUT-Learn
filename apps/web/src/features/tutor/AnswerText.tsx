@@ -2,7 +2,26 @@ import type { ReactNode } from 'react';
 import type { Citation } from './api';
 
 export function CitationButton({ citation, open }: { citation: Citation; open: (citation: Citation) => void }) {
-  return <button type="button" className="tutor-citation" onClick={() => open(citation)}><span aria-hidden="true">{citation.ordinal} · tr.{citation.page_label ?? citation.page_index + 1}</span><span className="sr-only">{`Nguồn ${citation.ordinal}, trang ${citation.page_label ?? citation.page_index + 1}`}</span></button>;
+  const n = citation.label ?? citation.ordinal;
+  return <button type="button" className="tutor-citation" onClick={() => open(citation)}><span aria-hidden="true">{n} · tr.{citation.page_label ?? citation.page_index + 1}</span><span className="sr-only">{`Nguồn ${n}, trang ${citation.page_label ?? citation.page_index + 1}`}</span></button>;
+}
+
+/**
+ * Number sources in the order the answer first cites them ("1" before "2"), as a reader expects.
+ * The prompt numbers them by retrieval rank; `ordinal` keeps that number for lookups and storage.
+ */
+export function numberByAppearance(text: string, citations: Citation[]): Citation[] {
+  const order: number[] = [];
+  for (const part of text.split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/g)) {
+    if (part.startsWith('`')) continue;
+    for (const match of part.matchAll(/\[(\d+)\]/g)) {
+      const ordinal = Number(match[1]);
+      if (/[A-Za-z_)]/.test(part[match.index - 1] ?? '')) continue; // a[1], f(x)[0]: array syntax, as in AnswerText
+      if (citations.some(c => c.ordinal === ordinal) && !order.includes(ordinal)) order.push(ordinal);
+    }
+  }
+  for (const c of [...citations].sort((a, b) => a.ordinal - b.ordinal)) if (!order.includes(c.ordinal)) order.push(c.ordinal);
+  return citations.map(c => ({ ...c, label: order.indexOf(c.ordinal) + 1 })).sort((a, b) => a.label - b.label);
 }
 
 /** Only parse citation markers outside fenced and inline code; React escapes all text. */
