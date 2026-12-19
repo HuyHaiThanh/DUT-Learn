@@ -103,3 +103,7 @@ class Chunk(Record, Base):
     text: Mapped[str] = mapped_column(Text)
     token_count: Mapped[int]
     embedding: Mapped[list[float]] = mapped_column(Vector(384))
+    # RG1: outline path of the chunk and the embedding of "title › path\ntext";
+    # retrieval only. NULL until ingested or backfilled with context.
+    section_path: Mapped[str | None] = mapped_column(Text)
+    embedding_ctx: Mapped[list[float] | None] = mapped_column(Vector(384))

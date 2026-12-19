@@ -1,0 +1,241 @@
+"""RG1: outline section paths, retrieval-only context headers, backfill, scope with the flag."""
+
+from dataclasses import replace
+from uuid import UUID
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.orm import sessionmaker
+from test_hybrid import retrieve as hybrid_retrieve
+from test_ingest_worker import chunks_for
+from test_ingest_worker import job as job  # noqa: F401
+from test_materials import material_db as material_db  # noqa: F401
+from test_retrieval import world as world  # noqa: F401
+from test_tutor import tutor as tutor  # noqa: F401
+
+from app.config import Settings
+from app.courses.models import Class
+from app.ingest.backfill_context import backfill_version
+from app.ingest.chunk import ChunkDraft, chunk_document
+from app.ingest.context import (
+    LIMIT,
+    context_passage,
+    header,
+    join_path,
+    lexical_text,
+    section_paths,
+)
+from app.ingest.extract import Document, Line, OutlineEntry, Page, extract_text
+from app.main import app
+from app.materials.models import Chunk
+from app.materials.storage import LocalStorage
+from app.rag import retriever as module
+from app.rag.bm25 import cache
+from app.rag.embedder import FakeEmbedder
+from app.rag.retriever import DenseRetriever, HybridRetriever, config_label
+from app.tutor.router import tutor_retriever
+
+CTX = Settings(chunk_context=True)
+
+
+def draft(page: int, start: int, text: str = "x") -> ChunkDraft:
+    return ChunkDraft("text", page, page, str(page + 1), start, start + len(text), text, 3)
+
+
+def page(index: int, text: str) -> Page:
+    return Page(index=index, label=str(index + 1), lines=[Line(t) for t in text.split("\n")])
+
+
+def test_two_headings_on_one_page_split_the_page():
+    pages = [
+        page(0, "Mở đầu\nChương 1. Biến\nNội dung biến.\n1.1 Hằng số\nNội dung hằng."),
+        page(1, "Tiếp theo của hằng số."),
+    ]
+    outline = [OutlineEntry(1, "Chương 1. Biến", 0), OutlineEntry(2, "1.1 Hằng số", 0)]
+    document = Document(pages, outline=outline)
+    text = pages[0].text
+    drafts = [
+        draft(0, 0),  # before the first heading
+        draft(0, text.index("Nội dung biến")),
+        draft(0, text.index("Nội dung hằng")),
+        draft(1, 0),
+    ]
+    assert section_paths(document, drafts) == [
+        [],
+        ["Chương 1. Biến"],
+        ["Chương 1. Biến", "1.1 Hằng số"],
+        ["Chương 1. Biến", "1.1 Hằng số"],
+    ]
+
+
+def test_three_levels_case_and_spacing_and_missing_title():
+    pages = [page(0, "CHƯƠNG  II\nPhần A\nMục 1\nthân"), page(1, "trang hai"), page(2, "ba")]
+    outline = [
+        OutlineEntry(1, "Chương II", 0),
+        OutlineEntry(2, "Phần A", 0),
+        OutlineEntry(3, "Mục 1", 0),
+        OutlineEntry(2, "Phần không có trong văn bản", 2),
+    ]
+    document = Document(pages, outline=outline)
+    paths = section_paths(document, [draft(0, pages[0].text.index("thân")), draft(2, 0)])
+    assert paths == [["Chương II", "Phần A", "Mục 1"], ["Chương II", "Phần không có trong văn bản"]]
+    assert section_paths(Document(pages), [draft(0, 0)]) == [[]]
+
+
+def test_heading_not_found_keeps_outline_order_on_its_page():
+    pages = [page(0, "Mục A\nthân A\nthân B")]
+    outline = [OutlineEntry(1, "Mục A", 0), OutlineEntry(1, "Mục B (tiêu đề khác)", 0)]
+    paths = section_paths(Document(pages, outline=outline), [draft(0, 10)])
+    # B cannot be located: it keeps A's offset and, coming later in the outline, wins.
+    assert paths == [["Mục B (tiêu đề khác)"]]
+
+
+def test_header_is_trimmed_to_the_token_limit():
+    embedder = FakeEmbedder()  # whitespace tokens + 2 specials; "passage:" is one more
+    title, path = "Giáo trình", ["Chương VII", "Mục 3 con trỏ"]
+    assert header(title, path, "ngắn", embedder) == "Giáo trình › Chương VII › Mục 3 con trỏ"
+    body = " ".join(["từ"] * (LIMIT - 3 - 4))  # leaves room for four header tokens
+    trimmed = header(title, path, body, embedder)
+    assert trimmed == "Mục 3 con trỏ"
+    full = " ".join(["từ"] * (LIMIT - 3))
+    assert header(title, path, full, embedder) == ""
+    assert context_passage(title, path, full, embedder) == full
+    assert context_passage(title, [], "a", embedder) == "Giáo trình\na"
+    assert join_path([]) is None and join_path(["A", "B"]) == "A › B"
+    assert lexical_text(None, "t") == "t" and lexical_text("A › B", "t") == "A › B\nt"
+
+
+def test_chunk_boundaries_do_not_change():
+    data = "# Chương 1\nCon trỏ lưu địa chỉ. " * 40
+    document = extract_text(data.encode())
+    first = chunk_document(document, FakeEmbedder())
+    second = chunk_document(document, FakeEmbedder())
+    assert first == second
+    paths = section_paths(document, first)
+    assert all(path == ["Chương 1"] for path in paths[1:])
+
+
+@pytest.fixture
+def outlined(db_client, material_db, tmp_path, test_engine):  # noqa: F811
+    from test_materials import account, upload
+
+    from app.ingest.worker import IngestWorker
+
+    account(db_client, material_db)
+    content = "# Chương 1. Biến\nBiến lưu giá trị.\n## 1.1 Hằng\nHằng không đổi.\n".encode()
+    result = upload(db_client, material_db, "outline.md", content)
+    assert result.status_code == 201, result.text
+    version_id = UUID(result.json()["version"]["id"])
+    storage = LocalStorage(tmp_path)
+    worker = IngestWorker(sessionmaker(test_engine), storage, FakeEmbedder())
+    assert worker.process(version_id)
+    return version_id, storage, sessionmaker(test_engine)
+
+
+def test_worker_stores_paths_and_both_embeddings(outlined, material_db):  # noqa: F811
+    version_id, _, _ = outlined
+    chunks = chunks_for(material_db, version_id)
+    assert chunks and all(c.embedding_ctx is not None for c in chunks)
+    assert chunks[-1].section_path in {"Chương 1. Biến › 1.1 Hằng", "Chương 1. Biến"}
+    assert any(list(c.embedding) != list(c.embedding_ctx) for c in chunks)
+
+
+def test_backfill_fills_only_context_columns(outlined, material_db):  # noqa: F811
+    version_id, storage, factory = outlined
+    before = chunks_for(material_db, version_id)
+    snapshot = {c.id: (list(c.embedding), c.text, c.char_start, c.section_path) for c in before}
+    for chunk in before:
+        chunk.section_path, chunk.embedding_ctx = None, None
+    material_db.commit()
+    classroom = material_db.scalar(select(Class).order_by(Class.created_at.desc()))
+    epoch = material_db.scalar(select(Class.content_version).where(Class.id == classroom.id))
+    outcome = backfill_version(factory, storage, FakeEmbedder(), version_id)
+    assert (outcome.code, outcome.chunks) == ("ok", len(before))
+    after = chunks_for(material_db, version_id)
+    assert {c.id for c in after} == set(snapshot)
+    for chunk in after:
+        embedding, text, start, path = snapshot[chunk.id]
+        assert (list(chunk.embedding), chunk.text, chunk.char_start) == (embedding, text, start)
+        assert chunk.section_path == path and chunk.embedding_ctx is not None
+    material_db.expire_all()
+    assert material_db.scalar(select(Class.content_version).where(Class.id == classroom.id)) > epoch
+
+
+def test_backfill_refuses_when_stored_chunks_differ(outlined, material_db):  # noqa: F811
+    version_id, storage, factory = outlined
+    chunk = chunks_for(material_db, version_id)[0]
+    chunk.text, chunk.section_path, chunk.embedding_ctx = "sửa tay", None, None
+    material_db.commit()
+    assert backfill_version(factory, storage, FakeEmbedder(), version_id).code == "chunk_mismatch"
+    assert all(c.embedding_ctx is None for c in chunks_for(material_db, version_id)[:1])
+
+
+@pytest.mark.parametrize("retriever", ["dense", "hybrid"])
+@pytest.mark.parametrize(
+    "scenario", ["published", "other_class", "lecturers", "superseded", "revoked", "closed"]
+)
+def test_scope_is_unchanged_with_context(world, retriever, scenario):  # noqa: F811
+    db, users, classes, material = world
+    mat, version, chunk = material()
+    chunk.text, chunk.section_path = "needle", "Chương needle"
+    chunk.embedding_ctx = list(chunk.embedding)
+    if scenario == "other_class":
+        mat.class_id = classes[1].id
+    if scenario == "lecturers":
+        mat.visibility = "lecturers"
+    if scenario in {"superseded", "revoked"}:
+        version.status = scenario
+    if scenario == "closed":
+        classes[0].status = "closed"
+    db.flush()
+    cls = DenseRetriever if retriever == "dense" else HybridRetriever
+    result = cls(FakeEmbedder(), CTX).retrieve(
+        db, user=users[0], class_id=classes[0].id, query="needle", k=10
+    )
+    assert result.chunk_context and config_label(result) == f"{retriever}+ctx"
+    assert [h.chunk_id for h in result.hits] == ([chunk.id] if scenario == "published" else [])
+
+
+def test_context_flag_has_its_own_bm25_index(world):  # noqa: F811
+    db, users, classes, material = world
+    _, _, chunk = material()
+    chunk.text, chunk.section_path = "nội dung", "Chương needle"
+    db.flush()
+    plain = hybrid_retrieve(world)
+    with_context = HybridRetriever(FakeEmbedder(), CTX).retrieve(
+        db, user=users[0], class_id=classes[0].id, query="needle", k=10
+    )
+    assert plain.hits and plain.hits[0].bm25_score is None  # path not indexed without the flag
+    assert with_context.hits[0].bm25_score is not None
+    keys = {key[2] for key in cache.entries if key[0] == classes[0].id}
+    assert {"student", "student+ctx"} <= keys
+
+
+def test_missing_context_vector_falls_back_to_plain_embedding(world):  # noqa: F811
+    db, users, classes, material = world
+    _, _, chunk = material(score=0.6)
+    assert chunk.embedding_ctx is None
+    plain = DenseRetriever(FakeEmbedder()).retrieve(
+        db, user=users[0], class_id=classes[0].id, query="needle", k=5
+    )
+    context = DenseRetriever(FakeEmbedder(), CTX).retrieve(
+        db, user=users[0], class_id=classes[0].id, query="needle", k=5
+    )
+    assert context.hits[0].cosine == pytest.approx(plain.hits[0].cosine)
+
+
+def test_tutor_reports_context_configuration(tutor, monkeypatch):  # noqa: F811
+    tutor.settings.retriever = "hybrid"
+    tutor.settings.chunk_context = True
+    monkeypatch.setattr(module, "get_embedder", lambda settings: FakeEmbedder())
+    app.dependency_overrides.pop(tutor_retriever)
+    response = tutor.post()
+    assert response.status_code == 200, response.text
+    assert response.json()["retriever"] == "hybrid+ctx"
+
+
+def test_config_label():
+    base = module.RetrievalResult([], "dense", None, {})
+    assert config_label(base) == "dense"
+    assert config_label(replace(base, retriever="hybrid", chunk_context=True)) == "hybrid+ctx"
+    assert Chunk.__table__.c.embedding_ctx.nullable

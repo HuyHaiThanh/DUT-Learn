@@ -286,13 +286,13 @@ def test_recheck_does_not_refill(world, monkeypatch):
     original = module._dense_rows
     calls = []
 
-    def changing(db, scope, vector, n=None):
+    def changing(db, scope, vector, n=None, context=False):
         calls.append(n)
         if len(calls) == 2:
             version = db.get(MaterialVersion, first.version_id)
             version.status = "revoked"
             db.flush()
-        return original(db, scope, vector, n)
+        return original(db, scope, vector, n, context)
 
     monkeypatch.setattr(module, "_dense_rows", changing)
     assert retrieve(world, k=1).hits == []

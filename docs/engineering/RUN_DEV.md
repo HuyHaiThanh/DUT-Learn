@@ -221,6 +221,16 @@ uv run python -m app.rag.retriever --class-id <UUID> --user-email <EMAIL> --ques
 
 Dùng `--retriever dense` để đối chiếu; bỏ cờ thì lấy `DUT_RETRIEVER`. Trace ghi cosine, BM25, RRF và `timings_ms.bm25` (gồm dựng chỉ mục khi cache lạnh); `thresholds.json` chỉ được ghi khi đầu vào có cả câu `e_r` và câu `unanswerable`: gồm hash bộ câu hỏi, tên retriever và kết quả quét ngưỡng/cảnh báo (không phải bản chụp đầy đủ cấu hình; `k`, model embedding, các hệ số cộng điểm xem trong trace và `.env`). Chạy lại trong cùng tiến trình để đo cache ấm; mỗi lần mở CLI mới là cache lạnh. Chỉ dùng bộ dev, không xem tập test hoặc khóa ngưỡng trong bước kiểm chạy T16.
 
+**Tiêu đề ngữ cảnh (RG1).** Sau `alembic upgrade head` (migration 0010), bổ sung hai cột mới cho học liệu đã nhập rồi chạy E-R với cờ:
+
+```powershell
+cd services/api
+uv run python -m app.ingest.backfill_context --all      # in version=<id> code=ok|chunk_mismatch|...
+uv run python -m app.rag.retriever --class-id <UUID> --user-email <EMAIL> --questions <DEV_JSON> --retriever hybrid --chunk-context --out ../../evals/runs/<RUN_ID>
+```
+
+`code=chunk_mismatch` nghĩa là trích xuất/chia đoạn hiện tại khác lúc nhập (ví dụ đổi `DUT_SPACE_GAP_RATIO`): xử lý lại version đó thay vì bổ sung. Học liệu nhập sau RG1 có sẵn cả hai embedding. API dùng cấu hình này khi đặt `DUT_CHUNK_CONTEXT=true`; câu trả lời ghi `retriever=hybrid+ctx`.
+
 ### Bằng chứng nghiệm thu T16 (16/12/2026)
 
 - `uv run pytest` trên PostgreSQL 16 + pgvector: 709 passed, 2 skipped. ruff, format, mypy: đạt.

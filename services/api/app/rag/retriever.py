@@ -15,7 +15,7 @@ from typing import Literal, Protocol, TypedDict
 from uuid import UUID, uuid4
 
 from pydantic import BaseModel, Field, ValidationError
-from sqlalchemy import Select, select
+from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
 from app.auth.models import User
@@ -23,6 +23,7 @@ from app.config import Settings, get_settings
 from app.courses.models import Class
 from app.db import SessionLocal
 from app.deps import class_role
+from app.ingest.context import lexical_text
 from app.materials.models import Chunk, Material
 from app.rag.bm25 import BM25Index, cache
 from app.rag.embedder import Embedder, get_embedder
@@ -61,6 +62,13 @@ class RetrievalResult:
     retriever: Literal["dense", "hybrid"]
     top_cosine: float | None
     timings_ms: Timings
+    # RG1: retrieval used the outline-header embedding and BM25 text.
+    chunk_context: bool = False
+
+
+def config_label(result: RetrievalResult) -> str:
+    """Configuration label stored in chat_messages.retriever and returned by /tutor/ask."""
+    return result.retriever + ("+ctx" if result.chunk_context else "")
 
 
 class Retriever(Protocol):
@@ -91,9 +99,20 @@ Row = tuple[Chunk, UUID, str, float]
 
 
 def _dense_rows(
-    db: Session, scope: Select[Chunk], vector: list[float], n: int | None = None
+    db: Session,
+    scope: Select[Chunk],
+    vector: list[float],
+    n: int | None = None,
+    context: bool = False,
 ) -> list[Row]:
-    distance = Chunk.embedding.cosine_distance(vector)
+    distance = (
+        # A version ingested before RG1 and not yet backfilled falls back to the plain vector.
+        func.coalesce(
+            Chunk.embedding_ctx.cosine_distance(vector), Chunk.embedding.cosine_distance(vector)
+        )
+        if context
+        else Chunk.embedding.cosine_distance(vector)
+    )
     statement = scope.add_columns(Material.id, Material.title, distance.label("distance"))
     statement = statement.order_by(distance, Chunk.version_id, Chunk.ordinal)
     if n is not None:
@@ -143,7 +162,8 @@ class DenseRetriever:
             )
             is not None
         )
-        rows = _dense_rows(db, scope, vector, max(k, 20) if preferred else k)
+        context = self.settings.chunk_context
+        rows = _dense_rows(db, scope, vector, max(k, 20) if preferred else k, context)
         if preferred:
 
             def ranking(row: tuple[Chunk, UUID, str, float]) -> tuple[float, UUID, int]:
@@ -182,6 +202,7 @@ class DenseRetriever:
             "dense",
             max((hit.cosine for hit in hits), default=None),
             {"embed": (embedded - start) * 1000, "search": (perf_counter() - embedded) * 1000},
+            context,
         )
 
 
@@ -204,12 +225,14 @@ class HybridRetriever(DenseRetriever):
         embedded = perf_counter()
         scope = scoped_chunks(db, user=user, class_id=class_id, asker_role=asker_role)
         n = max(50, k)
-        dense = _dense_rows(db, scope, vector, n)
+        context = self.settings.chunk_context
+        dense = _dense_rows(db, scope, vector, n, context)
         lexical_start = perf_counter()
         # Resolve the actual membership; asker_role can narrow but never widen I2.
         role = class_role(db, user, class_id)
         version = db.scalar(select(Class.content_version).where(Class.id == class_id))
-        scope_key = "lecturer" if role == "lecturer" else "student"
+        # The context flag changes the indexed text, so it is part of the cache key.
+        scope_key = ("lecturer" if role == "lecturer" else "student") + ("+ctx" if context else "")
 
         def build(source: Select[Chunk] = scope) -> tuple[BM25Index, list[UUID]]:
             # Lexical scoring needs text and citation metadata only; skip the
@@ -222,14 +245,12 @@ class HybridRetriever(DenseRetriever):
                     Material.id,
                     Chunk.page_index,
                     Chunk.page_index_end,
+                    Chunk.section_path,
                     Chunk.text,
                 ).order_by(Chunk.version_id, Chunk.ordinal)
             ).all()
-            index = BM25Index([text for *_, text in rows])
-            index.metadata = {
-                cid: (version_id, ordinal, mid, start, end)
-                for cid, version_id, ordinal, mid, start, end, _ in rows
-            }
+            index = BM25Index([lexical_text(row[6], row[7]) if context else row[7] for row in rows])
+            index.metadata = {row[0]: (row[1], row[2], row[3], row[4], row[5]) for row in rows}
             return index, [row[0] for row in rows]
 
         # Do not populate a shared cache with a deliberately narrowed empty scope.
@@ -275,7 +296,9 @@ class HybridRetriever(DenseRetriever):
         # Rebuild I2 immediately before returning. Never refill removed candidates.
         final_scope = scoped_chunks(db, user=user, class_id=class_id, asker_role=asker_role)
         rows = (
-            _dense_rows(db, final_scope.where(Chunk.id.in_(selected)), vector) if selected else []
+            _dense_rows(db, final_scope.where(Chunk.id.in_(selected)), vector, context=context)
+            if selected
+            else []
         )
         by_id = {row[0].id: row for row in rows}
         hits: list[Hit] = []
@@ -311,6 +334,7 @@ class HybridRetriever(DenseRetriever):
                 "search": (perf_counter() - embedded) * 1000,
                 "bm25": lexical_ms,
             },
+            context,
         )
 
 
@@ -445,6 +469,7 @@ def run_questions(
                 "id": question.id,
                 "request_id": str(uuid4()),
                 "retriever": result.retriever,
+                "chunk_context": result.chunk_context,
                 "top_cosine": result.top_cosine,
                 "timings_ms": result.timings_ms,
                 "hits": [
@@ -481,6 +506,7 @@ def run_questions(
         metadata = {
             "dataset_sha256": dataset_hash,
             "retriever": traces[0]["retriever"] if traces else get_settings().retriever,
+            "chunk_context": traces[0]["chunk_context"] if traces else get_settings().chunk_context,
             "k": k,
             "embedding_model": get_settings().embed_model,
             "created_at": datetime.now(UTC).isoformat(),
@@ -518,6 +544,11 @@ def main() -> None:
     source.add_argument("--questions", type=Path)
     parser.add_argument("--out", type=Path)
     parser.add_argument("--retriever", choices=["dense", "hybrid"])
+    parser.add_argument(
+        "--chunk-context",
+        action=argparse.BooleanOptionalAction,
+        help="RG1: dùng embedding/BM25 có tiêu đề mục lục (mặc định theo DUT_CHUNK_CONTEXT)",
+    )
     args = parser.parse_args()
     if args.k <= 0:
         parser.error("--k phải lớn hơn 0.")
@@ -541,6 +572,8 @@ def main() -> None:
     settings = get_settings()
     if args.retriever is not None:
         settings = settings.model_copy(update={"retriever": args.retriever})
+    if args.chunk_context is not None:
+        settings = settings.model_copy(update={"chunk_context": args.chunk_context})
     with SessionLocal() as db:
         user = db.scalar(select(User).where(User.email == args.user_email.strip().lower()))
         if user is None or not user.is_active:

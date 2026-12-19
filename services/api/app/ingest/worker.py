@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.db import SessionLocal
 from app.ingest.chunk import chunk_document
+from app.ingest.context import context_passage, join_path, section_paths
 from app.ingest.extract import extract_pdf, extract_text
 from app.ingest.quality import quality_report
 from app.ingest.queue import wakeup
@@ -21,6 +22,21 @@ from app.rag.embedder import E5Embedder, Embedder
 
 logger = logging.getLogger(__name__)
 INTERRUPTED = "Xử lý quá 30 phút hoặc bị gián đoạn, hãy xử lý lại."
+
+
+def embed_all(embedder: Embedder, texts: list[str]) -> list[list[float]]:
+    """Embed passages in batches of 32 and reject malformed vectors."""
+    vectors: list[list[float]] = []
+    for offset in range(0, len(texts), 32):
+        vectors.extend(embedder.embed_passages(texts[offset : offset + 32]))
+    if len(vectors) != len(texts) or any(
+        len(v) != 384
+        or not all(math.isfinite(x) for x in v)
+        or not math.isclose(sum(x * x for x in v), 1.0, abs_tol=1e-4)
+        for v in vectors
+    ):
+        raise ValueError("Vector embedding không hợp lệ.")
+    return vectors
 
 
 class IngestWorker:
@@ -95,23 +111,20 @@ class IngestWorker:
                 if hashlib.sha256(data).hexdigest() != version.checksum_sha256:
                     raise ValueError("Mã kiểm tra tệp không khớp.")
                 document = extract_pdf(data) if material.kind == "pdf" else extract_text(data)
+                title = material.title
             drafts = chunk_document(document, self.embedder)
             if not drafts:
                 raise ValueError("Tệp không có văn bản để xử lý.")
-            vectors = []
-            for offset in range(0, len(drafts), 32):
-                vectors.extend(
-                    self.embedder.embed_passages(
-                        [draft.text for draft in drafts[offset : offset + 32]]
-                    )
-                )
-            if len(vectors) != len(drafts) or any(
-                len(v) != 384
-                or not all(math.isfinite(x) for x in v)
-                or not math.isclose(sum(x * x for x in v), 1.0, abs_tol=1e-4)
-                for v in vectors
-            ):
-                raise ValueError("Vector embedding không hợp lệ.")
+            paths = section_paths(document, drafts)
+            vectors = embed_all(self.embedder, [draft.text for draft in drafts])
+            # RG1: a second, retrieval-only embedding with the outline header.
+            context_vectors = embed_all(
+                self.embedder,
+                [
+                    context_passage(title, path, draft.text, self.embedder)
+                    for draft, path in zip(drafts, paths, strict=True)
+                ],
+            )
             report = quality_report(
                 document,
                 drafts,
@@ -131,10 +144,17 @@ class IngestWorker:
                 if version is None:
                     return False  # A recovery/revocation superseded this claim.
                 db.execute(delete(Chunk).where(Chunk.version_id == version_id))
-                for ordinal, (draft, vector) in enumerate(zip(drafts, vectors, strict=True)):
+                for ordinal, (draft, vector, path, context_vector) in enumerate(
+                    zip(drafts, vectors, paths, context_vectors, strict=True)
+                ):
                     db.add(
                         Chunk(
-                            version_id=version_id, ordinal=ordinal, embedding=vector, **vars(draft)
+                            version_id=version_id,
+                            ordinal=ordinal,
+                            embedding=vector,
+                            section_path=join_path(path),
+                            embedding_ctx=context_vector,
+                            **vars(draft),
                         )
                     )
                 version.page_count = len(document.pages)

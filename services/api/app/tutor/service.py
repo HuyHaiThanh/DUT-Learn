@@ -18,7 +18,7 @@ from app.materials.policy import can_read_version
 from app.progress.events import record_event
 from app.rag.embedder import EmbeddingUnavailable
 from app.rag.llm import LLMClient, LLMError, LLMUnavailable
-from app.rag.retriever import RetrievalResult, Retriever
+from app.rag.retriever import RetrievalResult, Retriever, config_label
 from app.rag.scope import versions_still_valid
 from app.rag.threshold import passes_evidence_gate
 from app.tutor.budget import fit_prompt
@@ -230,7 +230,7 @@ def ask(
         session_id=session.id,
         asker_role=asker_role,
         mode=data.mode,
-        retriever=retrieval.retriever,
+        retriever=config_label(retrieval),
         model=model,
         prompt_version=prompt_version,
         latency_ms=0,
@@ -291,7 +291,7 @@ def ask(
             answer=answer,
             citations=citations,
             limitation=limitation,
-            retriever=retrieval.retriever,
+            retriever=config_label(retrieval),
             model=model,
             latency_ms=total,
             request_id=request_id,
