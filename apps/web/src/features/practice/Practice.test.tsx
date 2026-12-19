@@ -156,6 +156,28 @@ it('không có học liệu công bố thì khóa tạo câu', async () => {
   expect(screen.getByRole('button', { name: 'Tạo câu nháp' })).toBeDisabled();
 });
 
+it('a draft shows every option with the key marked in words, and the explanation, before approval', async () => {
+  setup('lecturer', [
+    { ...lecturer, origin: 'ai', options: ['1', '2', '3'] },
+    { ...lecturer, id: 'q2', stem: 'Đã dùng?', status: 'published' },
+    { ...lecturer, id: 'q3', kind: 'short', stem: 'Giải thích?', options: null, answer_key: 'Vì một cộng một bằng hai.', explanation: '', status: 'draft' },
+  ]);
+  const draft = (await screen.findByRole('heading', { name: '1 + 1?' })).closest('article')!;
+  const options = within(draft).getAllByRole('listitem');
+  expect(options.map(o => o.textContent)).toEqual(['A1', 'B2Đáp án', 'C3']);
+  expect(within(draft).getByText('Một cộng một bằng hai.')).toBeVisible();
+  const short = screen.getByRole('heading', { name: 'Giải thích?' }).closest('article')!;
+  expect(within(short).getByText('Đáp án mẫu')).toBeVisible();
+  expect(within(short).getByText('Vì một cộng một bằng hai.')).toBeVisible();
+  expect(within(short).getByText('Chưa có giải thích.')).toBeVisible();
+  // A question in use keeps its card short: the answer is one click away.
+  const published = screen.getByRole('heading', { name: 'Đã dùng?' }).closest('article')!;
+  const summary = within(published).getByText('Đáp án và giải thích');
+  expect(summary.closest('details')).not.toHaveAttribute('open');
+  fireEvent.click(summary);
+  expect(summary.closest('details')).toHaveAttribute('open');
+});
+
 it.each(['draft', 'approved'] as const)('nguồn AI đổi khóa thao tác %s, giữ sửa/xóa và link trang', async status => {
   setup('lecturer', [{ ...lecturer, origin: 'ai', status, source: { material_id: 'm1', material_title: 'Học liệu một', version_id: 'v1', page_index: 2, page_label: 'iii', is_current: false } }]);
   const link = await screen.findByRole('link', { name: 'Nguồn: Học liệu một, trang iii' });

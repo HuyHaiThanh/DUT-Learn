@@ -106,10 +106,24 @@ export function LecturerPractice({ classId, userId, lessons }: { classId: string
           {q.source?.is_current === false && <p className="form-error">Nguồn đã thay đổi</p>}
           {q.status === 'draft' && <p className="metadata">Kiểm tra đề, đáp án và giải thích trước khi duyệt.</p>}
         </>}
+        {['draft', 'approved'].includes(q.status) ? <AnswerReview question={q} /> : <details className="practice-review"><summary>Đáp án và giải thích</summary><AnswerReview question={q} /></details>}
         <QuestionActions classId={classId} question={q} lessons={lessons} />
       </article>)}
     </details>)}
   </section>;
+}
+
+/** What the lecturer approves: every option with the keyed one marked in words, and the explanation. */
+function AnswerReview({ question }: { question: LecturerQuestion }) {
+  const key = Number(question.answer_key);
+  return <div className="practice-answer-review">
+    {question.kind === 'mcq' ? <ol className="practice-review-options">{question.options?.map((option, i) => <li key={i} className={i === key ? 'is-key' : undefined}>
+      <span className="option-letter" aria-hidden="true">{String.fromCharCode(65 + i)}</span>
+      <span className="practice-option-content"><OptionText text={option} /></span>
+      {i === key && <StatusPill tone="ok" icon="check">Đáp án</StatusPill>}
+    </li>)}</ol> : <><p><strong>Đáp án mẫu</strong></p><QuestionStem text={question.answer_key} /></>}
+    <p><strong>Giải thích</strong></p>{question.explanation.trim() ? <QuestionStem text={question.explanation} /> : <p className="metadata">Chưa có giải thích.</p>}
+  </div>;
 }
 
 function QuestionStem({ text }: { text: string }) {

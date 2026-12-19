@@ -48,3 +48,11 @@
 .practice-generate-dialog fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .practice-generate-dialog select { max-width: 100%; width: 100%; }
 @media (max-width: 480px) { .practice-page-range { grid-template-columns: 1fr; } }
+
+/* Lecturer review of a question (RV82): options in the order students see them, key marked in words. */
+.practice-answer-review > p { margin-block: 14px 4px; }
+.practice-review-options { list-style: none; padding: 0; margin: 12px 0 0; display: grid; gap: 8px; }
+.practice-review-options li { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 2px solid var(--line); border-radius: var(--r-md); min-width: 0; }
+.practice-review-options li.is-key { border-color: var(--success); background: var(--ok-soft); }
+.practice-review > summary { cursor: pointer; font-weight: 600; margin-block: 8px; }
+@media (max-width: 760px) { .practice-review-options li { gap: 8px; padding: 8px; flex-wrap: wrap; } }
