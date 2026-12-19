@@ -46,6 +46,9 @@ def classify(text: str) -> str:
     explanation = data.get("giai_thich")
     if not isinstance(options, list) or not all(isinstance(o, str) for o in options):
         return "schema"
+    stem = data.get("cau_hoi")
+    if isinstance(stem, str) and g._META_STEM.search(stem.strip()):
+        return "objectives_stem"
     if isinstance(explanation, str) and g._POSITION_REF.search(explanation):
         return "explanation_position_ref"
     if any(g._POSITION_REF.search(o) for o in options):
@@ -121,6 +124,8 @@ def main() -> int:
             chunks = [
                 c for c in chunks if c.page_index + 1 in allowed and c.page_index_end + 1 in allowed
             ]
+        # Learning-objective passages are never a source in the app (RV69).
+        chunks = [c for c in chunks if not g.is_objectives(c.text)]
         selected = spread(list(chunks), args.count)
         out_dir = ROOT / "evals/runs" / f"practice-drop-{datetime.now(UTC):%Y%m%dT%H%M%SZ}"
         out_dir.mkdir(parents=True)

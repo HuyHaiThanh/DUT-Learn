@@ -13,6 +13,7 @@ def draft(options, explanation="Vì đoạn nói vậy.", answer=0):
     )
 
 
+META = "Học xong chương này, sinh viên sẽ nắm gì?"
 GOOD = ["Biến cục bộ", "Biến toàn cục", "Hằng số", "Con trỏ hàm"]
 
 
@@ -29,6 +30,7 @@ GOOD = ["Biến cục bộ", "Biến toàn cục", "Hằng số", "Con trỏ hà
         (draft([*GOOD[:3], "A và B đều đúng"]), "option_letter_combo"),
         (draft([*GOOD[:3], "cục bộ Biến"]), "duplicate_options"),
         (draft(GOOD, answer=7), "schema"),
+        (draft(GOOD).replace("Câu hỏi?", META), "objectives_stem"),
         (json.dumps({"cau_hoi": "x", "lua_chon": "abc"}), "schema"),
     ],
 )

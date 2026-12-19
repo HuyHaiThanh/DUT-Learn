@@ -106,6 +106,19 @@ def neutralize_passage_refs(text: str) -> str:
 
 _WORD = re.compile(r"\w+")
 
+# A chapter's learning objectives ("Học xong chương này, sinh viên sẽ nắm được…") list topics
+# without teaching them; drafts from them ask what the chapter covers, which tests nothing
+# (RV69: 1-2 of about 33 kept drafts per development run). Such passages are not used as
+# sources, and a stem of that shape is rejected for materials worded differently.
+_OBJECTIVES = re.compile(r"\bhọc xong (chương|bài) này\b", re.IGNORECASE)
+_META_STEM = re.compile(
+    r"^((sau khi|khi) )?học xong\b|\bsinh viên sẽ (nắm|hiểu|biết)\b", re.IGNORECASE
+)
+
+
+def is_objectives(text: str) -> bool:
+    return bool(_OBJECTIVES.search(text))
+
 
 def _word_bag(text: str) -> tuple[str, ...]:
     return tuple(sorted(_WORD.findall(text.casefold())))
@@ -138,6 +151,7 @@ def parse_generated(text: str) -> ParsedQuestion | None:
         assert question.options is not None
         if (
             not question.explanation
+            or _META_STEM.search(question.stem)
             or _POSITION_REF.search(question.explanation)
             or any(_refers_to_options(option) for option in question.options)
             # Options that differ only in word order are the same answer twice.
@@ -228,7 +242,7 @@ def generate_questions(
             .order_by(Chunk.ordinal)
         ).all()
     )
-    selected = spread_chunks(chunks, data.count)
+    selected = spread_chunks([c for c in chunks if not is_objectives(c.text)], data.count)
     if not selected:
         raise APIError(
             422, "no_source_chunks", "Không có đoạn văn bản phù hợp trong khoảng trang đã chọn."

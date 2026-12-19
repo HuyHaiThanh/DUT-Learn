@@ -548,3 +548,32 @@ def test_parser_neutralizes_stem_and_explanation():
     assert question is not None
     assert question.stem.startswith("Theo học liệu, ")
     assert question.explanation == "Học liệu nêu rõ."
+
+
+def test_learning_objectives_are_not_a_source(generation):
+    _, data, _, _, chunks, fake = generation
+    db = data[0]
+    chunks[0].text = "Chương V. Mục tiêu bài học. Học xong chương này, sinh viên sẽ nắm được: hàm."
+    db.commit()
+    result = post(generation, page_to=2, count=2)
+    assert result.status_code == 200 and result.json()["requested"] == 1
+    prompt = str(fake.messages)
+    assert chunks[1].text in prompt and "Học xong chương này" not in prompt
+    chunks[1].text = "học xong bài này, sinh viên biết vòng lặp."
+    db.commit()
+    assert post(generation, page_to=2).json()["error"]["code"] == "no_source_chunks"
+
+
+@pytest.mark.parametrize(
+    ("stem", "kept"),
+    [
+        ("Sau khi học xong chương này, sinh viên sẽ nắm được những vấn đề nào?", False),
+        ("Học xong chương về con trỏ, sinh viên sẽ biết gì?", False),
+        ("Khi học xong bài này, ta làm được gì?", False),
+        ("Vòng lặp for kết thúc khi nào?", True),
+        ("Sinh viên viết hàm tính giai thừa thì cần phần dừng nào?", True),
+    ],
+)
+def test_stems_about_what_a_chapter_covers_are_dropped(stem, kept):
+    parsed = parse_generated(json.dumps({**VALID, "cau_hoi": stem}))
+    assert (parsed is not None) is kept
