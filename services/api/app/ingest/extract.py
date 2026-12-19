@@ -64,8 +64,15 @@ _OUTLINE_LIMIT = 500
 _MD_HEADING = re.compile(r"^(#{1,3})[ \t]+(.+?)[ \t#]*$")
 
 
+# "Phần I.Tổng quan" in the demo PDF's bookmarks: a space after the heading's own number.
+_HEADING_NUMBER = re.compile(
+    r"^((?:phần|chương|bài|mục)\s+(?:[ivxlc]+|\d+)\.)(?=\w)", re.IGNORECASE
+)
+
+
 def _outline_title(value: str) -> str:
-    return unicodedata.normalize("NFC", " ".join(value.split()))[:200]
+    title = unicodedata.normalize("NFC", " ".join(value.split()))
+    return _HEADING_NUMBER.sub(r"\1 ", title)[:200]
 
 
 _GLUED = re.compile(r"[ảẳẩẻểỉỏổởủửỷãẵẫẽễĩõỗỡũữỹ][bdđfjklqrsvwxz]", re.IGNORECASE)

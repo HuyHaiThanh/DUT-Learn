@@ -18,7 +18,7 @@ def pdf_with_outline() -> bytes:
     for n in range(4):
         doc.new_page().insert_text((72, 72), f"Trang {n + 1}")
     doc.set_toc(
-        [[1, "Phần I.  Tổng quan", 1], [2, "Chương 1", 2], [2, "Chương 2", 4], [1, "Lạc", -1]]
+        [[1, "Phần I.Tổng quan", 1], [2, "Chương 1", 2], [2, "Chương 2", 4], [1, "Lạc", -1]]
     )
     data: bytes = doc.tobytes()
     return data
@@ -95,3 +95,12 @@ def test_text_material_without_headings_has_an_empty_outline(db_client, material
     account(db_client, material_db, "gv1")
     response = db_client.get(f"/api/material-versions/{version.id}/outline")
     assert response.status_code == 200 and response.json() == {"entries": []}
+
+
+def test_outline_title_spacing():
+    from app.ingest.extract import _outline_title
+
+    assert _outline_title("Phần II.Ngôn ngữ  C") == "Phần II. Ngôn ngữ C"
+    assert _outline_title("Chương 3.Con trỏ") == "Chương 3. Con trỏ"
+    assert _outline_title("2.6.1. Mục tiêu") == "2.6.1. Mục tiêu"
+    assert _outline_title("Mục tiêu.Bài tập") == "Mục tiêu.Bài tập"
