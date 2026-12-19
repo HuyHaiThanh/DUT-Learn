@@ -44,6 +44,13 @@ Ollama chạy native: `$env:OLLAMA_MODELS='D:\ollama-models'; ollama serve` — 
 
 Dùng skill `codex-task`. Sandbox Codex trên Windows chặn Docker, subprocess của esbuild/Vite và metadata git worktree → Codex viết mã và chạy test không cần DB; Claude chạy nghiệm thu đầy đủ và commit bên ngoài sandbox.
 
+## Công cụ Claude Code của dự án
+
+- Plugin LSP chính thức `pyright-lsp`, `typescript-lsp` (cần `npm i -g pyright typescript-language-server typescript`); cấu hình [pyrightconfig.json](pyrightconfig.json). Cổng kiểu chính thức vẫn là `mypy --strict app`; pyright chỉ để điều hướng mã và báo lỗi sớm.
+- Hook trong [.claude/settings.json](.claude/settings.json): `guard_commit.py` từ chối `git commit` có `private/`, `data/`, `.env`, model weights, chuỗi giống khóa bí mật, hoặc từ trong `private/tools/commit_forbidden_terms.txt` (cùng kiểm tra chạy cho commit ngoài Claude qua git hook `pre-commit`: cài một lần bằng `./scripts/install-git-hooks.ps1`); `ruff_format.py` chạy `ruff format` + sắp import sau mỗi lần sửa file `.py` trong `services/api`.
+- Skill `verification-before-completion` và `systematic-debugging` (từ `obra/superpowers`, MIT) — dùng trước khi báo xong và khi gặp lỗi.
+- MCP `context7` dùng máy chủ hosted `https://mcp.context7.com/mcp`.
+
 ## Giao diện
 
 React + Vite + Tailwind CSS + shadcn/ui (thêm ở task T06). Dùng skill `frontend-design` khi dựng màn hình, MCP `shadcn` để tra component, MCP `playwright` (Edge, isolated) để kiểm tra trên trình duyệt ở 1280 px và 360 px, MCP `context7` để tra tài liệu thư viện đúng phiên bản. Skill `ui-check` mô tả quy trình kiểm tra giao diện.
