@@ -120,5 +120,5 @@ def test_full_downgrade_and_upgrade_round_trip(scratch_schema: tuple[Engine, str
         _alembic(connection, "upgrade", "head")
         assert set(connection.scalars(text(TABLES))) == tables
         assert connection.scalar(text("SELECT version_num FROM alembic_version")) == (
-            "0009_learning_event_dedup_index"
+            "0010_chunk_context"
         )

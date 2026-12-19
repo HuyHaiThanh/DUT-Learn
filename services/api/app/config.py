@@ -32,6 +32,8 @@ class Settings(BaseSettings):
     llm_queue_wait_s: float = Field(default=30, gt=0)
     embed_model: str = "intfloat/multilingual-e5-small"
     retriever: Literal["dense", "hybrid"] = "dense"
+    # RG1: retrieve with the outline-header embedding and BM25 text (chunks.embedding_ctx).
+    chunk_context: bool = False
     top_k: int = 5
     # T14c locks calibrated scores on the dev set; zero is uncalibrated.
     min_score_dense: float = 0.0
