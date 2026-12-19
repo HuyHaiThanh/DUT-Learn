@@ -50,6 +50,9 @@ Dùng skill `codex-task`. Sandbox Codex trên Windows chặn Docker, subprocess 
 - Hook trong [.claude/settings.json](.claude/settings.json): `guard_commit.py` từ chối `git commit` có `private/`, `data/`, `.env`, model weights, chuỗi giống khóa bí mật, hoặc từ trong `private/tools/commit_forbidden_terms.txt` (cùng kiểm tra chạy cho commit ngoài Claude qua git hook `pre-commit`: cài một lần bằng `./scripts/install-git-hooks.ps1`); `ruff_format.py` chạy `ruff format` + sắp import sau mỗi lần sửa file `.py` trong `services/api`.
 - Skill `verification-before-completion` và `systematic-debugging` (từ `obra/superpowers`, MIT) — dùng trước khi báo xong và khi gặp lỗi.
 - MCP `context7` dùng máy chủ hosted `https://mcp.context7.com/mcp`.
+- Quy tắc theo đường dẫn trong `.claude/rules/` (`api-permissions.md` cho `services/api`, `web-ui.md` cho `apps/web`) chỉ nạp khi làm việc với file khớp.
+- Subagent chỉ đọc `permission-reviewer` (`.claude/agents/`): rà diff theo hợp đồng §4–§5 trước khi merge nhánh chạm quyền/truy xuất.
+- Hook `SessionStart` (matcher `compact`) đưa lại nhánh, commit gần nhất, file chưa commit và các quy tắc bắt buộc sau mỗi lần nén ngữ cảnh.
 
 ## Giao diện
 
