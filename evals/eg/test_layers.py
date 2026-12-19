@@ -12,13 +12,21 @@ def item(correct=3, refused=False, support="có"):
     return {"correct": correct, "refused": refused, "support": None if refused else support}
 
 
-def trace(*pages, rerank=False):
-    return {
+def trace(*pages, before=None):
+    """Final hits on the given pages; before = candidate pages in retrieval order (RG2)."""
+    result = {
         "hits": [
-            {"page_index": p - 1, "page_index_end": p - 1, "rerank_score": 0.5 if rerank else None}
+            {
+                "page_index": p - 1,
+                "page_index_end": p - 1,
+                "rerank_score": 0.5 if before else None,
+            }
             for p in pages
         ]
     }
+    if before:
+        result["candidate_spans"] = [[p - 1, p - 1] for p in before]
+    return result
 
 
 @pytest.mark.parametrize(
@@ -27,7 +35,11 @@ def trace(*pages, rerank=False):
         (ANSWERABLE, item(4), trace(10), None),
         (ANSWERABLE, item(1), trace(1, 2, 3), "retrieve"),
         (ANSWERABLE, item(1), trace(1, 2, 3, 4, 5, 10), "rank"),
-        (ANSWERABLE, item(1), trace(1, 2, 3, 4, 5, 10, rerank=True), "rerank"),
+        # Reranked: blame the reranker only when retrieval had the page within k.
+        (ANSWERABLE, item(1), trace(1, 2, 3, 4, 5, 10, before=[10, 1, 2]), "rerank"),
+        (ANSWERABLE, item(1), trace(1, 2, 3, 4, 5, 10, before=[1, 2, 3, 4, 5, 6, 10]), "rank"),
+        (ANSWERABLE, item(1), trace(1, 2, 3, before=[4, 10, 1, 2, 3]), "rerank"),
+        (ANSWERABLE, item(1), trace(1, 2, 3, before=[1, 2, 3]), "retrieve"),
         (ANSWERABLE, item(0, refused=True), trace(10), "threshold"),
         (ANSWERABLE, item(2), trace(10), "generate"),
         (ANSWERABLE, item(4, support="một phần"), trace(10), "cite"),

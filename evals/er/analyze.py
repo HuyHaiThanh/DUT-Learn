@@ -39,6 +39,21 @@ def first_rank(hits: list[dict], accepted: list[int]) -> int | None:
     return first_relevant_rank([(h["page_index"], h["page_index_end"]) for h in hits], accepted)
 
 
+def candidate_rank(spans: list[list[int]] | None, accepted: list[int]) -> int | None:
+    """First relevant position among all reranked candidates (RG2), uncapped."""
+    for rank, (start, end) in enumerate(spans or [], 1):
+        if any(start + 1 <= page <= end + 1 for page in accepted):
+            return rank
+    return None
+
+
+def miss_layer(rank: int | None, before: int | None) -> str:
+    """Earliest layer a trace shows for a miss (no relevant chunk in the top 5)."""
+    if rank is None:
+        return "rerank" if before is not None else "retrieve"
+    return "rerank" if before is not None and before <= 5 else "rank"
+
+
 def cp5(hits: list[dict], accepted: list[int]) -> float:
     return context_precision([(h["page_index"], h["page_index_end"]) for h in hits], accepted, 5)
 
@@ -179,7 +194,8 @@ def main() -> None:
         if not row["hit5"]:
             # Earliest layer with evidence of failure that the trace alone can show;
             # extract/chunk must be confirmed by reading the chunks (see REPORT).
-            layer = "rank" if rank is not None else "retrieve"
+            before = candidate_rank(traces[q["id"]].get("candidate_spans"), q["accepted_pages"])
+            layer = miss_layer(rank, before)
             misses.append(
                 {
                     **row,
@@ -232,7 +248,8 @@ def main() -> None:
         "bootstrap": {"unit": "question", "resamples": BOOTSTRAP, "seed": SEED},
         "metrics": {name: summarise(rows, rng) for name, rows in slices.items()},
         "layers": {
-            layer: sum(m["auto_layer"] == layer for m in misses) for layer in ("rank", "retrieve")
+            layer: sum(m["auto_layer"] == layer for m in misses)
+            for layer in ("rank", "rerank", "retrieve")
         },
         "gate_kind": gate_kinds.pop() if len(gate_kinds) == 1 else sorted(gate_kinds),
         "threshold_all": sweep(pos_all, neg_all),

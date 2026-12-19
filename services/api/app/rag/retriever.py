@@ -75,6 +75,9 @@ class RetrievalResult:
     # RG2: reranking model name, and which score the evidence gate reads.
     reranker: str | None = None
     gate_kind: Literal["cosine", "rerank"] = "cosine"
+    # RG2 evaluation: page spans of all reranked candidates in retrieval order, so a
+    # relevant candidate the reranker dropped below k is visible in the trace.
+    candidate_spans: list[tuple[int, int]] | None = None
 
     @property
     def top_score(self) -> float | None:
@@ -443,6 +446,7 @@ class RerankingRetriever:
             timings_ms=timings,
             reranker=self.reranker.model_name,
             gate_kind="rerank",
+            candidate_spans=[(h.page_index, h.page_index_end) for h in base.hits],
         )
 
 
@@ -594,6 +598,7 @@ def run_questions(
                 "gate_kind": result.gate_kind,
                 "top_cosine": result.top_cosine,
                 "top_score": result.top_score,
+                "candidate_spans": result.candidate_spans,
                 "timings_ms": result.timings_ms,
                 "hits": [
                     {

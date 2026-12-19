@@ -38,9 +38,10 @@ class Settings(BaseSettings):
     # T14c locks calibrated scores on the dev set; zero is uncalibrated.
     min_score_dense: float = 0.0
     min_score_hybrid: float = 0.0
-    # RG1: the outline header shifts cosines, so +ctx configurations calibrate their own.
-    min_score_dense_ctx: float = 0.0
-    min_score_hybrid_ctx: float = 0.0
+    # RG1: the outline header shifts cosines, so +ctx configurations calibrate their own;
+    # unset, they fall back to the plain dense/hybrid threshold (never silently to 0).
+    min_score_dense_ctx: float | None = None
+    min_score_hybrid_ctx: float | None = None
     prefer_material_bonus: float = Field(default=0.02, ge=0, allow_inf_nan=False)
     prefer_page_bonus: float = Field(default=0.01, ge=0, allow_inf_nan=False)
     # RG2: optional cross-encoder reranking of the already-scoped candidates.

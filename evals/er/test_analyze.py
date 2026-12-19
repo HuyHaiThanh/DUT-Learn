@@ -200,3 +200,13 @@ def test_rerank_trace_sweeps_top_score_and_reports_cosine(tmp_path, dataset, mon
     assert summary["threshold_all_cosine"]["auroc"] == 1.0
     assert summary["threshold_all_cosine"]["threshold"] == 0.8
     assert summary["positive_cosine_range"] == [0.8, 0.9]
+
+
+def test_miss_layer_blames_rerank_only_with_candidate_evidence():
+    assert analyze.candidate_rank([[0, 0], [9, 9]], [10]) == 2
+    assert analyze.candidate_rank(None, [10]) is None
+    assert analyze.miss_layer(None, None) == "retrieve"
+    assert analyze.miss_layer(None, 12) == "rerank"  # reranker dropped it from the top 10
+    assert analyze.miss_layer(7, 3) == "rerank"
+    assert analyze.miss_layer(7, 6) == "rank"
+    assert analyze.miss_layer(7, None) == "rank"

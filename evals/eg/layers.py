@@ -6,8 +6,10 @@ python -m app.rag.retriever --out), then labels each answerable failure and each
 unanswerable question that was answered:
 
   retrieve   no relevant chunk in the traced top-10
-  rank       relevant chunk in the top-10 but below the prompt's k (rerank when the
-             trace carries rerank scores)
+  rank       relevant chunk in the top-10 but below the prompt's k
+  rerank     reranked trace (candidate_spans): retrieval had a relevant chunk within
+             k (or among the candidates, when none is left in the top-10) and the
+             reranker moved it below k
   threshold  unanswerable question that passed the evidence gate and was answered,
              or answerable question refused although a relevant chunk was within k
   generate   relevant chunk within k, answered, but scored 0–2
@@ -29,10 +31,10 @@ from pathlib import Path
 LAYERS = ("retrieve", "rank", "rerank", "threshold", "generate", "cite", "unknown")
 
 
-def first_rank(hits: list[dict], accepted: list[int]) -> int | None:
+def first_rank(hits: list[dict], accepted: list[int], limit: int = 10) -> int | None:
     # Same rule as app.rag.retriever.first_relevant_rank (RV13), kept import-free so this
     # script runs from the repository root without the API package.
-    for rank, hit in enumerate(hits[:10], 1):
+    for rank, hit in enumerate(hits[:limit], 1):
         if any(hit["page_index"] + 1 <= p <= hit["page_index_end"] + 1 for p in accepted):
             return rank
     return None
@@ -46,11 +48,21 @@ def label(question: dict, item: dict, trace: dict | None, prompt_k: int) -> str 
         return None
     if trace is None:
         return "unknown"
-    rank = first_rank(trace["hits"], question["accepted_pages"])
+    accepted = question["accepted_pages"]
+    rank = first_rank(trace["hits"], accepted)
+    # Reranked traces (RG2) list every candidate's span in retrieval order.
+    spans = trace.get("candidate_spans")
+    before = (
+        first_rank([{"page_index": a, "page_index_end": b} for a, b in spans], accepted, len(spans))
+        if spans
+        else None
+    )
     if rank is None:
-        return "retrieve"
+        # The reranker had a relevant candidate and pushed it out of the top 10.
+        return "rerank" if before is not None else "retrieve"
     if rank > prompt_k:
-        return "rerank" if any(h.get("rerank_score") is not None for h in trace["hits"]) else "rank"
+        # Rerank is to blame only when retrieval alone had put it within prompt_k.
+        return "rerank" if before is not None and before <= prompt_k else "rank"
     if item["refused"]:
         return "threshold"
     if item["correct"] <= 2:

@@ -189,6 +189,9 @@ def test_gate_threshold_follows_the_configuration():
         (replace(base, retriever="hybrid", chunk_context=True, gate_kind="rerank"), 0.5),
     ]
     assert [gate_threshold(result, settings) for result, _ in cases] == [t for _, t in cases]
+    unset = Settings(min_score_dense=0.1, min_score_hybrid=0.2)
+    assert gate_threshold(replace(base, chunk_context=True), unset) == 0.1
+    assert gate_threshold(replace(base, retriever="hybrid", chunk_context=True), unset) == 0.2
 
 
 def test_get_retriever_wraps_only_when_enabled(monkeypatch):
@@ -259,6 +262,7 @@ def test_run_records_both_sweeps_and_rerank_metadata(tmp_path):
     assert run["rerank_max_length"] == 1024 and "rerank_device" in run
     trace = json.loads((tmp_path / "trace.jsonl").read_text("utf-8").splitlines()[0])
     assert trace["gate_kind"] == "rerank" and trace["top_score"] == 0.95
+    assert trace["candidate_spans"] == [[0, 0]]
     assert trace["hits"][0]["rerank_score"] == 0.95 and trace["hits"][0]["retrieval_rank"] == 1
     assert "section_path" not in trace["hits"][0] and "text" not in trace["hits"][0]
 
