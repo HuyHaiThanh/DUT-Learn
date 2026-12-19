@@ -39,6 +39,13 @@ export function GenerateDialog({ classId }: { classId: string }) {
   // Chapters from the material's own table of contents fill in the page range (at most 30 pages).
   const outline = useOutline(open ? material?.active_version_id : null);
   const sections = (outline.data ?? []).filter(entry => entry.level <= 2).map(entry => ({ ...entry, from: entry.page_index + 1, to: Math.min(entry.page_end + 1, entry.page_index + 30) }));
+  // A short material: bring the default range (1–10) inside it when it is chosen or its size arrives.
+  const [fittedTo, setFittedTo] = useState('');
+  if (pages !== null && fittedTo !== `${selected}:${pages}`) {
+    setFittedTo(`${selected}:${pages}`);
+    if (pageTo > pages) setPageTo(pages);
+    if (pageFrom > pages) setPageFrom(1);
+  }
   const section = sections.findIndex(s => s.from === pageFrom && s.to === pageTo);
   const client = useQueryClient();
   const mutation = useMutation({
@@ -59,6 +66,7 @@ export function GenerateDialog({ classId }: { classId: string }) {
     : pages !== null && pageFrom > pages ? `Học liệu chỉ có ${pages} trang.`
     : pageTo < pageFrom ? '"Đến trang" phải không nhỏ hơn "Từ trang".'
     : pageTo - pageFrom > 29 ? 'Mỗi lần chọn tối đa 30 trang.'
+    : pages !== null && pageTo > pages ? `Học liệu chỉ có ${pages} trang.`
     : count < 1 || count > 5 ? 'Số câu từ 1 đến 5.' : '';
   const valid = !problem;
   return <div className="practice-generate">

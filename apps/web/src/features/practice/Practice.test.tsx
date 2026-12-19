@@ -69,6 +69,17 @@ it('the AI dialog shows the page count and says why it cannot create drafts', as
   expect(mock.mock.calls.some(([, init]) => init?.method)).toBe(false);
 });
 
+it('a material shorter than the default range fits the range and says why a longer one is refused', async () => {
+  setupGeneration(() => response({}), [{ id: 'm1', title: 'Học liệu ngắn', active_version_id: 'v1', page_count: 4 }]);
+  await screen.findByRole('option', { name: 'Học liệu ngắn' });
+  expect(screen.getByLabelText('Từ trang')).toHaveValue(1);
+  expect(screen.getByLabelText('Đến trang')).toHaveValue(4);
+  expect(screen.getByRole('button', { name: 'Tạo câu nháp' })).toBeEnabled();
+  fireEvent.change(screen.getByLabelText('Đến trang'), { target: { value: '5' } });
+  expect(screen.getByText('Học liệu chỉ có 4 trang.')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Tạo câu nháp' })).toBeDisabled();
+});
+
 it('a chapter from the table of contents fills in the page range, capped at 30 pages', async () => {
   const mock = setupGeneration(() => response({}), undefined, [
     { level: 1, title: 'Phần II', page_index: 20, page_end: 99 },

@@ -27,8 +27,11 @@ export function useFocusRescue() {
         if (!main || document.activeElement !== document.body || !path.length || path[0].isConnected) return;
         const anchor = path.find(node => node.isConnected && main.contains(node));
         path = [];
-        const control = anchor?.querySelector<HTMLElement>(FOCUSABLE);
-        if (control) { control.focus(); return; }
+        // The first control that really takes focus: one in a closed <details> or a hidden pane does not.
+        for (const control of anchor?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []) {
+          control.focus();
+          if (document.activeElement === control) return;
+        }
         const heading = main.querySelector<HTMLElement>('h1');
         if (heading && !heading.hasAttribute('tabindex')) heading.setAttribute('tabindex', '-1');
         (heading ?? main).focus({ preventScroll: true });
