@@ -29,7 +29,12 @@ from app.rag.retriever import (
     get_retriever,
     run_questions,
 )
-from app.rag.threshold import gate_score, passes_evidence_gate, sweep_thresholds
+from app.rag.threshold import (
+    gate_score,
+    gate_threshold,
+    passes_evidence_gate,
+    sweep_thresholds,
+)
 from app.tutor.budget import estimate_tokens
 from app.tutor.models import ChatMessage, ChatSession
 from app.tutor.prompt import build_prompt
@@ -165,6 +170,25 @@ def test_gate_score_kinds():
     assert passes_evidence_gate(cosine, 0.85) and not passes_evidence_gate(cosine, 0.86)
     reranked = replace(cosine, gate_kind="rerank")
     assert reranked.top_score == 0.3 and not passes_evidence_gate(reranked, 0.31)
+
+
+def test_gate_threshold_follows_the_configuration():
+    settings = Settings(
+        min_score_dense=0.1,
+        min_score_hybrid=0.2,
+        min_score_dense_ctx=0.3,
+        min_score_hybrid_ctx=0.4,
+        min_score_rerank=0.5,
+    )
+    base = RetrievalResult([], "dense", None, {})
+    cases = [
+        (base, 0.1),
+        (replace(base, retriever="hybrid"), 0.2),
+        (replace(base, chunk_context=True), 0.3),
+        (replace(base, retriever="hybrid", chunk_context=True), 0.4),
+        (replace(base, retriever="hybrid", chunk_context=True, gate_kind="rerank"), 0.5),
+    ]
+    assert [gate_threshold(result, settings) for result, _ in cases] == [t for _, t in cases]
 
 
 def test_get_retriever_wraps_only_when_enabled(monkeypatch):

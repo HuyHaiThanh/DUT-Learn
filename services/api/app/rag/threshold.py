@@ -37,8 +37,13 @@ def gate_score(hit: "Hit", kind: str) -> float | None:
 
 
 def gate_threshold(result: "RetrievalResult", settings: "Settings") -> float:
+    """Threshold calibrated for the configuration that produced the result."""
     if result.gate_kind == "rerank":
         return settings.min_score_rerank
+    if result.chunk_context:
+        if result.retriever == "dense":
+            return settings.min_score_dense_ctx
+        return settings.min_score_hybrid_ctx
     return settings.min_score_dense if result.retriever == "dense" else settings.min_score_hybrid
 
 
