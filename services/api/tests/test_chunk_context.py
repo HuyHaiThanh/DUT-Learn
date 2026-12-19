@@ -114,6 +114,19 @@ def test_glued_number_mentions_and_running_headers_are_not_the_heading():
         document,
         [draft(0, first.index("cuối 1.0")), draft(1, 0), draft(1, second.index("thân mảng"))],
     )
+    # The outline omits the printed number; a later body line starting with the title
+    # does not win over the numbered heading line.
+    numbered = Document(
+        [page(0, "đầu\n1.1 Hằng số\nHằng số là giá trị\n1.2 Biến\nthân")],
+        outline=[OutlineEntry(2, "Hằng số", 0), OutlineEntry(2, "Biến", 0)],
+    )
+    body = numbered.pages[0].text
+    assert heading_offsets(numbered) == [body.index("1.1 Hằng"), body.index("1.2 Biến")]
+    # A titled page that also repeats as a running header elsewhere keeps its own
+    # heading when no later line holds the title alone ("Bài tập 1." is not alone).
+    pages5 = [page(0, "Bài tập\nx"), page(1, "Bài tập\ny"), page(2, "Bài tập\nBài tập 1.\nz")]
+    titled = Document(pages5, outline=[OutlineEntry(1, "Bài tập", 2)])
+    assert heading_offsets(titled) == [0]
     # A heading that opens each page it starts on is not a running header.
     exercises = [page(i, f"Bài tập\nbài {i}") for i in range(3)]
     marked = Document(exercises, outline=[OutlineEntry(1, "Bài tập", i) for i in range(3)])

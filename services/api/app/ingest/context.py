@@ -2,9 +2,10 @@
 
 The outline gives each heading's start page only. A heading's character offset on that
 page is found by matching its normalised title (whitespace ignored) against the
-normalised page text, preferring a match that starts its line and is not a running
-header; a heading that cannot be found keeps the previous heading's offset on the same page, so
-headings of one page stay in outline order. A chunk belongs to the last heading that
+normalised page text, preferring a match that starts its line (after markers or a
+section number) over a mention mid-line or a running page header; a heading that
+cannot be found keeps the previous heading's offset on the same page, so headings of
+one page stay in outline order. A chunk belongs to the last heading that
 starts at or before the chunk's (page, char_start); its path is that heading's chain of
 ancestors (nearest earlier heading of a lower level) from the outermost level inward.
 
@@ -12,6 +13,7 @@ The header is prepended only to the text that is embedded or BM25-indexed; chunk
 offsets and citation excerpts never change.
 """
 
+import re
 import unicodedata
 from collections.abc import Sequence
 
@@ -40,6 +42,8 @@ def _fold(text: str) -> tuple[str, list[int]]:
 
 
 _MARKERS = " \t#*-•·>"
+# A section number printed before a title the outline gives without it.
+_NUMBERING = re.compile(r"(?:(?:phần|chương|bài|mục)\s*)?(?:[ivxlc]+|\d+)(?:\.\d+)*\.?")
 _DIGITS = str.maketrans("", "", "0123456789")
 
 
@@ -73,8 +77,10 @@ def heading_offsets(document: Document) -> list[int]:
     """Character offset of the line that starts each outline entry (outline order).
 
     Among the occurrences of a title after the previous heading of the same page, the
-    first one that starts its line (only list/heading markers before it) and is not a
-    running header wins; otherwise the first occurrence; otherwise the previous offset.
+    first one that starts its line (only list/heading markers or a section number such
+    as "1.1" or "Chương 2." before it) wins; when that line is a running header and the
+    title also stands alone on a later line, the later line wins. With no such
+    occurrence the first one is used; with none at all, the previous offset.
     """
     folded: dict[int, tuple[str, list[int]]] = {}
     running = _running_headers(document)
@@ -88,19 +94,27 @@ def heading_offsets(document: Document) -> list[int]:
         source = document.pages[page].text
         title = _fold(entry.title)[0]
         start, previous = last.get(page, (0, 0))
-        chosen = fallback = -1
+        first = -1
+        anchored: list[tuple[int, int, bool]] = []  # (folded index, line start, whole line)
         found = text.find(title, start) if title else -1
         while found >= 0:
+            if first < 0:
+                first = found
             line_start = source.rfind("\n", 0, origin[found]) + 1
-            if fallback < 0:
-                fallback = found
-            anchored = not source[line_start : origin[found]].strip(_MARKERS)
-            if anchored and running.get(page) != line_start:
-                chosen = found
-                break
+            prefix = source[line_start : origin[found]].strip(_MARKERS)
+            if not prefix or _NUMBERING.fullmatch(prefix.casefold()):
+                end = origin[found + len(title) - 1] + 1
+                line_end = source.find("\n", end)
+                rest = source[end : len(source) if line_end < 0 else line_end]
+                anchored.append((found, line_start, not rest.strip(" \t.:")))
             found = text.find(title, found + 1)
-        if chosen < 0:
-            chosen = fallback
+        chosen = first
+        if anchored:
+            chosen = anchored[0][0]
+            if anchored[0][1] == running.get(page):
+                alone = [hit for hit in anchored[1:] if hit[2]]
+                if alone:
+                    chosen = alone[0][0]
         if chosen >= 0:
             # A chunk that starts at the heading's line belongs to the heading.
             line_start = source.rfind("\n", 0, origin[chosen]) + 1
