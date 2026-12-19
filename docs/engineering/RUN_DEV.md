@@ -59,6 +59,24 @@ npm test
 npm run build
 ```
 
+Độ phủ test (CI chạy sẵn cả hai):
+
+```powershell
+cd services/api; uv run pytest --cov=app --cov-report=term:skip-covered   # thêm --cov-report=html để xem htmlcov/
+cd apps/web; npm run coverage                                              # báo cáo HTML ở apps/web/coverage/
+```
+
+Migration khớp model: CI tạo database trống, chạy `alembic upgrade head` rồi `alembic check` (báo lỗi nếu model đổi mà chưa có migration). Chạy tay trên một database tạm, không chạy trên DB đang dùng:
+
+```powershell
+docker exec dut_main-db-1 psql -U dutlearn -d postgres -c "CREATE DATABASE dutlearn_alembic_check"
+$env:DUT_DATABASE_URL='postgresql+psycopg://dutlearn:dutlearn@127.0.0.1:5433/dutlearn_alembic_check'
+cd services/api; uv run alembic upgrade head; uv run alembic check
+docker exec dut_main-db-1 psql -U dutlearn -d postgres -c "DROP DATABASE dutlearn_alembic_check"
+```
+
+Ruff bật thêm nhóm `B` (bugbear) và `S` (bandit); lý do bỏ qua từng luật ghi ngay trong `pyproject.toml`. Dependabot (`.github/dependabot.yml`) mở PR cập nhật thư viện hằng tuần, gộp theo hệ sinh thái.
+
 Test DB bắt buộc dùng `DUT_TEST_DATABASE_URL` trỏ vào database có hậu tố `_test`. Mỗi phiên tạo schema UUID riêng, chạy migration thật rồi xóa schema trong teardown. Không tự thay DB thật bằng mock hoặc bỏ qua test khi thiếu DB. Các test health giả lập HTTP Ollama để kết quả ổn định; bước native sau đây kiểm chứng kết nối Ollama thật:
 
 ```powershell

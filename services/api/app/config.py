@@ -14,7 +14,8 @@ class Settings(BaseSettings):
     cookie_secure: bool = False
     password_hash_concurrency: int = Field(default=2, gt=0)
     password_hash_wait_s: float = Field(default=5, gt=0, allow_inf_nan=False)
-    seed_password: str = "dutlearn-dev"
+    # Dev/demo default only; set DUT_SEED_PASSWORD on any machine others can reach.
+    seed_password: str = "dutlearn-dev"  # noqa: S105
     # "ollama" (default, local model used for all experiments) or "openai":
     # any OpenAI-compatible chat API, used only for the hosted demo.
     llm_provider: Literal["ollama", "openai"] = "ollama"

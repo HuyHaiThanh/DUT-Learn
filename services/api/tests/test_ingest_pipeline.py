@@ -147,7 +147,7 @@ def test_text_budget_overlap_offsets_and_page_boundaries(embedder):
         assert chunk.token_count <= 350
         assert chunk.page_index == chunk.page_index_end
         assert pages[chunk.page_index].text[chunk.char_start : chunk.char_end] == chunk.text
-    for previous, current in zip(chunks, chunks[1:]):
+    for previous, current in zip(chunks, chunks[1:], strict=False):
         if previous.page_index == current.page_index:
             shared = set(previous.text.split()) & set(current.text.split())
             assert 45 <= len(shared) <= 52

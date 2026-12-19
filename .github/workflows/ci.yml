@@ -28,7 +28,15 @@ jobs:
       - run: uv sync --frozen
       - run: uv run ruff check .
       - run: uv run mypy app
-      - run: uv run pytest
+      - run: uv run pytest --cov=app --cov-report=term:skip-covered
+      - name: Migrations match the models
+        env:
+          PGPASSWORD: dutlearn
+          DUT_DATABASE_URL: postgresql+psycopg://dutlearn:dutlearn@127.0.0.1:5433/dutlearn_migrations
+        run: |
+          psql -h 127.0.0.1 -p 5433 -U dutlearn -d dutlearn_test -c "CREATE DATABASE dutlearn_migrations"
+          uv run alembic upgrade head
+          uv run alembic check
   frontend:
     runs-on: ubuntu-latest
     defaults:
@@ -44,5 +52,5 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
-      - run: npm test
+      - run: npm run coverage
       - run: npm run build
