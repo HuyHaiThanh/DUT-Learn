@@ -6,6 +6,13 @@ export function CitationButton({ citation, open }: { citation: Citation; open: (
   return <button type="button" className="tutor-citation" onClick={() => open(citation)}><span aria-hidden="true">{n} · tr.{citation.page_label ?? citation.page_index + 1}</span><span className="sr-only">{`Nguồn ${n}, trang ${citation.page_label ?? citation.page_index + 1}`}</span></button>;
 }
 
+// Converted textbooks keep a placeholder where the original page had a picture or video. A source
+// card shows a plain excerpt, so name it; the reader keeps the text as is for exact offsets.
+const MEDIA_PLACEHOLDER = /\*{3}\s*SORRY, THIS MEDIA TYPE IS NOT SUPPORTED\.?\s*\*{3}/gi;
+export function readableExcerpt(text: string) {
+  return text.replace(MEDIA_PLACEHOLDER, '[hình minh họa]');
+}
+
 /**
  * Number sources in the order the answer first cites them ("1" before "2"), as a reader expects.
  * The prompt numbers them by retrieval rank; `ordinal` keeps that number for lookups and storage.

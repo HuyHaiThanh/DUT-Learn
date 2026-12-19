@@ -362,3 +362,11 @@ it('numbers sources in the order the answer cites them, not by retrieval rank', 
   const sources = within(screen.getByRole('list', { name: 'Nguồn trích dẫn' })).getAllByRole('listitem');
   expect(sources.map(item => item.querySelector('p')?.textContent)).toEqual(['Tham trị.', 'Con trỏ.']);
 });
+
+it('a source card names a media placeholder instead of showing it', async () => {
+  setup({ ask: async () => response({ ...answer, citations: [{ ...citation, excerpt: 'Kết quả: ***SORRY, THIS MEDIA TYPE IS NOT SUPPORTED.*** Giải thích.' }] }) });
+  await ready(); type(); submit();
+  const sources = await screen.findByRole('list', { name: 'Nguồn trích dẫn' });
+  expect(sources).toHaveTextContent('Kết quả: [hình minh họa] Giải thích.');
+  expect(sources).not.toHaveTextContent('SORRY');
+});

@@ -7,7 +7,7 @@ import { sendEvent } from '@/features/events';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Icon } from '@/components/icons';
-import { AnswerText, CitationButton, numberByAppearance } from './AnswerText';
+import { AnswerText, CitationButton, numberByAppearance, readableExcerpt } from './AnswerText';
 import type { Answer, Citation, Context, Message } from './api';
 import './tutor.css';
 
@@ -190,7 +190,7 @@ export function TutorPanel({ context, pageIndex, readingMode = 'pdf', readingMat
           <div className={message.status === 'insufficient_evidence' ? 'tutor-neutral' : undefined}>{message.status === 'insufficient_evidence' && <strong><Icon name="alert" />Học liệu chưa đủ căn cứ</strong>}<AnswerText text={message.content ?? message.notice ?? ''} citations={cited} open={open} /></div>
           {message.role === 'assistant' && ['ok', 'insufficient_evidence'].includes(message.status) && message.model && <p className="tutor-model">Mô hình: {message.model}</p>}
           {message.limitation && <p className="tutor-neutral"><Icon name="alert" />{message.limitation}</p>}
-          {cited.length > 0 && <ol className="tutor-sources" aria-label="Nguồn trích dẫn">{cited.map(citation => <li key={citation.id}><CitationButton citation={citation} open={open} /> <span>{citation.material_title} · tr. {citation.page_label ?? citation.page_index + 1}</span><p>{citation.excerpt}</p><button className="source-open-button" onClick={() => void open(citation)}>Mở đoạn này</button></li>)}</ol>}
+          {cited.length > 0 && <ol className="tutor-sources" aria-label="Nguồn trích dẫn">{cited.map(citation => <li key={citation.id}><CitationButton citation={citation} open={open} /> <span>{citation.material_title} · tr. {citation.page_label ?? citation.page_index + 1}</span><p>{readableExcerpt(citation.excerpt)}</p><button className="source-open-button" onClick={() => void open(citation)}>Mở đoạn này</button></li>)}</ol>}
         </>}
       </article>; })}
       {pending && <div className="tutor-waiting"><span className="spinner" aria-hidden="true" /><strong>Đang tìm trong học liệu và soạn câu trả lời…</strong><p>Đã chờ {seconds} giây</p><Button variant="outline" onClick={() => { request.current?.abort(); request.current = null; setPending(false); setNotice('Đã hủy chờ kết quả.'); }}>Hủy chờ</Button></div>}
