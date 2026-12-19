@@ -14,6 +14,7 @@ from app.courses.models import ClassMember, Lesson
 from app.main import app
 from app.materials.models import Chunk, Material, MaterialVersion
 from app.practice.generate import (
+    is_contents,
     neutralize_passage_refs,
     parse_generated,
     shuffle_options,
@@ -577,3 +578,26 @@ def test_learning_objectives_are_not_a_source(generation):
 def test_stems_about_what_a_chapter_covers_are_dropped(stem, kept):
     parsed = parse_generated(json.dumps({**VALID, "cau_hoi": stem}))
     assert (parsed is not None) is kept
+
+
+def test_contents_pages_are_not_a_source(generation):
+    _, data, _, _, chunks, fake = generation
+    db = data[0]
+    chunks[0].text = "MỤC LỤC " + " ".join(f"2.{i}.1. Mục {i}" for i in range(1, 10))
+    db.commit()
+    result = post(generation, page_to=2, count=2)
+    assert result.status_code == 200 and result.json()["requested"] == 1
+    assert "MỤC LỤC" not in str(fake.messages)
+
+
+@pytest.mark.parametrize(
+    ("text", "contents"),
+    [
+        (" ".join(f"1.{i}. Mục {i}" for i in range(1, 9)), True),
+        (" ".join(f"1.{i}. Mục {i}" for i in range(1, 8)), False),
+        ("float từ 3.4 * 10-38 đến 3.4 * 1038; double 1.7 * 10-308. " * 5, False),
+        ("Bài tập: 1. Viết hàm. 2. Viết chương trình. 3. In mảng. " * 3, False),
+    ],
+)
+def test_contents_detection(text, contents):
+    assert is_contents(text) is contents

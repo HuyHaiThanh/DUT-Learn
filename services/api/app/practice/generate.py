@@ -116,8 +116,23 @@ _META_STEM = re.compile(
 )
 
 
+# A table of contents ("1.2.1. Mục tiêu… 2.6.2. Mảng…") names sections without teaching them
+# (RV71). Multi-level section numbers mark it: 19 and 31 in the demo textbook's two contents
+# pages, at most 1 in any other passage. Decimals such as "3.4 *" have no closing dot.
+_SECTION_NUMBER = re.compile(r"(?:^|\s)\d+(?:\.\d+)+\.\s")
+
+
 def is_objectives(text: str) -> bool:
     return bool(_OBJECTIVES.search(text))
+
+
+def is_contents(text: str) -> bool:
+    return len(_SECTION_NUMBER.findall(text)) >= 8
+
+
+def teaches(text: str) -> bool:
+    """Whether a passage can be the source of a practice question."""
+    return not is_objectives(text) and not is_contents(text)
 
 
 def _word_bag(text: str) -> tuple[str, ...]:
@@ -242,7 +257,7 @@ def generate_questions(
             .order_by(Chunk.ordinal)
         ).all()
     )
-    selected = spread_chunks([c for c in chunks if not is_objectives(c.text)], data.count)
+    selected = spread_chunks([c for c in chunks if teaches(c.text)], data.count)
     if not selected:
         raise APIError(
             422, "no_source_chunks", "Không có đoạn văn bản phù hợp trong khoảng trang đã chọn."

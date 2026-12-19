@@ -124,8 +124,8 @@ def main() -> int:
             chunks = [
                 c for c in chunks if c.page_index + 1 in allowed and c.page_index_end + 1 in allowed
             ]
-        # Learning-objective passages are never a source in the app (RV69).
-        chunks = [c for c in chunks if not g.is_objectives(c.text)]
+        # Learning objectives and contents pages are never a source in the app (RV69, RV71).
+        chunks = [c for c in chunks if g.teaches(c.text)]
         selected = spread(list(chunks), args.count)
         out_dir = ROOT / "evals/runs" / f"practice-drop-{datetime.now(UTC):%Y%m%dT%H%M%SZ}"
         out_dir.mkdir(parents=True)
