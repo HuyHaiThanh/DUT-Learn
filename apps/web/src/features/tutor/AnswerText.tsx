@@ -8,8 +8,9 @@ export function CitationButton({ citation, open }: { citation: Citation; open: (
 
 // Converted textbooks keep a placeholder where the original page had a picture or video. A source
 // card shows a plain excerpt, so name it; the reader keeps the text as is for exact offsets.
-// Excerpts are cut at 300 characters, so the placeholder may also end the text unfinished.
-const MEDIA_PLACEHOLDER = /\*{3}\s*SORRY\b[^*]*(?:\*{3}|$)/gi;
+// Excerpts are cut at 300 characters, so the placeholder may also end the text unfinished:
+// inside the closing asterisks ("SUPPORTED.*"), inside the word ("***SOR") or right after "***".
+const MEDIA_PLACEHOLDER = /\*{3}\s*(?:SORRY\b[^*]*(?:\*{1,3}|$)|(?:S(?:O(?:R(?:R)?)?)?)?$)/gi;
 export function readableExcerpt(text: string) {
   return text.replace(MEDIA_PLACEHOLDER, '[hình minh họa]');
 }
