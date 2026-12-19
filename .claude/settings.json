@@ -56,6 +56,19 @@
           }
         ]
       }
+    ],
+    "SessionStart": [
+      {
+        "matcher": "compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"${CLAUDE_PROJECT_DIR}/.claude/hooks/session_context.py\"",
+            "timeout": 15,
+            "statusMessage": "Restoring context after compaction"
+          }
+        ]
+      }
     ]
   }
 }
