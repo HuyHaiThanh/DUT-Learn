@@ -21,6 +21,7 @@ from app.ingest.context import (
     LIMIT,
     context_passage,
     header,
+    heading_offsets,
     join_path,
     lexical_text,
     section_paths,
@@ -88,6 +89,40 @@ def test_heading_not_found_keeps_outline_order_on_its_page():
     paths = section_paths(Document(pages, outline=outline), [draft(0, 10)])
     # B cannot be located: it keeps A's offset and, coming later in the outline, wins.
     assert paths == [["Mục B (tiêu đề khác)"]]
+
+
+def test_glued_number_mentions_and_running_headers_are_not_the_heading():
+    running = "Chương 2. Mảng"
+    pages = [
+        page(0, f"{running} 10\nxem mục 1.1 Hằng số ở dưới\ncuối 1.0\n## 1.1Hằng số\nthân hằng"),
+        page(1, f"{running} 11\n{running}\nthân mảng"),
+        page(2, f"{running} 12\ntiếp"),
+    ]
+    outline = [
+        OutlineEntry(1, "1.0 Mở đầu", 0),
+        OutlineEntry(2, "1.1 Hằng số", 0),
+        OutlineEntry(1, "Chương 2. Mảng", 1),
+    ]
+    document = Document(pages, outline=outline)
+    first, second = pages[0].text, pages[1].text
+    offsets = heading_offsets(document)
+    # The glued "1.1Hằng số" line is found (after its "## " marker), past the mention.
+    assert offsets[1] == first.index("## 1.1Hằng số")
+    # The running header (first line of three pages) is skipped for the real heading.
+    assert offsets[2] == second.index(f"\n{running}\n") + 1
+    paths = section_paths(
+        document,
+        [draft(0, first.index("cuối 1.0")), draft(1, 0), draft(1, second.index("thân mảng"))],
+    )
+    # A heading that opens each page it starts on is not a running header.
+    exercises = [page(i, f"Bài tập\nbài {i}") for i in range(3)]
+    marked = Document(exercises, outline=[OutlineEntry(1, "Bài tập", i) for i in range(3)])
+    assert heading_offsets(marked) == [0, 0, 0]
+    assert paths == [
+        ["1.0 Mở đầu"],  # not yet 1.1: the mention in the text is not the heading
+        ["1.0 Mở đầu", "1.1 Hằng số"],  # running header above the real chapter heading
+        ["Chương 2. Mảng"],
+    ]
 
 
 def test_header_is_trimmed_to_the_token_limit():

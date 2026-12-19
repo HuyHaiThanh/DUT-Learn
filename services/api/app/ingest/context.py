@@ -1,8 +1,9 @@
 """Outline section paths for chunks and their retrieval-only context headers (RG1).
 
 The outline gives each heading's start page only. A heading's character offset on that
-page is found by matching its normalised title against the normalised page text; a
-heading that cannot be found keeps the previous heading's offset on the same page, so
+page is found by matching its normalised title (whitespace ignored) against the
+normalised page text, preferring a match that starts its line and is not a running
+header; a heading that cannot be found keeps the previous heading's offset on the same page, so
 headings of one page stay in outline order. A chunk belongs to the last heading that
 starts at or before the chunk's (page, char_start); its path is that heading's chain of
 ancestors (nearest earlier heading of a lower level) from the outermost level inward.
@@ -23,28 +24,60 @@ LIMIT = 512
 
 
 def _fold(text: str) -> tuple[str, list[int]]:
-    """Canonically decomposed, casefolded, whitespace-collapsed text with a map back to
-    the index of the original character each output character came from."""
+    """Canonically decomposed, casefolded text without whitespace, with a map back to the
+    index of the original character each output character came from. Whitespace is
+    dropped, not collapsed, so "1.1Hằng số" in a page still matches the outline title
+    "1.1 Hằng số" (RV72 inserts that space in titles only)."""
     out: list[str] = []
     origin: list[int] = []
-    space = False
     for index, char in enumerate(text):
         if char.isspace():
-            if out and not space:
-                out.append(" ")
-                origin.append(index)
-            space = True
             continue
-        space = False
         for piece in unicodedata.normalize("NFD", char).casefold():
             out.append(piece)
             origin.append(index)
     return "".join(out), origin
 
 
+_MARKERS = " \t#*-•·>"
+_DIGITS = str.maketrans("", "", "0123456789")
+
+
+def _first_line(text: str) -> tuple[int, str]:
+    """Start offset and text of the first non-empty line."""
+    start = 0
+    for line in text.split("\n"):
+        if line.strip():
+            return start, line
+        start += len(line) + 1
+    return 0, ""
+
+
+def _running_headers(document: Document) -> dict[int, int]:
+    """Page -> offset of its first line when that line is a running header: the same line
+    (page numbers aside) opens at least two pages that have no outline entry with that
+    title. A heading that opens every page it starts on ("Bài tập") is not one."""
+    firsts = {i: _first_line(page.text) for i, page in enumerate(document.pages)}
+    keys = {i: _fold(line)[0].translate(_DIGITS) for i, (_, line) in firsts.items()}
+    titled: dict[int, set[str]] = {}
+    for entry in document.outline:
+        titled.setdefault(entry.page_index, set()).add(_fold(entry.title)[0].translate(_DIGITS))
+    counts: dict[str, int] = {}
+    for i, key in keys.items():
+        if key and key not in titled.get(i, set()):
+            counts[key] = counts.get(key, 0) + 1
+    return {i: firsts[i][0] for i, key in keys.items() if key and counts.get(key, 0) >= 2}
+
+
 def heading_offsets(document: Document) -> list[int]:
-    """Character offset of the line that starts each outline entry (outline order)."""
-    folded = {}
+    """Character offset of the line that starts each outline entry (outline order).
+
+    Among the occurrences of a title after the previous heading of the same page, the
+    first one that starts its line (only list/heading markers before it) and is not a
+    running header wins; otherwise the first occurrence; otherwise the previous offset.
+    """
+    folded: dict[int, tuple[str, list[int]]] = {}
+    running = _running_headers(document)
     offsets: list[int] = []
     last: dict[int, tuple[int, int]] = {}  # page -> (folded search start, original offset)
     for entry in document.outline:
@@ -52,16 +85,27 @@ def heading_offsets(document: Document) -> list[int]:
         if page not in folded:
             folded[page] = _fold(document.pages[page].text)
         text, origin = folded[page]
-        title = _fold(entry.title)[0].strip()
+        source = document.pages[page].text
+        title = _fold(entry.title)[0]
         start, previous = last.get(page, (0, 0))
+        chosen = fallback = -1
         found = text.find(title, start) if title else -1
-        if found >= 0:
-            # The heading starts its line ("# Chương 1", "1.1 Hằng số"): a chunk that
-            # starts at that line belongs to the heading, not to the previous section.
-            source = document.pages[page].text
+        while found >= 0:
             line_start = source.rfind("\n", 0, origin[found]) + 1
+            if fallback < 0:
+                fallback = found
+            anchored = not source[line_start : origin[found]].strip(_MARKERS)
+            if anchored and running.get(page) != line_start:
+                chosen = found
+                break
+            found = text.find(title, found + 1)
+        if chosen < 0:
+            chosen = fallback
+        if chosen >= 0:
+            # A chunk that starts at the heading's line belongs to the heading.
+            line_start = source.rfind("\n", 0, origin[chosen]) + 1
             offset = max(line_start, previous)
-            last[page] = (found + len(title), offset)
+            last[page] = (chosen + len(title), offset)
         else:
             offset = previous
         offsets.append(offset)
