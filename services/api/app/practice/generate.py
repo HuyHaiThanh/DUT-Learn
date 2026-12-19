@@ -122,6 +122,13 @@ _META_STEM = re.compile(
 _SECTION_NUMBER = re.compile(r"(?:^|\s)\d+(?:\.\d+)+\.\s")
 
 
+# Credits ("Module: … Các tác giả: unknown", "URL: …", "Giấy phép: …"): 8-14 such fields in each
+# of the demo textbook's attribution passages, at most 2 elsewhere (RV75).
+_CREDIT_FIELD = re.compile(
+    r"\b(module|các tác giả|tác giả|biên tập bởi|url|bản quyền|giấy phép)\s*:", re.IGNORECASE
+)
+
+
 def is_objectives(text: str) -> bool:
     return bool(_OBJECTIVES.search(text))
 
@@ -130,9 +137,13 @@ def is_contents(text: str) -> bool:
     return len(_SECTION_NUMBER.findall(text)) >= 8
 
 
+def is_credits(text: str) -> bool:
+    return len(_CREDIT_FIELD.findall(text)) >= 5
+
+
 def teaches(text: str) -> bool:
     """Whether a passage can be the source of a practice question."""
-    return not is_objectives(text) and not is_contents(text)
+    return not (is_objectives(text) or is_contents(text) or is_credits(text))
 
 
 def _word_bag(text: str) -> tuple[str, ...]:

@@ -15,6 +15,7 @@ from app.main import app
 from app.materials.models import Chunk, Material, MaterialVersion
 from app.practice.generate import (
     is_contents,
+    is_credits,
     neutralize_passage_refs,
     parse_generated,
     shuffle_options,
@@ -601,3 +602,9 @@ def test_contents_pages_are_not_a_source(generation):
 )
 def test_contents_detection(text, contents):
     assert is_contents(text) is contents
+
+
+def test_credits_detection():
+    credits = " ".join(f"Module: Bài {i} Các tác giả: unknown" for i in range(3))
+    assert is_credits(credits)
+    assert not is_credits("Tác giả: Nguyễn A. Con trỏ chứa địa chỉ: một số nguyên. URL: x")
