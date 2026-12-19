@@ -5,6 +5,7 @@ import { isUnauthorized } from '@/features/auth';
 import { LoginRedirect } from '@/components/feedback';
 import { ContinueReading } from '@/components/ContinueReading';
 import { formatDateTime } from '@/lib/datetime';
+import { currentEntry, useOutline } from '@/features/outline';
 import type { Context, Position } from './api';
 
 export function useReadingPosition(context: Context | null | undefined, versionId: string, pageIndex: number, readable: boolean) {
@@ -25,9 +26,14 @@ export function useReadingPosition(context: Context | null | undefined, versionI
 
 export function ContinueReadingSection({ userId }: { userId: string }) {
   const position = useQuery({ queryKey: ['continue-reading', userId], queryFn: ({ signal }) => apiFetch<Position | null>('/me/continue', { signal, cache: 'no-store' }), retry: false, staleTime: 0 });
+  // Name the section of the material where the student stopped (same read rule as the page).
+  const outline = useOutline(position.data?.version_id);
   if (isUnauthorized(position.error)) return <LoginRedirect />;
   if (position.isError) return <p role="status">Không tải được vị trí đọc gần nhất. <button onClick={() => void position.refetch()}>Thử lại vị trí đọc</button></p>;
   if (!position.data) return null;
   const data = position.data;
-  return <ContinueReading to={`/doc/${data.version_id}?page=${data.page_index + 1}`} title={data.material_title} courseName={data.course_name} pageLabel={data.page_label} lastOpenedLabel={formatDateTime(data.updated_at)} />;
+  // Chapter level (1–2, as in the AI question dialog): a minor heading says little out of context.
+  const entries = (outline.data ?? []).filter(entry => entry.level <= 2);
+  const section = entries[currentEntry(entries, data.page_index + 1)]?.title;
+  return <ContinueReading to={`/doc/${data.version_id}?page=${data.page_index + 1}`} title={data.material_title} courseName={data.course_name} pageLabel={data.page_label} lastOpenedLabel={formatDateTime(data.updated_at)} section={section} />;
 }

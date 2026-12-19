@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+﻿import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -16,9 +16,9 @@ function mount(element: React.ReactNode, reader = false) {
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
 
 it.each([null, { material_id: 'm1', version_id: 'v1', page_index: 2, page_label: 'iii', material_title: 'Giáo trình C', course_name: 'KTLT', updated_at: '2026-11-17T10:00:00Z' }])('ContinueReading hiện/ẩn theo API %#', async position => {
-  const mock = vi.fn(async () => response(position)); vi.stubGlobal('fetch', mock);
+  const mock = vi.fn(async (path: string) => path.endsWith('/outline') ? response({ entries: [] }) : response(position)); vi.stubGlobal('fetch', mock);
   mount(<ContinueReadingSection userId="u1" />);
-  await waitFor(() => expect(mock).toHaveBeenCalledOnce());
+  await waitFor(() => expect(mock.mock.calls.filter(([path]) => path === '/api/me/continue')).toHaveLength(1));
   await act(async () => {});
   if (position) {
     const link = await screen.findByRole('link', { name: /Tiếp tục đọc/ });
@@ -231,4 +231,15 @@ it('ngữ cảnh reader báo lỗi khi không tìm thấy mà có lớp lỗi, t
 it('ngữ cảnh reader tìm cả version của giảng viên qua API hiện có', async () => {
   vi.stubGlobal('fetch', vi.fn(async (path: string) => response(path === '/api/classes' ? [{ id: 'c1' }] : [{ id: 'm1', title: 'Giáo trình C', active_version_id: null, versions: [{ id: 'draft' }] }])));
   expect(await readerContext('draft', new AbortController().signal)).toEqual({ class_id: 'c1', material_id: 'm1', material_title: 'Giáo trình C' });
+});
+
+it('the continue-reading card names the section of the material where the student stopped', async () => {
+  const position = { material_id: 'm1', version_id: 'v1', page_index: 111, page_label: '112', material_title: 'Giáo trình C', course_name: 'KTLT', updated_at: '2026-11-17T10:00:00Z' };
+  const entries = [{ level: 1, title: 'Chương IV. Mảng', page_index: 61, page_end: 97 }, { level: 1, title: 'Chương V. Chương trình con', page_index: 98, page_end: 130 }, { level: 2, title: 'Truyền tham số', page_index: 105, page_end: 115 }, { level: 3, title: 'Ví dụ', page_index: 110, page_end: 112 }];
+  const mock = vi.fn(async (path: string) => path === '/api/material-versions/v1/outline' ? response({ entries }) : response(position)); vi.stubGlobal('fetch', mock);
+  mount(<ContinueReadingSection userId="u1" />);
+  const link = await screen.findByRole('link', { name: /Tiếp tục đọc/ });
+  await waitFor(() => expect(link).toHaveTextContent('Truyền tham số'));
+  expect(link).not.toHaveTextContent('Chương IV');
+  expect(link).not.toHaveTextContent('Ví dụ');
 });
