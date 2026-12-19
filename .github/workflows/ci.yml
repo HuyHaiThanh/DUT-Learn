@@ -26,9 +26,23 @@ jobs:
           version: "0.11.7"
           python-version: "3.11"
       - run: uv sync --frozen
+      - run: pg_dump --version || true
       - run: uv run ruff check .
       - run: uv run mypy app
-      - run: uv run pytest
+      - name: Tests with coverage
+        env:
+          # Run pg_dump/pg_restore inside the pg16 service: the runner's own client is newer
+          # and emits settings (transaction_timeout) a 16 server rejects on restore.
+          DUT_TEST_PG_CONTAINER: ${{ job.services.postgres.id }}
+        run: uv run pytest --cov=app --cov-report=term:skip-covered
+      - name: Migrations match the models
+        env:
+          PGPASSWORD: dutlearn
+          DUT_DATABASE_URL: postgresql+psycopg://dutlearn:dutlearn@127.0.0.1:5433/dutlearn_migrations
+        run: |
+          psql -h 127.0.0.1 -p 5433 -U dutlearn -d dutlearn_test -c "CREATE DATABASE dutlearn_migrations"
+          uv run alembic upgrade head
+          uv run alembic check
   frontend:
     runs-on: ubuntu-latest
     defaults:
@@ -44,5 +58,5 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm run typecheck
-      - run: npm test
+      - run: npm run coverage
       - run: npm run build

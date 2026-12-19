@@ -1,5 +1,61 @@
 {
+  "permissions": {
+    "allow": [
+      "PowerShell(Get-Content *)",
+      "PowerShell(Get-ChildItem *)",
+      "PowerShell(Select-String *)",
+      "PowerShell(Select-Object *)",
+      "PowerShell(Format-Table *)",
+      "PowerShell(Get-Process *)",
+      "Bash(npm run lint)",
+      "Bash(npm run typecheck)",
+      "PowerShell(npm run lint)",
+      "PowerShell(npm run typecheck)",
+      "Bash(uv run ruff check .)",
+      "Bash(uv run mypy app)",
+      "PowerShell(uv run ruff check .)",
+      "PowerShell(uv run mypy app)",
+      "mcp__playwright__browser_take_screenshot",
+      "mcp__playwright__browser_wait_for",
+      "mcp__playwright__browser_snapshot",
+      "mcp__playwright__browser_console_messages",
+      "mcp__playwright__browser_network_requests",
+      "mcp__trello__get_cards_by_list_id",
+      "mcp__trello__get_lists",
+      "mcp__trello__get_card"
+    ]
+  },
   "enabledPlugins": {
-    "frontend-design@claude-plugins-official": true
+    "frontend-design@claude-plugins-official": true,
+    "pyright-lsp@claude-plugins-official": true,
+    "typescript-lsp@claude-plugins-official": true
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|PowerShell",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"${CLAUDE_PROJECT_DIR}/.claude/hooks/guard_commit.py\"",
+            "timeout": 30,
+            "statusMessage": "Checking commit for private material"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python \"${CLAUDE_PROJECT_DIR}/.claude/hooks/ruff_format.py\"",
+            "timeout": 90,
+            "statusMessage": "Formatting Python with ruff"
+          }
+        ]
+      }
+    ]
   }
 }

@@ -118,8 +118,9 @@ def pg_command(tool: str, url: str, container: str | None) -> tuple[list[str], d
 
 
 def counts(connection: Connection) -> dict[str, int]:
+    # TABLES is a module constant, never user input.
     return {
-        name: int(connection.execute(text(f'SELECT count(*) FROM public."{name}"')).scalar_one())
+        name: int(connection.execute(text(f'SELECT count(*) FROM public."{name}"')).scalar_one())  # noqa: S608
         for name in TABLES
     }
 

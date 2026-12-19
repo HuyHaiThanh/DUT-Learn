@@ -1,0 +1,35 @@
+{
+  "include": [
+    "services/api/app",
+    "services/api/tests",
+    "evals"
+  ],
+  "exclude": [
+    "**/node_modules",
+    "**/.venv",
+    "**/__pycache__",
+    "evals/**/runs"
+  ],
+  "venvPath": "services/api",
+  "venv": ".venv",
+  "pythonVersion": "3.11",
+  "typeCheckingMode": "standard",
+  "executionEnvironments": [
+    {
+      "root": "services/api",
+      "extraPaths": [
+        "services/api"
+      ]
+    },
+    {
+      "root": "evals",
+      "extraPaths": [
+        "services/api"
+      ]
+    }
+  ],
+  "reportArgumentType": "warning",
+  "reportOptionalMemberAccess": "warning",
+  "reportOptionalSubscript": "warning",
+  "reportAttributeAccessIssue": "warning"
+}

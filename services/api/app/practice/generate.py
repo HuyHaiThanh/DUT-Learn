@@ -199,7 +199,8 @@ def parse_generated(text: str) -> ParsedQuestion | None:
 def shuffle_options(question: ParsedQuestion, chunk_id: UUID) -> ParsedQuestion:
     assert question.options is not None
     indices = list(range(len(question.options)))
-    random.Random(str(chunk_id)).shuffle(indices)
+    # Deterministic per chunk (same order on every regeneration), not a security use.
+    random.Random(str(chunk_id)).shuffle(indices)  # noqa: S311
     return question.model_copy(
         update={
             "options": [question.options[i] for i in indices],

@@ -199,7 +199,7 @@ def submit(db: Session, user: User, item: Assignment, body: SubmissionCreate) ->
             raise
         old = db.get(SubmissionVersion, existing[1])
         if old is None:
-            raise HTTPException(404)
+            raise HTTPException(404) from None
         return version_data(item, old)
     return version_data(item, version)
 

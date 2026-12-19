@@ -27,3 +27,9 @@ dist-e2e/
 apps/web/test-results/
 apps/web/playwright-report/
 apps/web/.npm-cache/
+
+# Coverage reports
+apps/web/coverage/
+services/api/htmlcov/
+services/api/coverage.xml
+.coverage
