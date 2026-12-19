@@ -245,6 +245,55 @@ uv run python -m app.rag.retriever --class-id <UUID> --user-email <EMAIL> --ques
 - Thời gian BM25: lần đầu (dựng chỉ mục, cache lạnh) 84 ms; các câu sau trung vị 4,3 ms. Tìm kiếm trung vị: dense 4,5 ms, hybrid 17 ms (không tính embed).
 - Đây là số trên dev chưa xác minh hết, chỉ dùng để chọn cấu hình; ngưỡng `DUT_MIN_SCORE_HYBRID` chưa khóa, tập test chưa chạy.
 
+### Bằng chứng nghiệm thu RG1 (20/12/2026)
+
+- `uv run pytest` trên PostgreSQL 16 + pgvector: 1344 passed, 3 skipped (nhánh RG1); trên `main` sau khi merge RG3 + RG1: 1345 passed, 3 skipped; evals 115 passed; web lint, typecheck, 460 test, build: đạt. ruff, format, mypy: đạt.
+- `backfill_context --all` trên DB dev: hai version VOER đã công bố đều `code=ok chunks=411` (chia đoạn lại khớp từng đoạn đã lưu), khoảng 2,5 phút; 4/411 đoạn không có `section_path` (nằm trước tiêu đề đầu tiên).
+- E-R dev (`dev_v0.json`, 36 câu có đáp án, 14 đã xác minh; 9 câu không trả lời được), k = 10. **Số sơ bộ**: bộ dev chưa xác minh hết, chỉ dùng để chọn cấu hình.
+
+| Truy xuất | Hit@5 | MRR@10 | CP@5 | MRR@10 đã xác minh | CP@5 đã xác minh | AUROC cosine (36/9) | Từ chối đúng / sai ở ngưỡng chọn |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| dense | 0,917 | 0,778 | 0,725 | 0,771 | 0,683 | 0,858 | 0,78 / 0,06 |
+| dense+ctx | 0,944 | 0,813 | 0,791 | 0,871 | 0,808 | 0,821 | 0,33 / 0,03 |
+| hybrid | 0,944 | 0,828 | 0,782 | 0,741 | 0,719 | 0,858 | 0,78 / 0,06 |
+| hybrid+ctx | 0,917 | 0,859 | 0,816 | 0,839 | 0,816 | 0,827 | 0,44 / 0,06 |
+
+- So sánh ghép cặp (bootstrap 10 000 lần, seed 42): hybrid+ctx − hybrid: MRR@10 +0,031 [−0,044; +0,105], CP@5 +0,034 [−0,049; +0,107], thắng/thua/hòa 5/2/29; trên 14 câu đã xác minh CP@5 +0,096 [+0,013; +0,207]. dense+ctx − dense: MRR@10 +0,036 [−0,056; +0,128], CP@5 +0,067 [−0,028; +0,159]; trên 14 câu đã xác minh CP@5 +0,125 [+0,012; +0,258].
+- Đánh đổi: tiêu đề làm tăng cosine của cả câu không trả lời được (cùng chương), nên cổng **cosine** tách kém hơn. Nếu dùng `+ctx` thì cổng nên đọc điểm xếp hạng lại (RG2) hoặc hiệu chỉnh lại ngưỡng riêng cho cấu hình `+ctx`; không dùng lại ngưỡng của hybrid.
+
+- Chạy lại hybrid+ctx sau khi sửa cách dò tiêu đề (backfill lại, chỉ đoạn số 4 mỗi version đổi đường dẫn): số không đổi (lượt `20261220-RG2-hybrid-ctx-dev`).
+
+### Bằng chứng nghiệm thu RG2 (20/12/2026)
+
+- `uv run pytest` trên PostgreSQL 16 + pgvector (nhánh RG2): 1390 passed, 3 skipped; evals 122 passed; web lint, typecheck, 461 test: đạt. ruff, format, mypy (79 file): đạt. Test quyền I2 cho `RerankingRetriever`: 9 kịch bản × dense/hybrid, ưu tiên tài liệu ngoài phạm vi, thu hồi giữa lúc chấm → 409, 503 không lưu tin nhắn.
+- Trọng số `BAAI/bge-reranker-v2-m3` (Apache-2.0): `model.safetensors` 2 271 071 852 byte, sha256 `d9e3e081…5286`, đặt trong `HF_HOME`, không commit.
+- **Chỉ đo trên CPU**: môi trường `uv` dùng torch bản CPU (`2.15.0+cpu`), nên `CrossEncoderReranker` chạy trên CPU dù máy có GPU. Máy đo: Intel i5-12400F (12 luồng). Chưa đo GPU và VRAM.
+- Độ trễ bước xếp hạng lại (ms, 44 câu, bỏ câu đầu vì nạp mô hình):
+
+| Cấu hình | Ứng viên | max_length | Câu đầu (nạp mô hình) | p50 | p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| hybrid+rerank | 20 | 1024 | 12 835 | 9 355 | 11 233 |
+| hybrid+ctx+rerank | 20 | 1024 | 13 813 | 10 332 | 11 985 |
+| dense+rerank | 20 | 1024 | 14 352 | 9 972 | 12 273 |
+| hybrid+rerank | 10 | 1024 | 8 191 | 5 448 | 5 812 |
+| hybrid+rerank | 10 | 512 | 8 430 | 5 471 | 5 934 |
+
+  Mục tiêu CPU p95 ≤ 1,5 s **không đạt** kể cả với 10 ứng viên; `max_length` 512 không nhanh hơn vì các đoạn đã ngắn hơn 512 token. Kết luận theo brief: chỉ bật reranker khi có GPU (cài torch bản CUDA); mặc định giữ `DUT_RERANKER=none`. Đo GPU (mục tiêu p95 ≤ 0,5 s) và VRAM khi chạy cùng Qwen còn để lại.
+- E-R dev (`dev_v0.json`, 36/9 câu, k = 10). **Số sơ bộ**: bộ dev chưa xác minh hết.
+
+| Cấu hình | Hit@5 | MRR@10 | CP@5 | MRR@10 đã xác minh | CP@5 đã xác minh | AUROC cổng (36/9) | AUROC cosine cùng đoạn | Từ chối đúng / sai ở ngưỡng chọn |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| hybrid | 0,944 | 0,828 | 0,782 | 0,741 | 0,719 | 0,858 (cosine) | 0,858 | 0,78 / 0,06 |
+| hybrid+ctx | 0,917 | 0,859 | 0,816 | 0,839 | 0,816 | 0,827 (cosine) | 0,827 | 0,44 / 0,06 |
+| hybrid+rerank | 0,944 | 0,899 | 0,860 | 0,829 | 0,788 | 0,920 (rerank) | 0,861 | 0,89 / 0,08 |
+| hybrid+ctx+rerank | 0,944 | 0,898 | 0,851 | 0,800 | 0,731 | 0,920 (rerank) | 0,827 | 0,89 / 0,06 |
+| dense+rerank | 0,944 | 0,890 | 0,855 | 0,836 | 0,806 | 0,920 (rerank) | 0,861 | 0,89 / 0,08 |
+| hybrid+rerank, 10 ứng viên | 0,944 | 0,900 | 0,865 | 0,839 | 0,806 | 0,920 (rerank) | 0,858 | 0,89 / 0,08 |
+
+- So sánh ghép cặp (bootstrap 10 000 lần, seed 42): hybrid+rerank − hybrid: MRR@10 +0,071 [+0,016; +0,134], CP@5 +0,078 [+0,015; +0,144], thắng/thua/hòa 7/1/28 (36 câu; trên 14 câu đã xác minh các khoảng chứa 0). hybrid+ctx+rerank − hybrid+ctx: MRR@10 +0,040 [−0,045; +0,133], CP@5 +0,036 [−0,049; +0,126]. 10 − 20 ứng viên: MRR@10 +0,001 [−0,009; +0,012] — giảm ứng viên gần như không mất chất lượng.
+- Cổng theo điểm xếp hạng lại tách câu không trả lời được tốt hơn cosine (AUROC 0,920 so với 0,858–0,861 trên cùng lượt) và không bị tiêu đề `+ctx` làm kém đi như cổng cosine. Ngưỡng `DUT_MIN_SCORE_RERANK` chọn ở T14c theo quy tắc chung, chưa khóa.
+- Gọi thật `/api/tutor/ask` (trong tiến trình, vai sv2, Qwen `qwen2.5:7b-instruct`, `hybrid+ctx+rerank`, 10 ứng viên, CPU; 4 câu dev): 3 `ok` có trích dẫn, 1 `insufficient_evidence`, 0 lỗi; cả 3 trích dẫn mở được qua `/api/citations/{id}/open` (200). Độ trễ toàn lượt 32 s (lần đầu, nạp mô hình) rồi 5,8–8,2 s.
+
 ### Phân tích E-R và định nghĩa chỉ số (RV13)
 
 Tại `services/api` (cần `PYTHONPATH=.` để script nạp `app`):

@@ -181,3 +181,32 @@ def test_compare_is_paired_and_checks_inputs(tmp_path, dataset, monkeypatch):
             "--relabel",
         )
     assert exc.value.code == 2
+
+
+def test_rerank_trace_sweeps_top_score_and_reports_cosine(tmp_path, dataset, monkeypatch):
+    questions, digest = dataset
+    run = write_run(tmp_path / "run", digest, GOOD)
+    rows = [json.loads(line) for line in (run / "trace.jsonl").read_text("utf-8").splitlines()]
+    # Cosines are 0.9/0.8/0.7; the chosen thresholds show which score each sweep read.
+    scores = {"a1": 0.95, "a2": 0.6, "n1": 0.1}
+    for row in rows:
+        row.update(gate_kind="rerank", top_score=scores[row["id"]])
+    (run / "trace.jsonl").write_text("\n".join(json.dumps(r) for r in rows), "utf-8")
+    run_cli(monkeypatch, "--questions", questions, "--run", run)
+    summary = json.loads((run / "summary.json").read_text("utf-8"))
+    assert summary["gate_kind"] == "rerank"
+    assert summary["threshold_all"]["auroc"] == 1.0
+    assert summary["threshold_all"]["threshold"] == 0.6
+    assert summary["threshold_all_cosine"]["auroc"] == 1.0
+    assert summary["threshold_all_cosine"]["threshold"] == 0.8
+    assert summary["positive_cosine_range"] == [0.8, 0.9]
+
+
+def test_miss_layer_blames_rerank_only_with_candidate_evidence():
+    assert analyze.candidate_rank([[0, 0], [9, 9]], [10]) == 2
+    assert analyze.candidate_rank(None, [10]) is None
+    assert analyze.miss_layer(None, None) == "retrieve"
+    assert analyze.miss_layer(None, 12) == "rerank"  # reranker dropped it from the top 10
+    assert analyze.miss_layer(7, 3) == "rerank"
+    assert analyze.miss_layer(7, 6) == "rank"
+    assert analyze.miss_layer(7, None) == "rank"

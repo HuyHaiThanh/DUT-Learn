@@ -3,10 +3,11 @@
 import argparse
 import hashlib
 import json
+import math
 import subprocess
 import sys
 from collections.abc import Iterable
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from io import TextIOWrapper
 from pathlib import Path
@@ -27,6 +28,7 @@ from app.ingest.context import lexical_text
 from app.materials.models import Chunk, Material
 from app.rag.bm25 import BM25Index, cache
 from app.rag.embedder import Embedder, get_embedder
+from app.rag.rerank import Reranker, RerankerUnavailable, get_reranker
 from app.rag.scope import scoped_chunks
 
 
@@ -48,12 +50,18 @@ class Hit:
     bm25_score: float | None = None
     rrf_score: float | None = None
     used_in_prompt: bool = False
+    # RG1 outline path; feeds the reranker's input when chunk_context is on.
+    section_path: str | None = None
+    # RG2: sigmoid cross-encoder score and the rank before reranking.
+    rerank_score: float | None = None
+    retrieval_rank: int | None = None
 
 
 class Timings(TypedDict, total=False):
     embed: float
     search: float
     bm25: float
+    rerank: float
 
 
 @dataclass(frozen=True)
@@ -64,11 +72,30 @@ class RetrievalResult:
     timings_ms: Timings
     # RG1: retrieval used the outline-header embedding and BM25 text.
     chunk_context: bool = False
+    # RG2: reranking model name, and which score the evidence gate reads.
+    reranker: str | None = None
+    gate_kind: Literal["cosine", "rerank"] = "cosine"
+    # RG2 evaluation: page spans of all reranked candidates in retrieval order, so a
+    # relevant candidate the reranker dropped below k is visible in the trace.
+    candidate_spans: list[tuple[int, int]] | None = None
+
+    @property
+    def top_score(self) -> float | None:
+        """Best gate score over the hits: rerank score when reranked, else top cosine."""
+        if self.gate_kind == "rerank":
+            return max(
+                (h.rerank_score for h in self.hits if h.rerank_score is not None), default=None
+            )
+        return self.top_cosine
 
 
 def config_label(result: RetrievalResult) -> str:
     """Configuration label stored in chat_messages.retriever and returned by /tutor/ask."""
-    return result.retriever + ("+ctx" if result.chunk_context else "")
+    return (
+        result.retriever
+        + ("+ctx" if result.chunk_context else "")
+        + ("+rerank" if result.reranker else "")
+    )
 
 
 class Retriever(Protocol):
@@ -194,6 +221,7 @@ class DenseRetriever:
                 text=chunk.text,
                 rank=rank,
                 cosine=float(1 - dist),
+                section_path=chunk.section_path,
             )
             for rank, (chunk, material_id, title, dist) in enumerate(rows[:k], 1)
         ]
@@ -323,6 +351,7 @@ class HybridRetriever(DenseRetriever):
                     cosine=float(1 - distance),
                     bm25_score=lexical.get(cid),
                     rrf_score=scores[cid],
+                    section_path=chunk.section_path,
                 )
             )
         return RetrievalResult(
@@ -338,10 +367,98 @@ class HybridRetriever(DenseRetriever):
         )
 
 
+class RerankingRetriever:
+    """RG2: reorder the base retriever's scoped candidates with a cross-encoder.
+
+    The base result has already passed the base retriever's final I2 re-check, so
+    this step only reorders and truncates those hits; it never fetches a chunk.
+    """
+
+    def __init__(self, base: Retriever, reranker: Reranker, settings: Settings | None = None):
+        self.base = base
+        self.reranker = reranker
+        self.settings = settings or get_settings()
+
+    def retrieve(
+        self,
+        db: Session,
+        *,
+        user: User,
+        class_id: UUID,
+        query: str,
+        k: int,
+        asker_role: str | None = None,
+        prefer_material_id: UUID | None = None,
+        prefer_page_index: int | None = None,
+    ) -> RetrievalResult:
+        query = _validate(query, k)
+        base = self.base.retrieve(
+            db,
+            user=user,
+            class_id=class_id,
+            query=query,
+            k=max(self.settings.rerank_candidates, k),
+            asker_role=asker_role,
+            prefer_material_id=prefer_material_id,
+            prefer_page_index=prefer_page_index,
+        )
+        started = perf_counter()
+        passages = [
+            lexical_text(h.section_path, h.text) if base.chunk_context else h.text
+            for h in base.hits
+        ]
+        scores = self.reranker.score(query, passages) if passages else []
+        if len(scores) != len(passages) or not all(math.isfinite(s) for s in scores):
+            raise RerankerUnavailable
+
+        def bonus(hit: Hit) -> float:
+            # Every base hit is in scope, so a preferred material among them is valid.
+            # The bonus changes the order only; the gate reads the raw rerank score.
+            if prefer_material_id is None or hit.material_id != prefer_material_id:
+                return 0.0
+            extra = self.settings.prefer_material_bonus
+            if (
+                prefer_page_index is not None
+                and hit.page_index <= prefer_page_index <= hit.page_index_end
+            ):
+                extra += self.settings.prefer_page_bonus
+            return extra
+
+        order = sorted(
+            range(len(base.hits)),
+            key=lambda i: (-(scores[i] + bonus(base.hits[i])), base.hits[i].rank),
+        )[:k]
+        hits = [
+            replace(
+                base.hits[i],
+                rank=rank,
+                rerank_score=scores[i],
+                retrieval_rank=base.hits[i].rank,
+            )
+            for rank, i in enumerate(order, 1)
+        ]
+        timings: Timings = {**base.timings_ms, "rerank": (perf_counter() - started) * 1000}
+        return replace(
+            base,
+            hits=hits,
+            # top_cosine stays the best cosine of the hits actually returned.
+            top_cosine=max((h.cosine for h in hits), default=None),
+            timings_ms=timings,
+            reranker=self.reranker.model_name,
+            gate_kind="rerank",
+            candidate_spans=[(h.page_index, h.page_index_end) for h in base.hits],
+        )
+
+
 def get_retriever(settings: Settings) -> Retriever:
+    base: Retriever
     if settings.retriever == "hybrid":
-        return HybridRetriever(get_embedder(settings), settings)
-    return DenseRetriever(get_embedder(settings), settings)
+        base = HybridRetriever(get_embedder(settings), settings)
+    else:
+        base = DenseRetriever(get_embedder(settings), settings)
+    if settings.reranker == "bge":
+        return RerankingRetriever(base, get_reranker(settings), settings)
+    return base
 
 
 class Question(BaseModel):
@@ -439,6 +556,10 @@ def run_questions(
     precisions: list[float] = []
     pos: list[float] = []
     neg: list[float] = []
+    # With reranking on, also sweep the cosine of the same hits for comparison.
+    pos_cos: list[float] = []
+    neg_cos: list[float] = []
+    gate_kind = "cosine"
     for question in [*questions.e_r, *questions.unanswerable]:
         result = retriever.retrieve(
             db,
@@ -451,7 +572,8 @@ def run_questions(
         )
         answerable = isinstance(question, AnswerableQuestion)
         version_ids.update(str(hit.version_id) for hit in result.hits)
-        print(f"id={question.id} top_cosine={result.top_cosine}")
+        gate_kind = result.gate_kind
+        print(f"id={question.id} top_cosine={result.top_cosine} top_score={result.top_score}")
         if isinstance(question, AnswerableQuestion):
             metrics.append(page_metrics(result, question.accepted_pages))
             precisions.append(
@@ -462,21 +584,27 @@ def run_questions(
             )
             for hit in result.hits:
                 print(f"  {hit.rank} page={hit.page_index + 1} {hit.cosine:.4f} {hit.text[:80]}")
+        if result.top_score is not None:
+            (pos if answerable else neg).append(result.top_score)
         if result.top_cosine is not None:
-            (pos if answerable else neg).append(result.top_cosine)
+            (pos_cos if answerable else neg_cos).append(result.top_cosine)
         traces.append(
             {
                 "id": question.id,
                 "request_id": str(uuid4()),
                 "retriever": result.retriever,
                 "chunk_context": result.chunk_context,
+                "reranker": result.reranker,
+                "gate_kind": result.gate_kind,
                 "top_cosine": result.top_cosine,
+                "top_score": result.top_score,
+                "candidate_spans": result.candidate_spans,
                 "timings_ms": result.timings_ms,
                 "hits": [
                     {
                         key: value
                         for key, value in asdict(hit).items()
-                        if key not in {"text", "material_title"}
+                        if key not in {"text", "material_title", "section_path"}
                     }
                     for hit in result.hits
                 ],
@@ -486,17 +614,23 @@ def run_questions(
         print(f"Hit@5={sum(m[0] for m in metrics) / len(metrics):.4f}")
         print(f"MRR@10={sum(m[1] for m in metrics) / len(metrics):.4f}")
         print(f"CP@5={sum(precisions) / len(precisions):.4f}")
-    sweep = None
-    if questions.e_r and questions.unanswerable:
-        if len(pos) != len(questions.e_r) or len(neg) != len(questions.unanswerable):
-            sweep = {
+
+    def calibrate(p: list[float], n: list[float], kind: str) -> dict[str, object]:
+        if len(p) != len(questions.e_r) or len(n) != len(questions.unanswerable):
+            return {
+                "gate_kind": kind,
                 "threshold": None,
                 "warning": "Không hiệu chỉnh ngưỡng: có câu không có đoạn (top_cosine=null).",
             }
-            print(json.dumps(sweep, ensure_ascii=False))
-        else:
-            sweep = asdict(sweep_thresholds(pos, neg))
-            print(json.dumps(sweep, ensure_ascii=False))
+        return {"gate_kind": kind, **asdict(sweep_thresholds(p, n))}
+
+    sweep: dict[str, object] | None = None
+    if questions.e_r and questions.unanswerable:
+        sweep = calibrate(pos, neg, gate_kind)
+        print(json.dumps(sweep, ensure_ascii=False))
+        if gate_kind == "rerank":
+            sweep["cosine_sweep"] = calibrate(pos_cos, neg_cos, "cosine")
+            print(json.dumps(sweep["cosine_sweep"], ensure_ascii=False))
     if out is not None:
         out.mkdir(parents=True, exist_ok=True)
         with (out / "trace.jsonl").open("w", encoding="utf-8") as stream:
@@ -507,6 +641,16 @@ def run_questions(
             "dataset_sha256": dataset_hash,
             "retriever": traces[0]["retriever"] if traces else get_settings().retriever,
             "chunk_context": traces[0]["chunk_context"] if traces else get_settings().chunk_context,
+            "reranker": traces[0]["reranker"] if traces else None,
+            **(
+                {
+                    "rerank_candidates": retriever.settings.rerank_candidates,
+                    "rerank_max_length": retriever.settings.rerank_max_length,
+                    "rerank_device": getattr(retriever.reranker, "device", None),
+                }
+                if isinstance(retriever, RerankingRetriever)
+                else {}
+            ),
             "k": k,
             "embedding_model": get_settings().embed_model,
             "created_at": datetime.now(UTC).isoformat(),
@@ -549,6 +693,11 @@ def main() -> None:
         action=argparse.BooleanOptionalAction,
         help="RG1: dùng embedding/BM25 có tiêu đề mục lục (mặc định theo DUT_CHUNK_CONTEXT)",
     )
+    parser.add_argument(
+        "--reranker",
+        choices=["none", "bge"],
+        help="RG2: xếp hạng lại bằng cross-encoder (mặc định theo DUT_RERANKER)",
+    )
     args = parser.parse_args()
     if args.k <= 0:
         parser.error("--k phải lớn hơn 0.")
@@ -574,6 +723,8 @@ def main() -> None:
         settings = settings.model_copy(update={"retriever": args.retriever})
     if args.chunk_context is not None:
         settings = settings.model_copy(update={"chunk_context": args.chunk_context})
+    if args.reranker is not None:
+        settings = settings.model_copy(update={"reranker": args.reranker})
     with SessionLocal() as db:
         user = db.scalar(select(User).where(User.email == args.user_email.strip().lower()))
         if user is None or not user.is_active:

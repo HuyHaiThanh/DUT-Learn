@@ -32,7 +32,7 @@ Tập test chỉ chạy khi mã băm khớp `evals/test_lock.json` (T18). Chọn
    python evals/eg/blind.py make --questions <eg.json> --runs <run_dense> <run_hybrid> --seed <số> --out evals/runs/<id>-blind1
    ```
 
-   Mở `sheet.csv` (UTF-8, mở được bằng Excel; khi lưu chọn "CSV UTF-8"). **Không mở `key.json` trước khi chấm xong.** Phiếu không có tên cấu hình, mô hình, thời gian.
+   Mở `sheet.csv` (UTF-8, mở được bằng Excel; khi lưu chọn "CSV UTF-8"; phiếu lưu với dấu `;` theo thiết lập vùng tiếng Việt vẫn đọc được). Ô trả lời bắt đầu bằng `=`, `+`, `-`, `@` có một ký tự rỗng vô hình phía trước để Excel không biến thành công thức; đừng xóa ký tự đó và không sửa các cột nội dung. **Không mở `key.json` trước khi chấm xong.** Phiếu không có tên cấu hình, mô hình, thời gian.
 
 3. **Chấm** theo `RUBRIC.md`, điền bốn cột:
 

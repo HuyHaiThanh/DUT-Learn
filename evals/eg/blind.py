@@ -77,10 +77,25 @@ def answer_text(row: dict) -> str:
     return text
 
 
+# Excel turns a cell starting with one of these into a formula (#NAME? for "- ý"); an
+# invisible zero-width space in front keeps it text. Stripped again before hashing.
+FORMULA = ("=", "+", "-", "@", "\t", "\r")
+GUARD = "\u200b"
+
+
+def guard(value: str) -> str:
+    return GUARD + value if value.startswith(FORMULA) else value
+
+
+def unguard(value: str) -> str:
+    return value[1:] if value.startswith(GUARD) else value
+
+
 def content_hash(rows: list[dict]) -> str:
     """Hash of the read-only columns; graders fill the others, spreadsheets may re-quote."""
     canonical = [
-        [str(row[c]).replace("\r\n", "\n").replace("\r", "\n") for c in CONTENT] for row in rows
+        [unguard(str(row[c])).replace("\r\n", "\n").replace("\r", "\n") for c in CONTENT]
+        for row in rows
     ]
     return sha256_bytes(json.dumps(canonical, ensure_ascii=False).encode("utf-8"))
 
@@ -122,7 +137,10 @@ def make(questions_path: Path, runs: list[Path], seed: int, out: Path) -> dict:
     with (out / "sheet.csv").open("w", encoding="utf-8-sig", newline="") as stream:
         writer = csv.DictWriter(stream, fieldnames=CONTENT + GRADES)
         writer.writeheader()
-        writer.writerows({**row, **dict.fromkeys(GRADES, "")} for row in sheet)
+        writer.writerows(
+            {**{c: guard(v) for c, v in row.items()}, **dict.fromkeys(GRADES, "")}
+            for row in sheet
+        )
     record = {
         "seed": seed,
         "questions_sha256": digest,
@@ -136,7 +154,11 @@ def make(questions_path: Path, runs: list[Path], seed: int, out: Path) -> dict:
 
 def read_sheet(sheet: Path, key: dict) -> dict[str, dict]:
     with sheet.open(encoding="utf-8-sig", newline="") as stream:
-        rows = list(csv.DictReader(stream))
+        header = stream.readline()
+        stream.seek(0)
+        # Excel with a Vietnamese list separator saves "CSV UTF-8" with ';'.
+        delimiter = ";" if header.count(";") > header.count(",") else ","
+        rows = list(csv.DictReader(stream, delimiter=delimiter))
     missing = [c for c in CONTENT + GRADES if rows and c not in rows[0]]
     if missing or not rows:
         raise SheetError(f"Phiếu thiếu cột {missing}")

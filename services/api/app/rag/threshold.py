@@ -5,7 +5,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from app.rag.retriever import RetrievalResult
+    from app.config import Settings
+    from app.rag.retriever import Hit, RetrievalResult
 
 
 @dataclass(frozen=True)
@@ -26,7 +27,25 @@ class SweepResult:
 
 
 def passes_evidence_gate(result: "RetrievalResult", threshold: float) -> bool:
-    return result.top_cosine is not None and result.top_cosine >= threshold
+    score = result.top_score
+    return score is not None and score >= threshold
+
+
+def gate_score(hit: "Hit", kind: str) -> float | None:
+    """The score the evidence gate reads for one hit (cosine, or rerank under RG2)."""
+    return hit.rerank_score if kind == "rerank" else hit.cosine
+
+
+def gate_threshold(result: "RetrievalResult", settings: "Settings") -> float:
+    """Threshold calibrated for the configuration that produced the result."""
+    if result.gate_kind == "rerank":
+        return settings.min_score_rerank
+    dense = result.retriever == "dense"
+    base = settings.min_score_dense if dense else settings.min_score_hybrid
+    if result.chunk_context:
+        own = settings.min_score_dense_ctx if dense else settings.min_score_hybrid_ctx
+        return base if own is None else own
+    return base
 
 
 def sweep_thresholds(
@@ -35,7 +54,7 @@ def sweep_thresholds(
     if not 0 <= max_false_refusal <= 1:
         raise ValueError("max_false_refusal phải thuộc [0, 1].")
     if any(not math.isfinite(score) for score in [*pos, *neg]):
-        raise ValueError("Điểm cosine phải hữu hạn.")
+        raise ValueError("Điểm cổng phải hữu hạn.")
     rows = [
         SweepRow(
             t,

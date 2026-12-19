@@ -142,6 +142,30 @@ def test_score_rejects_edited_content_and_bad_grades(setup):
         blind.score(questions, path, tmp / "s/key.json")
 
 
+def test_formula_like_answers_and_semicolon_sheets(setup):
+    tmp, questions, digest = setup
+    write_run(tmp / "m", "hybrid+ctx", digest, {"G01": "ok", "G02": "ok", "N01": "ok"})
+    rows = (tmp / "m/answers.jsonl").read_text("utf-8").replace("trả lời", "- trả lời")
+    (tmp / "m/answers.jsonl").write_text(rows, "utf-8")
+    blind.make(questions, [tmp / "a", tmp / "m"], 7, tmp / "s")
+    path = tmp / "s/sheet.csv"
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        cells = [row["tra_loi"] for row in csv.DictReader(stream)]
+    assert all(not cell.startswith(blind.FORMULA) for cell in cells)
+    assert any(cell.startswith(blind.GUARD + "- trả lời") for cell in cells)
+    dense = {(i, c): g for (i, c), g in GRADES.items() if c == "dense"}
+    fill(tmp / "s", dense | {(i, "hybrid+ctx"): g for (i, _), g in dense.items()})
+    # Re-save as Excel does under a ';' list separator.
+    with path.open(encoding="utf-8-sig", newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    with path.open("w", encoding="utf-8-sig", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=blind.CONTENT + blind.GRADES, delimiter=";")
+        writer.writeheader()
+        writer.writerows(rows)
+    result = blind.score(questions, path, tmp / "s/key.json")
+    assert set(result["metrics"]) == {"dense", "hybrid+ctx"}
+
+
 def test_agreement_between_two_gradings(setup):
     tmp, questions, _ = setup
     blind.make(questions, [tmp / "a", tmp / "b"], 7, tmp / "s1")

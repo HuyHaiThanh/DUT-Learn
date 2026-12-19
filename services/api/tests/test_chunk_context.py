@@ -21,6 +21,7 @@ from app.ingest.context import (
     LIMIT,
     context_passage,
     header,
+    heading_offsets,
     join_path,
     lexical_text,
     section_paths,
@@ -88,6 +89,53 @@ def test_heading_not_found_keeps_outline_order_on_its_page():
     paths = section_paths(Document(pages, outline=outline), [draft(0, 10)])
     # B cannot be located: it keeps A's offset and, coming later in the outline, wins.
     assert paths == [["Mục B (tiêu đề khác)"]]
+
+
+def test_glued_number_mentions_and_running_headers_are_not_the_heading():
+    running = "Chương 2. Mảng"
+    pages = [
+        page(0, f"{running} 10\nxem mục 1.1 Hằng số ở dưới\ncuối 1.0\n## 1.1Hằng số\nthân hằng"),
+        page(1, f"{running} 11\n{running}\nthân mảng"),
+        page(2, f"{running} 12\ntiếp"),
+    ]
+    outline = [
+        OutlineEntry(1, "1.0 Mở đầu", 0),
+        OutlineEntry(2, "1.1 Hằng số", 0),
+        OutlineEntry(1, "Chương 2. Mảng", 1),
+    ]
+    document = Document(pages, outline=outline)
+    first, second = pages[0].text, pages[1].text
+    offsets = heading_offsets(document)
+    # The glued "1.1Hằng số" line is found (after its "## " marker), past the mention.
+    assert offsets[1] == first.index("## 1.1Hằng số")
+    # The running header (first line of three pages) is skipped for the real heading.
+    assert offsets[2] == second.index(f"\n{running}\n") + 1
+    paths = section_paths(
+        document,
+        [draft(0, first.index("cuối 1.0")), draft(1, 0), draft(1, second.index("thân mảng"))],
+    )
+    # The outline omits the printed number; a later body line starting with the title
+    # does not win over the numbered heading line.
+    numbered = Document(
+        [page(0, "đầu\n1.1 Hằng số\nHằng số là giá trị\n1.2 Biến\nthân")],
+        outline=[OutlineEntry(2, "Hằng số", 0), OutlineEntry(2, "Biến", 0)],
+    )
+    body = numbered.pages[0].text
+    assert heading_offsets(numbered) == [body.index("1.1 Hằng"), body.index("1.2 Biến")]
+    # A titled page that also repeats as a running header elsewhere keeps its own
+    # heading when no later line holds the title alone ("Bài tập 1." is not alone).
+    pages5 = [page(0, "Bài tập\nx"), page(1, "Bài tập\ny"), page(2, "Bài tập\nBài tập 1.\nz")]
+    titled = Document(pages5, outline=[OutlineEntry(1, "Bài tập", 2)])
+    assert heading_offsets(titled) == [0]
+    # A heading that opens each page it starts on is not a running header.
+    exercises = [page(i, f"Bài tập\nbài {i}") for i in range(3)]
+    marked = Document(exercises, outline=[OutlineEntry(1, "Bài tập", i) for i in range(3)])
+    assert heading_offsets(marked) == [0, 0, 0]
+    assert paths == [
+        ["1.0 Mở đầu"],  # not yet 1.1: the mention in the text is not the heading
+        ["1.0 Mở đầu", "1.1 Hằng số"],  # running header above the real chapter heading
+        ["Chương 2. Mảng"],
+    ]
 
 
 def test_header_is_trimmed_to_the_token_limit():
@@ -172,7 +220,18 @@ def test_backfill_refuses_when_stored_chunks_differ(outlined, material_db):  # n
 
 @pytest.mark.parametrize("retriever", ["dense", "hybrid"])
 @pytest.mark.parametrize(
-    "scenario", ["published", "other_class", "lecturers", "superseded", "revoked", "closed"]
+    "scenario",
+    [
+        "published",
+        "other_class",
+        "lecturers",
+        "superseded",
+        "revoked",
+        "closed",
+        "outsider",
+        "admin",
+        "role_mismatch",
+    ],
 )
 def test_scope_is_unchanged_with_context(world, retriever, scenario):  # noqa: F811
     db, users, classes, material = world
@@ -189,8 +248,14 @@ def test_scope_is_unchanged_with_context(world, retriever, scenario):  # noqa: F
         classes[0].status = "closed"
     db.flush()
     cls = DenseRetriever if retriever == "dense" else HybridRetriever
+    user = users[2] if scenario == "outsider" else users[3] if scenario == "admin" else users[0]
     result = cls(FakeEmbedder(), CTX).retrieve(
-        db, user=users[0], class_id=classes[0].id, query="needle", k=10
+        db,
+        user=user,
+        class_id=classes[0].id,
+        query="needle",
+        k=10,
+        asker_role="lecturer" if scenario == "role_mismatch" else None,
     )
     assert result.chunk_context and config_label(result) == f"{retriever}+ctx"
     assert [h.chunk_id for h in result.hits] == ([chunk.id] if scenario == "published" else [])
@@ -209,6 +274,23 @@ def test_context_flag_has_its_own_bm25_index(world):  # noqa: F811
     assert with_context.hits[0].bm25_score is not None
     keys = {key[2] for key in cache.entries if key[0] == classes[0].id}
     assert {"student", "student+ctx"} <= keys
+
+
+def test_lecturer_context_index_is_not_served_to_students(world):  # noqa: F811
+    db, users, classes, material = world
+    _, _, public = material()
+    _, _, private = material(visibility="lecturers")
+    public.text, public.section_path = "nội dung", "Chương chung"
+    private.text, private.section_path = "nội dung", "Chương needle"
+    db.flush()
+    retriever = HybridRetriever(FakeEmbedder(), CTX)
+    lecturer = retriever.retrieve(db, user=users[1], class_id=classes[0].id, query="needle", k=10)
+    assert private.id in {h.chunk_id for h in lecturer.hits}
+    student = retriever.retrieve(db, user=users[0], class_id=classes[0].id, query="needle", k=10)
+    assert private.id not in {h.chunk_id for h in student.hits}
+    assert all(h.bm25_score is None for h in student.hits)  # no lexical match from the path
+    keys = {key[2] for key in cache.entries if key[0] == classes[0].id}
+    assert {"lecturer+ctx", "student+ctx"} <= keys
 
 
 def test_missing_context_vector_falls_back_to_plain_embedding(world):  # noqa: F811
