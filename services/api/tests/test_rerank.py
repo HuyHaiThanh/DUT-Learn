@@ -288,6 +288,28 @@ def test_i2_with_reranker(world, retriever, scenario):  # noqa: F811
         assert result.top_score is None and not passes_evidence_gate(result, 0.0)
 
 
+@pytest.mark.parametrize("where", ["other_class", "lecturers"])
+def test_out_of_scope_preference_changes_nothing(world, where):  # noqa: F811
+    db, users, classes, material = world
+    _, _, first = material(score=0.9)
+    _, _, second = material(score=0.8)
+    first.text, second.text = "needle a", "needle b"
+    hidden, _, _ = (
+        material(classroom=classes[1])
+        if where == "other_class"
+        else material(visibility="lecturers")
+    )
+    db.flush()
+    retriever = RerankingRetriever(HybridRetriever(FakeEmbedder()), FakeReranker())
+    options = dict(user=users[0], class_id=classes[0].id, query="needle", k=10)
+    plain = retriever.retrieve(db, **options)
+    preferred = retriever.retrieve(db, **options, prefer_material_id=hidden.id, prefer_page_index=0)
+    assert [h.chunk_id for h in preferred.hits] == [h.chunk_id for h in plain.hits]
+    assert [h.rerank_score for h in preferred.hits] == [h.rerank_score for h in plain.hits]
+    assert hidden.id not in {h.material_id for h in preferred.hits}
+    assert preferred.top_score == plain.top_score
+
+
 def use(tutor, reranker, *, retriever="dense"):  # noqa: F811
     tutor.settings.retriever = retriever
     cls = DenseRetriever if retriever == "dense" else HybridRetriever

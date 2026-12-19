@@ -172,7 +172,18 @@ def test_backfill_refuses_when_stored_chunks_differ(outlined, material_db):  # n
 
 @pytest.mark.parametrize("retriever", ["dense", "hybrid"])
 @pytest.mark.parametrize(
-    "scenario", ["published", "other_class", "lecturers", "superseded", "revoked", "closed"]
+    "scenario",
+    [
+        "published",
+        "other_class",
+        "lecturers",
+        "superseded",
+        "revoked",
+        "closed",
+        "outsider",
+        "admin",
+        "role_mismatch",
+    ],
 )
 def test_scope_is_unchanged_with_context(world, retriever, scenario):  # noqa: F811
     db, users, classes, material = world
@@ -189,8 +200,14 @@ def test_scope_is_unchanged_with_context(world, retriever, scenario):  # noqa: F
         classes[0].status = "closed"
     db.flush()
     cls = DenseRetriever if retriever == "dense" else HybridRetriever
+    user = users[2] if scenario == "outsider" else users[3] if scenario == "admin" else users[0]
     result = cls(FakeEmbedder(), CTX).retrieve(
-        db, user=users[0], class_id=classes[0].id, query="needle", k=10
+        db,
+        user=user,
+        class_id=classes[0].id,
+        query="needle",
+        k=10,
+        asker_role="lecturer" if scenario == "role_mismatch" else None,
     )
     assert result.chunk_context and config_label(result) == f"{retriever}+ctx"
     assert [h.chunk_id for h in result.hits] == ([chunk.id] if scenario == "published" else [])
@@ -209,6 +226,23 @@ def test_context_flag_has_its_own_bm25_index(world):  # noqa: F811
     assert with_context.hits[0].bm25_score is not None
     keys = {key[2] for key in cache.entries if key[0] == classes[0].id}
     assert {"student", "student+ctx"} <= keys
+
+
+def test_lecturer_context_index_is_not_served_to_students(world):  # noqa: F811
+    db, users, classes, material = world
+    _, _, public = material()
+    _, _, private = material(visibility="lecturers")
+    public.text, public.section_path = "nội dung", "Chương chung"
+    private.text, private.section_path = "nội dung", "Chương needle"
+    db.flush()
+    retriever = HybridRetriever(FakeEmbedder(), CTX)
+    lecturer = retriever.retrieve(db, user=users[1], class_id=classes[0].id, query="needle", k=10)
+    assert private.id in {h.chunk_id for h in lecturer.hits}
+    student = retriever.retrieve(db, user=users[0], class_id=classes[0].id, query="needle", k=10)
+    assert private.id not in {h.chunk_id for h in student.hits}
+    assert all(h.bm25_score is None for h in student.hits)  # no lexical match from the path
+    keys = {key[2] for key in cache.entries if key[0] == classes[0].id}
+    assert {"lecturer+ctx", "student+ctx"} <= keys
 
 
 def test_missing_context_vector_falls_back_to_plain_embedding(world):  # noqa: F811

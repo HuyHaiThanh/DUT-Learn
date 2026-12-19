@@ -68,7 +68,8 @@ class CrossEncoderReranker:
                     )
                 return self._models[key]
         except Exception as exc:
-            logger.exception("Reranker model loading failed")
+            # Type only: library tracebacks could echo inputs.
+            logger.error("Reranker model loading failed: %s", type(exc).__name__)
             raise RerankerUnavailable from exc
 
     def score(self, query: str, passages: list[str]) -> list[float]:
@@ -86,8 +87,8 @@ class CrossEncoderReranker:
         except RerankerUnavailable:
             raise
         except Exception as exc:
-            # Never log the question or the passages.
-            logger.exception("Reranker execution failed")
+            # Never log the question or the passages, nor a traceback that could hold them.
+            logger.error("Reranker execution failed: %s", type(exc).__name__)
             raise RerankerUnavailable from exc
         if len(scores) != len(passages) or not all(math.isfinite(s) for s in scores):
             logger.error("Reranker returned %s scores for %s passages", len(scores), len(passages))
