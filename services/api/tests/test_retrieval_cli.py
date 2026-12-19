@@ -12,6 +12,7 @@ from app.rag.retriever import (
     Question,
     QuestionFile,
     RetrievalResult,
+    context_precision,
     page_metrics,
     run_questions,
 )
@@ -64,6 +65,17 @@ class StubRetriever:
         return next(self.results)
 
 
+def test_context_precision_weights_ranks_within_k():
+    # Pages are 1-based for accepted_pages, spans are 0-based page_index ranges.
+    assert context_precision([(9, 9), (0, 0), (9, 9)], [10]) == pytest.approx((1 + 2 / 3) / 2)
+    assert context_precision([(0, 0), (0, 0), (9, 9)], [10]) == pytest.approx(1 / 3)
+    assert context_precision([(0, 0)] * 5 + [(9, 9)], [10]) == 0.0
+    assert context_precision([(8, 9)], [10], k=1) == 1.0
+    assert context_precision([], [1]) == 0.0
+    with pytest.raises(ValueError):
+        context_precision([(0, 0)], [1], k=0)
+
+
 def test_pilot_dev_trace_sweep_no_content(tmp_path, capsys):
     questions = QuestionFile.model_validate(
         {
@@ -84,6 +96,7 @@ def test_pilot_dev_trace_sweep_no_content(tmp_path, capsys):
     )
     output = capsys.readouterr().out
     assert "Hit@5=1.0000" in output and "MRR@10=0.3333" in output
+    assert "CP@5=0.3333" in output
     assert "PRIVATE QUESTION" not in output
     negative_output = output.split("id=n1", 1)[1]
     assert "page=" not in negative_output and "PRIVATE CHUNK" not in negative_output

@@ -20,10 +20,19 @@ def test_empty_score_sweep():
 
 
 def test_paired_self_comparison():
-    rows = [{"id": "p", "rank": 5, "hit5": 1.0, "rr10": 0.2}]
+    rows = [{"id": "p", "rank": 5, "hit5": 1.0, "rr10": 0.2, "cp5": 0.2}]
     result = analyze.compare_rows(rows, {"p": rows[0]}, analyze.random.Random(42))
     assert result["hit5"]["diff_ci95"] == [0, 0]
     assert result["mrr10"]["diff"] == 0
+    assert result["cp5"]["diff"] == 0
+
+
+def test_cp5_is_rank_weighted():
+    def span(a):
+        return {"page_index": a, "page_index_end": a}
+
+    assert analyze.cp5([span(2), span(0), span(2)], [3]) == (1 + 2 / 3) / 2
+    assert analyze.cp5([span(0)] * 5 + [span(2)], [3]) == 0.0
 
 
 import hashlib  # noqa: E402
@@ -161,5 +170,14 @@ def test_compare_is_paired_and_checks_inputs(tmp_path, dataset, monkeypatch):
     assert exc.value.code == 2
     other_hash = write_run(tmp_path / "d", "1" * 64, GOOD)
     with pytest.raises(SystemExit) as exc:
-        run_cli(monkeypatch, "--questions", questions, "--run", run, "--compare", other_hash, "--relabel")
+        run_cli(
+            monkeypatch,
+            "--questions",
+            questions,
+            "--run",
+            run,
+            "--compare",
+            other_hash,
+            "--relabel",
+        )
     assert exc.value.code == 2
