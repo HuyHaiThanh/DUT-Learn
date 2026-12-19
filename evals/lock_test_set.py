@@ -87,10 +87,36 @@ def check_hints(data: dict, test_chapters: set[str]) -> list[str]:
     return problems
 
 
+def check_eg(data: dict, test_pages: set[int]) -> list[str]:
+    problems = []
+    items = data.get("e_g", [])
+    if not items:
+        problems.append("Bộ E-G: trống")
+    if len({item.get("id") for item in items}) != len(items):
+        problems.append("Bộ E-G: id trùng")
+    for item in items:
+        name = f"E-G {item.get('id')}"
+        if item.get("verified") is not True:
+            problems.append(f"{name}: chưa verified")
+        pages, points = item.get("accepted_pages") or [], item.get("key_points") or []
+        if item.get("answerable") is True:
+            if not pages or not points:
+                problems.append(f"{name}: câu trả lời được cần accepted_pages và key_points")
+            if any(p not in test_pages for p in pages):
+                problems.append(f"{name}: trang không thuộc chương test")
+        elif item.get("answerable") is False:
+            if pages or points:
+                problems.append(f"{name}: câu không trả lời được không có trang/key_points")
+        else:
+            problems.append(f"{name}: thiếu answerable")
+    return problems
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--questions", type=Path, default=TEST_DIR / "test_v1.json")
     parser.add_argument("--hints", type=Path, default=TEST_DIR / "hint_test_v1.json")
+    parser.add_argument("--eg", type=Path, default=TEST_DIR / "eg_test_v1.json")
     parser.add_argument("--dev", type=Path, default=ROOT / "data/evals/dev/dev_v0.json")
     parser.add_argument("--manifest", type=Path, default=ROOT / "evals/manifest.json")
     parser.add_argument("--lock", type=Path, default=LOCK)
@@ -102,8 +128,13 @@ def main(argv: list[str] | None = None) -> int:
     test_pages, test_chapters = split_pages(args.manifest, "test")
     questions = json.loads(args.questions.read_text(encoding="utf-8"))
     hints = json.loads(args.hints.read_text(encoding="utf-8"))
+    eg = json.loads(args.eg.read_text(encoding="utf-8"))
     dev = json.loads(args.dev.read_text(encoding="utf-8"))
-    problems = check_questions(questions, dev, test_pages) + check_hints(hints, test_chapters)
+    problems = (
+        check_questions(questions, dev, test_pages)
+        + check_hints(hints, test_chapters)
+        + check_eg(eg, test_pages)
+    )
     for problem in problems:
         print(problem, file=sys.stderr)
     if problems:
@@ -117,6 +148,12 @@ def main(argv: list[str] | None = None) -> int:
             "e_r": len(questions["e_r"]),
             "unanswerable": len(questions.get("unanswerable", [])),
             "author": dict(Counter(q["author"] for q in questions["e_r"])),
+        },
+        "eg": {
+            "file": args.eg.name,
+            "sha256": sha256(args.eg),
+            "answerable": sum(item["answerable"] for item in eg["e_g"]),
+            "unanswerable": sum(not item["answerable"] for item in eg["e_g"]),
         },
         "hints": {
             "file": args.hints.name,
