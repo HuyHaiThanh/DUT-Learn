@@ -103,4 +103,6 @@ def test_outline_title_spacing():
     assert _outline_title("Phần II.Ngôn ngữ  C") == "Phần II. Ngôn ngữ C"
     assert _outline_title("Chương 3.Con trỏ") == "Chương 3. Con trỏ"
     assert _outline_title("2.6.1. Mục tiêu") == "2.6.1. Mục tiêu"
+    assert _outline_title("Bài 1.1 Giới thiệu") == "Bài 1.1 Giới thiệu"
+    assert _outline_title("Mục 2.3.1") == "Mục 2.3.1"
     assert _outline_title("Mục tiêu.Bài tập") == "Mục tiêu.Bài tập"

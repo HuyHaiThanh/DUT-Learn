@@ -8,7 +8,8 @@ export function CitationButton({ citation, open }: { citation: Citation; open: (
 
 // Converted textbooks keep a placeholder where the original page had a picture or video. A source
 // card shows a plain excerpt, so name it; the reader keeps the text as is for exact offsets.
-const MEDIA_PLACEHOLDER = /\*{3}\s*SORRY, THIS MEDIA TYPE IS NOT SUPPORTED\.?\s*\*{3}/gi;
+// Excerpts are cut at 300 characters, so the placeholder may also end the text unfinished.
+const MEDIA_PLACEHOLDER = /\*{3}\s*SORRY\b[^*]*(?:\*{3}|$)/gi;
 export function readableExcerpt(text: string) {
   return text.replace(MEDIA_PLACEHOLDER, '[hình minh họa]');
 }
@@ -21,10 +22,14 @@ export function numberByAppearance(text: string, citations: Citation[]): Citatio
   const order: number[] = [];
   for (const part of text.split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/g)) {
     if (part.startsWith('`')) continue;
+    let lastCitationEnd = -1;
     for (const match of part.matchAll(/\[(\d+)\]/g)) {
       const ordinal = Number(match[1]);
-      if (/[A-Za-z_)]/.test(part[match.index - 1] ?? '')) continue; // a[1], f(x)[0]: array syntax, as in AnswerText
-      if (citations.some(c => c.ordinal === ordinal) && !order.includes(ordinal)) order.push(ordinal);
+      // Same rule as AnswerText: a[1], m[1][3], f(x)[0] are array syntax unless they continue a chain of chips.
+      if (/[A-Za-z_\])]/.test(part[match.index - 1] ?? '') && lastCitationEnd !== match.index) continue;
+      if (!citations.some(c => c.ordinal === ordinal)) continue;
+      lastCitationEnd = match.index + match[0].length;
+      if (!order.includes(ordinal)) order.push(ordinal);
     }
   }
   for (const c of [...citations].sort((a, b) => a.ordinal - b.ordinal)) if (!order.includes(c.ordinal)) order.push(c.ordinal);

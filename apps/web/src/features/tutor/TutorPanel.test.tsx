@@ -370,3 +370,13 @@ it('a source card names a media placeholder instead of showing it', async () => 
   expect(sources).toHaveTextContent('Kết quả: [hình minh họa] Giải thích.');
   expect(sources).not.toHaveTextContent('SORRY');
 });
+
+it('array syntax does not change the source numbers, and a cut-off placeholder is named too', async () => {
+  const second = { ...citation, id: 'cite2', ordinal: 2, page_index: 9, page_label: '10', excerpt: 'Mảng: ***SORRY, THIS MED' };
+  const third = { ...citation, id: 'cite3', ordinal: 3, page_index: 19, page_label: '20' };
+  setup({ ask: async () => response({ ...answer, answer: 'Phần tử m[1][3] là con trỏ [2]. Mảng [3][2].', citations: [second, third] }) });
+  await ready(); type(); submit();
+  const chips = await screen.findAllByRole('button', { name: /^Nguồn \d, trang/ });
+  expect(chips.slice(0, 3).map(chip => chip.textContent)).toEqual(['1 · tr.10Nguồn 1, trang 10', '2 · tr.20Nguồn 2, trang 20', '1 · tr.10Nguồn 1, trang 10']);
+  expect(screen.getByRole('list', { name: 'Nguồn trích dẫn' })).toHaveTextContent('Mảng: [hình minh họa]');
+});
