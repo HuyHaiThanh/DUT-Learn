@@ -1,4 +1,6 @@
 import os
+import sys
+import warnings
 from collections.abc import Iterator
 from uuid import uuid4
 
@@ -26,6 +28,14 @@ def test_engine() -> Iterator[Engine]:
     parsed = make_url(url)
     if not parsed.database or not parsed.database.endswith("_test"):
         pytest.fail("DUT_TEST_DATABASE_URL must target a database ending in _test")
+    if sys.platform == "win32" and parsed.host == "localhost":
+        # Measured 2026-12-20: each connection to "localhost" waited ~10 s on IPv6 before
+        # falling back to IPv4, turning a few-minute suite into 23 minutes.
+        warnings.warn(
+            "DUT_TEST_DATABASE_URL uses localhost; use 127.0.0.1 on Windows (IPv6 fallback "
+            "adds ~10 s per connection)",
+            stacklevel=1,
+        )
     schema = "test_" + uuid4().hex
     admin = create_engine(url, connect_args={"connect_timeout": 2})
     with admin.begin() as connection:
