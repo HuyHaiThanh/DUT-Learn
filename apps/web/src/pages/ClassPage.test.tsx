@@ -112,7 +112,10 @@ it.each([403, 404, 409, 422])('đổi tên giữ dữ liệu và lỗi %s tại 
 it.each([true, false])('công bố/ẩn=%s chỉ gửi khi xác nhận', async isPublished => {
   const lesson = { ...published, is_published: isPublished };
   const { mock } = setup({ lecturer: true, lessons: [lesson] });
-  fireEvent.click(await screen.findByRole('button', { name: `${isPublished ? 'Ẩn bài học' : 'Công bố bài học'}: ${lesson.title}` }));
+  const trigger = await screen.findByRole('button', { name: `${isPublished ? 'Ẩn bài học' : 'Công bố bài học'}: ${lesson.title}` });
+  // The label already names the action; aria-pressed made a published lesson read as "Ẩn, pressed".
+  expect(trigger).not.toHaveAttribute('aria-pressed');
+  fireEvent.click(trigger);
   expect(mock.mock.calls.some(([, init]) => init?.method)).toBe(false);
   await waitFor(() => expect(screen.getByRole('button', { name: 'Hủy' })).toHaveFocus());
   fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));

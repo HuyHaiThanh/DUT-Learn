@@ -47,6 +47,10 @@ Không dùng dữ liệu người thật. Học phần KTLT có sẵn sẽ đư�
    các phần còn lại. Chạy lại không nhân đôi dữ liệu và giữ mật khẩu tài khoản đã có.
    Khi xử lý PDF thất bại, kiểm tra học liệu rồi chạy lại cùng lệnh.
    Tóm tắt cuối lệnh có email, mã lớp, liên kết `/lop/<class_id>` và số lượng dữ liệu.
+   Bài 1 (bài đang mở để nộp trực tiếp) có hạn 14 ngày sau lần chạy seed; chạy lại seed khi hạn còn
+   dưới 2 ngày sẽ dời hạn, để bài không hiện "Đã quá hạn" trong buổi demo.
+   Thu hồi không hoàn tác được. Sau khi diễn tập bước thu hồi giáo trình, chạy lại đúng lệnh seed
+   có `--pdf`: seed tải giáo trình lên thành phiên bản mới và công bố (khoảng 25 s với GPU).
 
 3. Khởi động API và web trong hai cửa sổ, cùng cấu hình DB ở bước 1:
 

@@ -53,6 +53,7 @@ it('thu hồi chỉ gửi sau xác nhận, thông báo hậu quả và focus H�
   const { mock } = setup([material('published')]);
   fireEvent.click(await screen.findByRole('button', { name: 'Thu hồi: Tài liệu published, phiên bản 1' }));
   expect(screen.getByRole('dialog')).toHaveTextContent('sinh viên sẽ không đọc/trích dẫn được nữa');
+  expect(screen.getByRole('dialog')).toHaveTextContent('Không hoàn tác được: muốn dùng lại phải tải lên phiên bản mới.');
   expect(mock.mock.calls.some(([, init]) => init?.method)).toBe(false);
   await waitFor(() => expect(screen.getByRole('button', { name: 'Hủy' })).toHaveFocus());
   fireEvent.click(screen.getByRole('button', { name: 'Hủy' }));

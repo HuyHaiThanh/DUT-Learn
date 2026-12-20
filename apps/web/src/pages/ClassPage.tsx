@@ -51,7 +51,7 @@ function PublishDialog({ classId, lesson, disabled }: { classId: string; lesson:
   });
   return <Dialog title={label} description={`${label} “${lesson.title}”? ${lesson.is_published ? 'Sinh viên sẽ không còn thấy bài học này.' : 'Sinh viên trong lớp sẽ thấy bài học này.'}`} open={open} pending={mutation.isPending} focusCancel
     onOpenChange={next => { setOpen(next); if (next) mutation.reset(); }}
-    trigger={<Button variant="outline" disabled={disabled} aria-label={`${label}: ${lesson.title}`} aria-pressed={lesson.is_published}>{lesson.is_published ? 'Ẩn' : 'Công bố'}</Button>}>
+    trigger={<Button variant="outline" disabled={disabled} aria-label={`${label}: ${lesson.title}`}>{lesson.is_published ? 'Ẩn' : 'Công bố'}</Button>}>
     <div className="admin-form"><LessonError error={mutation.error} /><Button disabled={mutation.isPending} onClick={() => { if (!mutation.isPending) mutation.mutate(); }}>{mutation.isPending ? 'Đang lưu…' : 'Xác nhận'}</Button></div>
   </Dialog>;
 }
