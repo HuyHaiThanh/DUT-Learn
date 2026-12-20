@@ -317,6 +317,13 @@ uv run python -m app.rag.retriever --class-id <UUID> --user-email <EMAIL> --ques
 - Sửa: số nguồn trong câu chữ ("nguồn số 2") theo nhãn hiển thị; hạn Bài 1 của seed theo ngày chạy seed; seed lại sau khi thu hồi tải phiên bản mới (kiểm thật: v1 `revoked`, v2 `published`, 23 s); hộp thoại thu hồi nói rõ không hoàn tác; bỏ `aria-pressed` sai nghĩa; cảnh báo khi URL CSDL test dùng `localhost` trên Windows (đo: 10 s mỗi kết nối, `127.0.0.1` 0,01 s).
 - `check.ps1` trên `main` sau merge: pytest 1395 passed, 3 skipped; evals 122; Vitest 462; build đạt. E2E 22/22 (nhánh RV84), Docker dừng sạch.
 
+### Nghiệm thu RV85 — khóa tập test cho bộ chạy E-R (20/12/2026)
+
+- `python -m app.rag.retriever --questions <tệp trong data/evals/test/>` dừng khi chưa có `evals/test_lock.json`, mã băm lệch hoặc tệp khóa hỏng (kiểm thật trên `test_v0_draft.json`: "Tập test chưa khóa"). Trước đây chỉ `run_eg.py`/`run_hint.py` có khóa này.
+- Review quyền phát hiện bản đầu tính đường dẫn khóa lúc nạp mô-đun (`parents[4]`), làm image API (`/app/app/rag/retriever.py`) không khởi động được. Sửa: tính lười, trả `None` khi không có bản checkout; kiểm bằng `docker run ... python -c "import app.main"` trên image dựng lại.
+- `evals/er/analyze.py compare` thêm kiểm định McNemar chính xác cho Hit@5 ghép cặp (dùng chung `evals/eg/eg_stats.py`).
+- Test: `tests/test_retrieval_cli.py` 12 passed; `check.ps1` trên nhánh: pytest 1398 passed, 3 skipped; evals 123; Vitest 462; build đạt.
+
 ### Phân tích E-R và định nghĩa chỉ số (RV13)
 
 Tại `services/api` (cần `PYTHONPATH=.` để script nạp `app`):
