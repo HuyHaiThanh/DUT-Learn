@@ -15,6 +15,8 @@ dependencies = [
     "python-multipart>=0.0.20,<1",
     "pymupdf>=1.24,<2",
     "sentence-transformers>=3,<6",
+    # Direct only so tool.uv.sources can pick the CUDA build on the Windows dev/demo box.
+    "torch>=2.6,<2.16",  # same version on Windows (CUDA) and Linux
 ]
 
 [dependency-groups]
@@ -24,6 +26,15 @@ dev = [
     "mypy>=1.15,<2",
     "pytest-cov>=6,<8",
 ]
+
+# Windows: CUDA 13.2 build (GPU reranker, RG2). Linux (Docker): PyPI as before.
+[tool.uv.sources]
+torch = [{ index = "pytorch-cu132", marker = "sys_platform == 'win32'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cu132"
+url = "https://download.pytorch.org/whl/cu132"
+explicit = true
 
 [tool.ruff]
 target-version = "py311"

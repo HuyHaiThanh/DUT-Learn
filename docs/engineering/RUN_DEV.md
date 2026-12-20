@@ -267,7 +267,7 @@ uv run python -m app.rag.retriever --class-id <UUID> --user-email <EMAIL> --ques
 
 - `uv run pytest` trên PostgreSQL 16 + pgvector (nhánh RG2): 1390 passed, 3 skipped; evals 122 passed; web lint, typecheck, 461 test: đạt. ruff, format, mypy (79 file): đạt. Test quyền I2 cho `RerankingRetriever`: 9 kịch bản × dense/hybrid, ưu tiên tài liệu ngoài phạm vi, thu hồi giữa lúc chấm → 409, 503 không lưu tin nhắn.
 - Trọng số `BAAI/bge-reranker-v2-m3` (Apache-2.0): `model.safetensors` 2 271 071 852 byte, sha256 `d9e3e081…5286`, đặt trong `HF_HOME`, không commit.
-- **Chỉ đo trên CPU**: môi trường `uv` dùng torch bản CPU (`2.15.0+cpu`), nên `CrossEncoderReranker` chạy trên CPU dù máy có GPU. Máy đo: Intel i5-12400F (12 luồng). Chưa đo GPU và VRAM.
+- **Đo CPU** (trước RG2b, khi môi trường `uv` còn torch bản CPU `2.15.0+cpu`): Intel i5-12400F (12 luồng).
 - Độ trễ bước xếp hạng lại (ms, 44 câu, bỏ câu đầu vì nạp mô hình):
 
 | Cấu hình | Ứng viên | max_length | Câu đầu (nạp mô hình) | p50 | p95 |
@@ -278,7 +278,19 @@ uv run python -m app.rag.retriever --class-id <UUID> --user-email <EMAIL> --ques
 | hybrid+rerank | 10 | 1024 | 8 191 | 5 448 | 5 812 |
 | hybrid+rerank | 10 | 512 | 8 430 | 5 471 | 5 934 |
 
-  Mục tiêu CPU p95 ≤ 1,5 s **không đạt** kể cả với 10 ứng viên; `max_length` 512 không nhanh hơn vì các đoạn đã ngắn hơn 512 token. Kết luận theo brief: chỉ bật reranker khi có GPU (cài torch bản CUDA); mặc định giữ `DUT_RERANKER=none`. Đo GPU (mục tiêu p95 ≤ 0,5 s) và VRAM khi chạy cùng Qwen còn để lại.
+  Mục tiêu CPU p95 ≤ 1,5 s **không đạt** kể cả với 10 ứng viên; `max_length` 512 không nhanh hơn vì các đoạn đã ngắn hơn 512 token. Kết luận theo brief: chỉ bật reranker khi có GPU (cài torch bản CUDA); mặc định giữ `DUT_RERANKER=none`. Số đo GPU ở mục dưới.
+- **Đo GPU (RG2b, cùng ngày)**: `pyproject.toml` lấy torch `2.15.0+cu132` trên Windows (`uv sync`, `torch.cuda.is_available()` = True, RTX 3060 12 GB). Qwen nạp sẵn (keep_alive 60 phút) trong lúc đo. Độ trễ bước xếp hạng lại (ms, bỏ câu đầu):
+
+| Cấu hình | Ứng viên | Câu đầu (nạp mô hình) | p50 | p95 |
+| --- | ---: | ---: | ---: | ---: |
+| hybrid+rerank | 20 | 8 262 | 555 | 652 |
+| hybrid+ctx+rerank | 20 | 4 002 | 607 | 719 |
+| dense+rerank | 20 | 3 987 | 598 | 710 |
+| hybrid+rerank | 10 | 3 877 | 327 | 345 |
+
+  20 ứng viên vượt mục tiêu GPU p95 ≤ 0,5 s; 10 ứng viên đạt và chất lượng dev ngang 20 (dưới) → mặc định `DUT_RERANK_CANDIDATES=10`. VRAM: 1 296 MiB nền, 5 944 MiB khi Qwen nạp, cao nhất 9 167 MiB khi Qwen và reranker cùng nạp (12 288 MiB). Chỉ số E-R trên GPU trùng với lượt CPU đến 4 chữ số (lượt `20261220-RG2-*-gpu-dev`).
+- Image Docker: `Dockerfile` bỏ dòng torch của Windows khi đọc phiên bản đã khóa; build lại và kiểm torch trong container là bản CPU.
+
 - E-R dev (`dev_v0.json`, 36/9 câu, k = 10). **Số sơ bộ**: bộ dev chưa xác minh hết.
 
 | Cấu hình | Hit@5 | MRR@10 | CP@5 | MRR@10 đã xác minh | CP@5 đã xác minh | AUROC cổng (36/9) | AUROC cosine cùng đoạn | Từ chối đúng / sai ở ngưỡng chọn |
