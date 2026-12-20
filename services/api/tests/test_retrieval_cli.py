@@ -236,3 +236,22 @@ def test_git_metadata_uses_module_checkout(monkeypatch):
 
     monkeypatch.setattr(retriever.subprocess, "check_output", missing)
     assert retriever.git_metadata() == (None, None)
+
+
+def test_test_questions_need_the_lock(tmp_path):
+    """RV85: E-R on the test split refuses to run before the hash is locked, like E-G and hints."""
+    data_dir = tmp_path / "data"
+    test_file = data_dir / "evals/test/test_v1.json"
+    dev_file = data_dir / "evals/dev/dev_v1.json"
+    for path in (test_file, dev_file):
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b'{"e_r": []}')
+    lock = tmp_path / "test_lock.json"
+    payload = test_file.read_bytes()
+    assert module.locked_split_error(dev_file, payload, data_dir, lock) is None
+    assert "chưa khóa" in module.locked_split_error(test_file, payload, data_dir, lock)
+    lock.write_text(json.dumps({"questions": {"sha256": "0" * 64}}), encoding="utf-8")
+    assert "khác bản đã khóa" in module.locked_split_error(test_file, payload, data_dir, lock)
+    digest = __import__("hashlib").sha256(payload).hexdigest()
+    lock.write_text(json.dumps({"questions": {"sha256": digest}}), encoding="utf-8")
+    assert module.locked_split_error(test_file, payload, data_dir, lock) is None

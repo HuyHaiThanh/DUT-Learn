@@ -672,6 +672,24 @@ def run_questions(
             )
 
 
+# Repository root when run from a checkout (services/api/app/rag/retriever.py).
+TEST_LOCK = Path(__file__).resolve().parents[4] / "evals/test_lock.json"
+
+
+def locked_split_error(
+    path: Path, payload: bytes, data_dir: Path, lock: Path = TEST_LOCK
+) -> str | None:
+    """Test questions run only once their hash is locked (T18), as run_eg.py and run_hint.py do."""
+    if not path.resolve().is_relative_to((data_dir / "evals/test").resolve()):
+        return None
+    if not lock.exists():
+        return "Tập test chưa khóa: chạy evals/lock_test_set.py --write trước."
+    expected = json.loads(lock.read_text(encoding="utf-8"))["questions"]["sha256"]
+    if hashlib.sha256(payload).hexdigest() != expected:
+        return "File câu hỏi test khác bản đã khóa trong evals/test_lock.json."
+    return None
+
+
 def main() -> None:
     # Windows redirected streams can default to cp1252, which cannot print Vietnamese.
     for stream in (sys.stdout, sys.stderr):
@@ -707,6 +725,8 @@ def main() -> None:
             payload = args.questions.read_bytes()
             questions = QuestionFile.model_validate_json(payload)
             dataset_hash = hashlib.sha256(payload).hexdigest()
+            if problem := locked_split_error(args.questions, payload, get_settings().data_dir):
+                parser.error(problem)
             if any(p < 1 for q in questions.e_r for p in q.accepted_pages):
                 parser.error("accepted_pages phải là trang PDF 1-based.")
         except (OSError, ValidationError) as exc:
