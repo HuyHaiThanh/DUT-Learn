@@ -306,6 +306,11 @@ uv run python -m app.rag.retriever --class-id <UUID> --user-email <EMAIL> --ques
 - Cổng theo điểm xếp hạng lại tách câu không trả lời được tốt hơn cosine (AUROC 0,920 so với 0,858–0,861 trên cùng lượt) và không bị tiêu đề `+ctx` làm kém đi như cổng cosine. Ngưỡng `DUT_MIN_SCORE_RERANK` chọn ở T14c theo quy tắc chung, chưa khóa.
 - Gọi thật `/api/tutor/ask` (trong tiến trình, vai sv2, Qwen `qwen2.5:7b-instruct`, `hybrid+ctx+rerank`, 10 ứng viên, CPU; 4 câu dev): 3 `ok` có trích dẫn, 1 `insufficient_evidence`, 0 lỗi; cả 3 trích dẫn mở được qua `/api/citations/{id}/open` (200). Độ trễ toàn lượt 32 s (lần đầu, nạp mô hình) rồi 5,8–8,2 s.
 
+### Nghiệm thu RV83 — dấu tự báo thiếu căn cứ ở cuối câu trả lời (20/12/2026)
+
+- Phát hiện khi chạy E-G dev (hybrid, Qwen): câu R13 trả `ok`, không trích dẫn, cuối câu có `KHONG_DU_CAN_CU` hiện cho sinh viên. Sửa: dấu ở bất kỳ đâu luôn bị xóa; không còn citation hợp lệ thì trả `insufficient_evidence` (cả `answer` và `hint`).
+- Test mới trong `tests/test_tutor.py` (đỏ trước khi sửa: 3/4 ca); `uv run pytest`: 1394 passed, 3 skipped; ruff, format, mypy: đạt.
+
 ### Phân tích E-R và định nghĩa chỉ số (RV13)
 
 Tại `services/api` (cần `PYTHONPATH=.` để script nạp `app`):

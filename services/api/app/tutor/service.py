@@ -24,7 +24,7 @@ from app.rag.scope import versions_still_valid
 from app.rag.threshold import gate_score, gate_threshold, passes_evidence_gate
 from app.tutor.budget import fit_prompt
 from app.tutor.citations import LIMITATION, parse_citations
-from app.tutor.hint_guard import enforce_hint
+from app.tutor.hint_guard import SENTINEL, enforce_hint
 from app.tutor.models import ChatMessage, ChatSession, Citation
 from app.tutor.prompt import PROMPT_VERSION_ANSWER, PROMPT_VERSION_HINT
 from app.tutor.schemas import (
@@ -215,6 +215,13 @@ def ask(
                 used = [h for h in retrieval.hits if h.used_in_prompt]
                 if not result.text.lstrip().startswith("KHONG_DU_CAN_CU"):
                     generated = result.text
+                    # The model sometimes answers and then appends the sentinel; never
+                    # show it, and treat the reply as a refusal unless it cites a source.
+                    self_refused = SENTINEL.search(generated) is not None
+                    if self_refused:
+                        generated = "\n".join(
+                            SENTINEL.sub("", line).rstrip() for line in generated.splitlines()
+                        ).strip()
                     if data.mode == "hint":
                         guarded = enforce_hint(generated)
                         generated = guarded.text
@@ -225,9 +232,12 @@ def ask(
                                 guarded.actions,
                             )
                     answer, ordinals = parse_citations(generated, len(used))
-                    status = "ok"
-                    if not ordinals:
-                        limitation = LIMITATION
+                    if self_refused and not ordinals:
+                        answer, ordinals = INSUFFICIENT, []
+                    else:
+                        status = "ok"
+                        if not ordinals:
+                            limitation = LIMITATION
                 lock_answer_sources(db, user, data.class_id, asker_role, source_version_ids)
         except (APIError, LLMError) as exc:
             error = exc
