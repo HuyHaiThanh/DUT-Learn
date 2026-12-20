@@ -45,11 +45,24 @@ export function numberByAppearance(text: string, citations: Citation[]): Citatio
   return citations.map(c => ({ ...c, label: order.indexOf(c.ordinal) + 1 })).sort((a, b) => a.label - b.label);
 }
 
+/**
+ * The model sometimes names a source in prose ("trong nguồn số 2") as well as with a marker.
+ * Prose keeps the prompt number, so rewrite it to the label the chips show; a number that is not
+ * one of the cited sources stays as written.
+ */
+export function relabelProse(text: string, citations: Citation[]): string {
+  return text.replace(/\b([Nn]guồn)(\s+(?:số\s+)?)(\d+)\b/g, (whole, word: string, gap: string, digits: string) => {
+    const citation = citations.find(c => c.ordinal === Number(digits));
+    return citation?.label ? `${word}${gap}${citation.label}` : whole;
+  });
+}
+
 /** Only parse citation markers outside fenced and inline code; React escapes all text. */
 export function AnswerText({ text, citations, open }: { text: string; citations: Citation[]; open: (citation: Citation) => void }) {
   function inline(value: string): ReactNode[] {
     return value.split(/(`[^`\n]*`)/g).map((part, i) => {
       if (part.startsWith('`')) return <code key={i}>{part.slice(1, -1)}</code>;
+      part = relabelProse(part, citations);
       const nodes: ReactNode[] = [];
       let cursor = 0;
       let lastCitationEnd = -1;

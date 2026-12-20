@@ -1,5 +1,6 @@
 import sys
 from collections import Counter
+from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
 from unittest.mock import Mock
 from uuid import uuid4
@@ -146,7 +147,11 @@ def test_demo_repeatable_states_and_permissions(test_engine, db_client, demo_pas
         ]
         first, second, draft = [items[title] for title in demo_seed.TITLES]
         assert first.due_at.isoformat() == "2026-11-20T16:59:00+00:00"
-        assert second.due_at.isoformat() == "2026-11-30T16:59:00+00:00"
+        # The open assignment is due OPEN_DUE_DAYS after the seed run, at 23:59 Vietnam time.
+        due_vn = second.due_at.astimezone(timezone(timedelta(hours=7)))
+        today_vn = datetime.now(timezone(timedelta(hours=7))).date()
+        assert (due_vn.hour, due_vn.minute) == (23, 59)
+        assert due_vn.date() == today_vn + timedelta(days=demo_seed.OPEN_DUE_DAYS)
         assert second.criteria == demo_seed.CRITERIA
         submissions = list(
             db.scalars(
@@ -388,3 +393,22 @@ def test_reseed_publishes_lessons_left_draft_by_interrupted_run(test_engine, dem
         assert {title: lessons[title].is_published for title in demo_seed.LESSONS} == {
             title: index < 2 for index, title in enumerate(demo_seed.LESSONS)
         }
+
+
+def test_reseed_reopens_open_assignment_that_went_overdue(test_engine, demo_password):
+    """RV84: a demo DB seeded weeks ago must not show the live assignment as overdue."""
+    with Session(test_engine) as db:
+        class_id = demo_seed.seed(db)
+        items = {
+            item.title: item
+            for item in db.scalars(select(Assignment).where(Assignment.class_id == class_id))
+        }
+        past, live = items[demo_seed.TITLES[0]], items[demo_seed.TITLES[1]]
+        live.due_at = datetime(2026, 11, 30, 16, 59, tzinfo=UTC)
+        db.commit()
+        demo_seed.seed(db)
+        db.expire_all()
+        assert live.due_at > datetime.now(UTC) + timedelta(days=7)
+        assert live.status == "published"
+        # The closed past assignment keeps its date.
+        assert past.due_at.isoformat() == "2026-11-20T16:59:00+00:00"

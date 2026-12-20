@@ -369,6 +369,16 @@ it('numbers sources in the order the answer cites them, not by retrieval rank', 
   expect(sources.map(item => item.querySelector('p')?.textContent)).toEqual(['Tham trị.', 'Con trỏ.']);
 });
 
+it('a source named in prose gets the same number as its chip', async () => {
+  const second = { ...citation, id: 'cite2', ordinal: 2, page_index: 109, page_label: '110', excerpt: 'Giai thừa.' };
+  setup({ ask: async () => response({ ...answer, answer: 'Xem ví dụ trong nguồn số 2 chưa? [2] Nguồn 2 có hàm `nguồn 2`. Nguồn 7 không có.', citations: [citation, second] }) });
+  await ready(); type(); submit();
+  const article = (await screen.findAllByRole('button', { name: /^Nguồn 1, trang 110/ }))[0].closest('article');
+  expect(article).toHaveTextContent('trong nguồn số 1 chưa?');
+  expect(article).toHaveTextContent('Nguồn 1 có hàm nguồn 2.');
+  expect(article).toHaveTextContent('Nguồn 7 không có.');
+});
+
 it('a source card names a media placeholder instead of showing it', async () => {
   setup({ ask: async () => response({ ...answer, citations: [{ ...citation, excerpt: 'Kết quả: ***SORRY, THIS MEDIA TYPE IS NOT SUPPORTED.*** Giải thích.' }] }) });
   await ready(); type(); submit();

@@ -53,6 +53,8 @@ TITLES = [
     "Bài 1: Hàm đệ quy tính giai thừa",
     "Bài 2: Con trỏ và mảng",
 ]
+# Days from the seed run to the deadline of the open assignment (Bài 1).
+OPEN_DUE_DAYS = 14
 CRITERIA = "Đúng phần dừng (4đ); đúng phần đệ quy (4đ); giải thích rõ (2đ)."
 SIMPLE_C = "```c\nint binhphuong(int n) { return n * n; }\n```"
 FACTORIAL_C = (
@@ -229,6 +231,12 @@ def seed_assignments(
     lessons: list[Lesson],
     users: dict[str, User],
 ) -> None:
+    # Bài 1 is the open assignment students submit live, so its deadline follows the day the
+    # demo is seeded; a fixed date made it show "Đã quá hạn" in any demo after that day.
+    vn = timezone(timedelta(hours=7))
+    open_due = datetime.now(vn).replace(hour=23, minute=59, second=0, microsecond=0) + timedelta(
+        days=OPEN_DUE_DAYS
+    )
     for index, title in enumerate(TITLES):
         item = db.scalar(
             select(Assignment).where(
@@ -250,15 +258,10 @@ def seed_assignments(
                         "Dữ liệu minh họa. Dùng con trỏ duyệt mảng số nguyên.",
                     ][index],
                     criteria=CRITERIA if index == 1 else "Đúng kết quả; giải thích rõ.",
-                    due_at=datetime(
-                        2026,
-                        11,
-                        20 if index == 0 else 30,
-                        23,
-                        59,
-                        tzinfo=timezone(timedelta(hours=7)),
-                    )
-                    if index < 2
+                    due_at=datetime(2026, 11, 20, 23, 59, tzinfo=vn)
+                    if index == 0
+                    else open_due
+                    if index == 1
                     else None,
                     lesson_id=lessons[0 if index < 2 else 1].id,
                 ),
@@ -271,6 +274,11 @@ def seed_assignments(
             assignments.update_assignment(
                 db, lecturer, item.id, AssignmentUpdate(status="published")
             )
+        # A rerun on an older demo DB reopens the window instead of leaving Bài 1 overdue.
+        if index == 1 and (
+            item.due_at is None or item.due_at < datetime.now(vn) + timedelta(days=2)
+        ):
+            assignments.update_assignment(db, lecturer, item.id, AssignmentUpdate(due_at=open_due))
         for account, score in [
             ("sv.thao", "8.0" if index == 0 else "9.0"),
             ("sv.duc", "7.5" if index == 0 else "7.0"),
