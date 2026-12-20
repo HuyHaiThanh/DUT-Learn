@@ -672,19 +672,39 @@ def run_questions(
             )
 
 
-# Repository root when run from a checkout (services/api/app/rag/retriever.py).
-TEST_LOCK = Path(__file__).resolve().parents[4] / "evals/test_lock.json"
+def checkout_root(file: Path = Path(__file__)) -> Path | None:
+    """Repository root when run from a checkout (services/api/app/rag/retriever.py).
+
+    The API image copies only app/ (/app/app/rag/retriever.py), so this must not fail on import.
+    """
+    parents = file.resolve().parents
+    return parents[4] if len(parents) > 4 else None
+
+
+def split_test_dirs(data_dir: Path) -> list[Path]:
+    """Where test questions live: DUT_DATA_DIR (relative paths count from services/api, as in
+    RUN_DEV, not from the current directory) and the checkout's data/, used by lock_test_set.py."""
+    api_dir = Path(__file__).resolve().parents[2]
+    dirs = [(data_dir if data_dir.is_absolute() else api_dir / data_dir) / "evals/test"]
+    if (root := checkout_root()) is not None:
+        dirs.append(root / "data/evals/test")
+    return [d.resolve() for d in dirs]
 
 
 def locked_split_error(
-    path: Path, payload: bytes, data_dir: Path, lock: Path = TEST_LOCK
+    path: Path, payload: bytes, data_dir: Path, lock: Path | None = None
 ) -> str | None:
     """Test questions run only once their hash is locked (T18), as run_eg.py and run_hint.py do."""
-    if not path.resolve().is_relative_to((data_dir / "evals/test").resolve()):
+    if not any(path.resolve().is_relative_to(d) for d in split_test_dirs(data_dir)):
         return None
-    if not lock.exists():
+    if lock is None and (root := checkout_root()) is not None:
+        lock = root / "evals/test_lock.json"
+    if lock is None or not lock.exists():
         return "Tập test chưa khóa: chạy evals/lock_test_set.py --write trước."
-    expected = json.loads(lock.read_text(encoding="utf-8"))["questions"]["sha256"]
+    try:
+        expected = json.loads(lock.read_text(encoding="utf-8"))["questions"]["sha256"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return "evals/test_lock.json không đọc được: khóa lại bằng evals/lock_test_set.py --write."
     if hashlib.sha256(payload).hexdigest() != expected:
         return "File câu hỏi test khác bản đã khóa trong evals/test_lock.json."
     return None

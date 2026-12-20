@@ -160,7 +160,13 @@ def test_compare_is_paired_and_checks_inputs(tmp_path, dataset, monkeypatch):
     run_cli(monkeypatch, "--questions", questions, "--run", run, "--compare", worse)
     comparison = json.loads((run / "compare.json").read_text("utf-8"))["all"]
     assert comparison["n"] == 2 and comparison["wins"] == 1 and comparison["ties"] == 1
-    assert comparison["hit5"] == {"a": 1.0, "b": 0.5, "diff": 0.5, "diff_ci95": [0.0, 1.0]}
+    assert comparison["hit5"] == {
+        "a": 1.0,
+        "b": 0.5,
+        "diff": 0.5,
+        "diff_ci95": [0.0, 1.0],
+        "mcnemar": {"only_a": 1, "only_b": 0, "discordant": 1, "p_value": 1.0},
+    }
     run_cli(monkeypatch, "--questions", questions, "--run", run, "--compare", run)
     self_cmp = json.loads((run / "compare.json").read_text("utf-8"))["all"]
     assert self_cmp["mrr10"]["diff"] == 0 and self_cmp["mrr10"]["diff_ci95"] == [0, 0]
@@ -210,3 +216,16 @@ def test_miss_layer_blames_rerank_only_with_candidate_evidence():
     assert analyze.miss_layer(7, 3) == "rerank"
     assert analyze.miss_layer(7, 6) == "rank"
     assert analyze.miss_layer(7, None) == "rank"
+
+
+def test_compare_reports_exact_mcnemar_on_hit5():
+    """RV85: plan K7 makes exact McNemar on Hit@5 the main paired test."""
+    def row(i, hit):
+        return {"id": f"q{i}", "rank": 1 if hit else None, "hit5": float(hit), "rr10": 0, "cp5": 0}
+
+    a = [row(i, i < 6) for i in range(8)]
+    b = {f"q{i}": row(i, i in (0, 7)) for i in range(8)}
+    test = analyze.compare_rows(a, b, analyze.random.Random(42))["hit5"]["mcnemar"]
+    # q1..q5 only in a, q7 only in b: 6 discordant, p = 2 * P(X <= 1 | n=6) = 2 * 7/64.
+    assert (test["only_a"], test["only_b"], test["discordant"]) == (5, 1, 6)
+    assert test["p_value"] == round(14 / 64, 6)
