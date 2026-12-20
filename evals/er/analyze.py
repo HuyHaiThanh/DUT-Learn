@@ -1,7 +1,7 @@
 """Summarise an E-R retrieval run: chunk-rank Hit@5/MRR@10 by slice (RV13 definition,
 shared with app.rag.retriever), rank-weighted context precision CP@5 (RG3), question-level
 bootstrap CI, first-failing-layer labels for misses, threshold sweeps on all / verified questions, and an optional paired
-comparison with another run of the same questions.
+comparison with another run of the same questions (bootstrap per metric, exact McNemar on Hit@5).
 
 Run from services/api with PYTHONPATH=. (needs app.rag):
   uv run python ../../evals/er/analyze.py --questions <dev.json> --run <evals/runs/ID>
@@ -21,6 +21,10 @@ from pathlib import Path
 
 from app.rag.retriever import context_precision, first_relevant_rank
 from app.rag.threshold import sweep_thresholds
+
+# Same exact McNemar as E-G (plan K7: the main paired test on binary outcomes).
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "eg"))
+from eg_stats import mcnemar_exact  # noqa: E402
 
 BOOTSTRAP = 10_000
 SEED = 42
@@ -144,6 +148,9 @@ def compare_rows(rows, other, rng):
             "diff": round(sum(diffs) / len(diffs), 4) if diffs else None,
             "diff_ci95": ci(diffs, rng),
         }
+    output["hit5"]["mcnemar"] = mcnemar_exact(
+        [bool(r["hit5"]) for r in rows], [bool(other[r["id"]]["hit5"]) for r in rows]
+    )
     for name in ("wins", "losses", "ties"):
         output[name] = 0
     for row in rows:

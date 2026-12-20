@@ -236,3 +236,47 @@ def test_git_metadata_uses_module_checkout(monkeypatch):
 
     monkeypatch.setattr(retriever.subprocess, "check_output", missing)
     assert retriever.git_metadata() == (None, None)
+
+
+def test_test_questions_need_the_lock(tmp_path):
+    """RV85: E-R on the test split refuses to run before the hash is locked, like E-G and hints."""
+    data_dir = tmp_path / "data"
+    test_file = data_dir / "evals/test/test_v1.json"
+    dev_file = data_dir / "evals/dev/dev_v1.json"
+    for path in (test_file, dev_file):
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b'{"e_r": []}')
+    lock = tmp_path / "test_lock.json"
+    payload = test_file.read_bytes()
+    assert module.locked_split_error(dev_file, payload, data_dir, lock) is None
+    assert "chưa khóa" in module.locked_split_error(test_file, payload, data_dir, lock)
+    lock.write_text(json.dumps({"questions": {"sha256": "0" * 64}}), encoding="utf-8")
+    assert "khác bản đã khóa" in module.locked_split_error(test_file, payload, data_dir, lock)
+    digest = __import__("hashlib").sha256(payload).hexdigest()
+    lock.write_text(json.dumps({"questions": {"sha256": digest}}), encoding="utf-8")
+    assert module.locked_split_error(test_file, payload, data_dir, lock) is None
+
+
+def test_lock_check_survives_the_api_image_layout():
+    """RV85 review: the image has /app/app/rag/retriever.py; resolving the repo root must not
+    raise on import (it would take the whole API down)."""
+    assert module.checkout_root(module.Path("/app/app/rag/retriever.py")) is None
+    assert module.checkout_root(module.Path("/r/services/api/app/rag/retriever.py")) is not None
+
+
+def test_checkout_test_dir_is_guarded_whatever_data_dir_says(tmp_path, monkeypatch):
+    """RV85 review: a run from another directory or with DUT_DATA_DIR elsewhere still sees the
+    checkout's data/evals/test (where lock_test_set.py looks)."""
+    root = tmp_path / "repo"
+    test_file = root / "data/evals/test/test_v1.json"
+    test_file.parent.mkdir(parents=True)
+    test_file.write_bytes(b'{"e_r": []}')
+    monkeypatch.setattr(module, "checkout_root", lambda file=None: root)
+    monkeypatch.chdir(tmp_path)
+    other_data = tmp_path / "restore-data"
+    payload = test_file.read_bytes()
+    assert "chưa khóa" in module.locked_split_error(test_file, payload, other_data)
+    lock = root / "evals/test_lock.json"
+    lock.parent.mkdir()
+    lock.write_text("{not json", encoding="utf-8")
+    assert "không đọc được" in module.locked_split_error(test_file, payload, other_data)
