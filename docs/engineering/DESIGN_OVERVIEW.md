@@ -44,6 +44,9 @@ sequenceDiagram
   W->>API: POST /tutor/ask (lớp, tài liệu, trang, câu hỏi)
   API->>API: Kiểm phiên và quyền trên lớp
   API->>DB: Tìm đoạn liên quan, CHỈ trong học liệu đã công bố của lớp
+  opt Bật xếp hạng lại (DUT_RERANKER=bge)
+    API->>API: Cross-encoder chấm lại 10 đoạn đã lọc quyền, giữ k đoạn đầu
+  end
   alt Không đoạn nào đủ gần
     API-->>W: "Chưa đủ căn cứ" (không gọi mô hình)
   else Có đoạn phù hợp
@@ -105,5 +108,6 @@ erDiagram
 | Không lưu bộ nhớ đệm câu trả lời | Tránh lộ dữ liệu giữa người dùng và phiên bản |
 | Ngưỡng "chưa đủ căn cứ" trước khi gọi mô hình | Giảm bịa nguồn (đã thấy ở phép thử EX01) |
 | Hai cách tìm: theo nghĩa và kết hợp từ khóa | Câu hỏi nghiên cứu của đề tài; từ khóa giúp tên hàm/biến trong mã |
+| Xếp hạng lại chỉ sắp xếp các đoạn đã lọc quyền | Không thêm nguồn ngoài phạm vi lớp; cổng "chưa đủ căn cứ" dùng điểm xếp hạng lại, tách bạch hơn cosine |
 | AI chỉ tạo bản nháp câu luyện tập | Giảng viên quyết định nội dung và điểm |
 | Tiến độ tách "hoạt động" và "kết quả" | Mở tài liệu không có nghĩa là đã hiểu bài |

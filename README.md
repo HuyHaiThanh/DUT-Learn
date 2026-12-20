@@ -4,7 +4,7 @@
 
 DUTLearn là dự án đồ án tốt nghiệp xây dựng nền tảng web kết nối học liệu, trợ giảng AI, bài tập, luyện tập và phản hồi của giảng viên. Sinh viên có thể đọc tài liệu và đặt câu hỏi ngay trong ngữ cảnh bài học; giảng viên kiểm soát học liệu, câu luyện tập và kết quả đánh giá được công bố.
 
-**Trạng thái ngày 16/12/2026:** các chức năng học liệu, trợ giảng, bài tập, luyện tập và tiến độ đã được triển khai; dự án đang thực nghiệm và kiểm chứng kết quả.
+**Trạng thái ngày 20/12/2026:** các chức năng học liệu, trợ giảng, bài tập, luyện tập và tiến độ đã được triển khai; đã có thêm xếp hạng lại bằng cross-encoder và bộ chạy đánh giá câu trả lời. Dự án đang kiểm chứng nhãn dữ liệu và chạy thực nghiệm cuối trên tập kiểm tra.
 
 ## Liên kết dự án
 
@@ -48,7 +48,7 @@ Ngoài phạm vi: ứng dụng di động riêng, OCR/video, SSO hoặc đồng 
 | API | Python 3.11, FastAPI, SQLAlchemy, Alembic |
 | Dữ liệu | PostgreSQL 16 + pgvector |
 | Xử lý học liệu | PyMuPDF → chia đoạn theo tokenizer → embedding `multilingual-e5-small` |
-| Truy xuất | Ngữ nghĩa (cơ sở) và kết hợp BM25 + ngữ nghĩa (so sánh) |
+| Truy xuất | Ngữ nghĩa (cơ sở) và kết hợp BM25 + ngữ nghĩa (so sánh); tùy chọn: tiêu đề mục làm ngữ cảnh cho đoạn, xếp hạng lại bằng `bge-reranker-v2-m3` |
 | Mô hình sinh | Qwen2.5-7B-Instruct (Q4_K_M) qua Ollama, chạy cục bộ |
 | Đóng gói | Docker Compose (DB, API, web); Ollama chạy trên máy chủ |
 
@@ -65,7 +65,7 @@ Chi tiết schema, API và quy tắc quyền: [docs/engineering/CONTRACT_V0.md](
 
 ## Chạy thử
 
-Yêu cầu: Windows 10/11, Docker Desktop, Python 3.11 + `uv`, Node.js >=22.13, Ollama. Hướng dẫn đầy đủ: [docs/engineering/RUN_DEV.md](docs/engineering/RUN_DEV.md).
+Yêu cầu: Windows 10/11, Docker Desktop, Python 3.11 + `uv`, Node.js >=22.13, Ollama. Xếp hạng lại (`DUT_RERANKER=bge`) cần GPU NVIDIA: trên Windows `uv sync` cài torch bản CUDA; trên CPU mỗi câu chậm thêm 5–12 s. Hướng dẫn đầy đủ: [docs/engineering/RUN_DEV.md](docs/engineering/RUN_DEV.md).
 
 Cửa sổ PowerShell 1, bắt đầu tại gốc repo:
 
@@ -135,7 +135,7 @@ demo/               Prototype giao diện tĩnh ban đầu (dữ liệu minh h�
 
 Câu hỏi thực nghiệm chính: truy xuất kết hợp BM25 + ngữ nghĩa so với truy xuất ngữ nghĩa ảnh hưởng thế nào đến khả năng tìm đúng nguồn, độ đúng câu trả lời và độ trễ, trong cùng mô hình sinh và corpus.
 
-- **Truy xuất:** câu hỏi có tập trang nguồn chấp nhận; Hit@5 mức trang, MRR@10; so sánh từng cặp trên cùng câu hỏi.
+- **Truy xuất:** câu hỏi có tập trang nguồn chấp nhận; Hit@5 mức trang, MRR@10, độ chính xác ngữ cảnh CP@5; so sánh từng cặp trên cùng câu hỏi.
 - **Câu trả lời:** chấm theo rubric (độ đúng, mức nguồn hỗ trợ, xử lý câu thiếu căn cứ, từ chối nhầm), người chấm không biết cấu hình.
 - **An toàn và quyền:** kiểm thử tự động cho truy cập khác lớp, tài liệu thu hồi, đáp án riêng, chỉ dẫn đánh lừa.
 - Dữ liệu phát triển và kiểm tra tách theo chủ đề; tập kiểm tra khóa trước phép đo cuối; lưu cấu hình và đầu ra thô.
