@@ -311,6 +311,12 @@ uv run python -m app.rag.retriever --class-id <UUID> --user-email <EMAIL> --ques
 - Phát hiện khi chạy E-G dev (hybrid, Qwen): câu R13 trả `ok`, không trích dẫn, cuối câu có `KHONG_DU_CAN_CU` hiện cho sinh viên. Sửa: dấu ở bất kỳ đâu luôn bị xóa; không còn citation hợp lệ thì trả `insufficient_evidence` (cả `answer` và `hint`).
 - Test mới trong `tests/test_tutor.py` (đỏ trước khi sửa: 3/4 ca); `uv run pytest`: 1394 passed, 3 skipped; ruff, format, mypy: đạt.
 
+### Nghiệm thu RV84 — diễn tập demo cuối (20/12/2026)
+
+- Diễn tập trên CSDL dùng một lần (`demo_seed --pdf`, giáo trình VOER), API `hybrid` + xếp hạng lại 10 ứng viên trên GPU, Qwen2.5-7B, trình duyệt 1280 px: hỏi có trích dẫn (2,6 s, mở đúng tr. 112), câu ngoài học liệu → thiếu căn cứ (1,4 s), gợi ý 3 bước, AI tạo 3 câu nháp và duyệt, thu hồi → trang đọc 404, trích dẫn cũ 410, hỏi lại `insufficient_evidence`. `demo-warmup.ps1`: câu đầu 28,3 s, câu thứ hai 1,2 s, VRAM 9,1/12 GB.
+- Sửa: số nguồn trong câu chữ ("nguồn số 2") theo nhãn hiển thị; hạn Bài 1 của seed theo ngày chạy seed; seed lại sau khi thu hồi tải phiên bản mới (kiểm thật: v1 `revoked`, v2 `published`, 23 s); hộp thoại thu hồi nói rõ không hoàn tác; bỏ `aria-pressed` sai nghĩa; cảnh báo khi URL CSDL test dùng `localhost` trên Windows (đo: 10 s mỗi kết nối, `127.0.0.1` 0,01 s).
+- `check.ps1` trên `main` sau merge: pytest 1395 passed, 3 skipped; evals 122; Vitest 462; build đạt. E2E 22/22 (nhánh RV84), Docker dừng sạch.
+
 ### Phân tích E-R và định nghĩa chỉ số (RV13)
 
 Tại `services/api` (cần `PYTHONPATH=.` để script nạp `app`):
