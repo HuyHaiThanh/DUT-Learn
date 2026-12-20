@@ -64,7 +64,7 @@ export function Users() {
       <Field label="Họ tên" name="full_name" maxLength={200} required />
       <Field label="Email" name="email" type="email" autoComplete="off" required />
       <Field label="Mật khẩu tạm" name="password" type={visible ? 'text' : 'password'} autoComplete="new-password" minLength={10} maxLength={1024} placeholder="Ít nhất 10 ký tự" required aria-describedby="password-help" />
-      <Button type="button" variant="ghost" aria-pressed={visible} onClick={() => setVisible(!visible)}>{visible ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}</Button>
+      <Button type="button" variant="ghost" onClick={() => setVisible(!visible)}>{visible ? 'Ẩn mật khẩu' : 'Hiện mật khẩu'}</Button>
       <p id="password-help" className="metadata">Ít nhất 10 ký tự. Gửi mật khẩu tạm cho người dùng qua kênh riêng.</p>
       <SelectField label="Vai trò hệ thống" name="system_role" defaultValue="user"><option value="user">Người dùng</option><option value="admin">Quản trị viên</option></SelectField>
     </fieldset><MutationError error={create.error} conflict="Email này đã có tài khoản." /><Button type="submit" disabled={create.isPending}>{create.isPending ? 'Đang gửi…' : 'Tạo người dùng'}</Button></form>

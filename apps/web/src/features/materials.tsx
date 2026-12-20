@@ -118,7 +118,7 @@ function VersionAction({ classId, material, version, action }: { classId: string
     onSuccess: async () => { await client.invalidateQueries({ queryKey: ['materials', classId] }); setOpen(false); },
     onError: () => { void client.invalidateQueries({ queryKey: ['materials', classId] }); },
   });
-  return <Dialog title={`${label} học liệu`} description={`${material.title} · phiên bản ${version.version_no}. ${action === 'revoke' ? 'Sau khi thu hồi, sinh viên sẽ không đọc/trích dẫn được nữa.' : action === 'publish' ? 'Sinh viên được cấp quyền sẽ đọc được phiên bản này; bản công bố cũ sẽ được thay thế.' : 'Thử xử lý lại tệp đã tải lên.'}`}
+  return <Dialog title={`${label} học liệu`} description={`${material.title} · phiên bản ${version.version_no}. ${action === 'revoke' ? 'Sau khi thu hồi, sinh viên sẽ không đọc/trích dẫn được nữa. Không hoàn tác được: muốn dùng lại phải tải lên phiên bản mới.' : action === 'publish' ? 'Sinh viên được cấp quyền sẽ đọc được phiên bản này; bản công bố cũ sẽ được thay thế.' : 'Thử xử lý lại tệp đã tải lên.'}`}
     open={open} pending={mutation.isPending} focusCancel onOpenChange={next => { setOpen(next); if (next) mutation.reset(); }}
     trigger={<Button variant="outline" aria-label={`${label}: ${material.title}, phiên bản ${version.version_no}`}>{label}</Button>}>
     {action === 'publish' && <>{detail.isFetching && <p role="status" className="state-panel loading-state"><span className="spinner" aria-hidden="true" />Đang tải báo cáo chất lượng…</p>}<MaterialError error={detail.error} /><QualityReport report={!errorBlocks(detail) && detail.data?.quality_report ? { ...detail.data.quality_report, empty_pages: detail.data.quality_report.empty_pages.length } : null} /></>}

@@ -423,6 +423,10 @@ def seed_material(db: Session, lecturer: User, classroom: Class, lesson: Lesson,
             .order_by(MaterialVersion.version_no.desc())
             .limit(1)
         )
+        # A revoked (or superseded) version never returns to published: after a rehearsal that
+        # revokes the textbook, upload it again as a new version instead of failing.
+        if version is not None and version.status in {"revoked", "superseded"}:
+            version = None
     if version is None:
         with pdf.open("rb") as stream:
             validated = validate_file(UploadFile(stream, filename=pdf.name))

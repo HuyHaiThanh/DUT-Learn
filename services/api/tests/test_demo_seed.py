@@ -290,6 +290,15 @@ def test_pdf_ingest_publish_repeat_and_revoke(
         )
         login(db_client, "sv.anh", demo_password)
         assert db_client.get(f"/api/material-versions/{version.id}/file").status_code == 404
+        # RV84: a rerun after a rehearsed revoke uploads the textbook again as a new version.
+        db.expire_all()
+        demo_seed.seed(db, pdf)
+        db.expire_all()
+        material = db.get(Material, material.id)
+        restored = db.get(MaterialVersion, material.active_version_id)
+        assert (restored.version_no, restored.status) == (2, "published")
+        assert db.get(MaterialVersion, version.id).status == "revoked"
+        assert db_client.get(f"/api/material-versions/{restored.id}/file").status_code == 200
 
 
 @pytest.mark.parametrize("password", [None, "short", "123456789"])
