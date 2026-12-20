@@ -47,7 +47,7 @@ class Settings(BaseSettings):
     # RG2: optional cross-encoder reranking of the already-scoped candidates.
     reranker: Literal["none", "bge"] = "none"
     rerank_model: str = "BAAI/bge-reranker-v2-m3"
-    rerank_candidates: int = Field(default=20, gt=0)
+    rerank_candidates: int = Field(default=10, gt=0)
     rerank_max_length: int = Field(default=1024, gt=0)
     rerank_batch: int = Field(default=8, gt=0)
     # Gate threshold on the sigmoid rerank score when the reranker is on (T14c calibrates).

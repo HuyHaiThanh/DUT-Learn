@@ -107,7 +107,7 @@ def test_reorders_by_score_ties_keep_retrieval_rank():
     assert [h.rank for h in result.hits] == [1, 2, 3]
     assert [h.retrieval_rank for h in result.hits] == [2, 3, 4]
     assert [h.rerank_score for h in result.hits] == [0.9, 0.5, 0.5]
-    assert base.calls[0]["k"] == 20  # max(rerank_candidates, k)
+    assert base.calls[0]["k"] == 10  # max(rerank_candidates, k)
     assert result.gate_kind == "rerank" and result.top_score == 0.9
     assert result.reranker == "fixed-scores" and config_label(result) == "hybrid+rerank"
     assert set(result.timings_ms) == {"embed", "search", "rerank"}
@@ -258,7 +258,7 @@ def test_run_records_both_sweeps_and_rerank_metadata(tmp_path):
     assert saved["cosine_sweep"]["gate_kind"] == "cosine"
     assert saved["cosine_sweep"]["auroc"] == 0.5
     run = json.loads((tmp_path / "run.json").read_text("utf-8"))
-    assert run["reranker"] == "fixed-scores" and run["rerank_candidates"] == 20
+    assert run["reranker"] == "fixed-scores" and run["rerank_candidates"] == 10
     assert run["rerank_max_length"] == 1024 and "rerank_device" in run
     trace = json.loads((tmp_path / "trace.jsonl").read_text("utf-8").splitlines()[0])
     assert trace["gate_kind"] == "rerank" and trace["top_score"] == 0.95
