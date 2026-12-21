@@ -31,7 +31,7 @@ function setup({ role = 'student', detail = true, assignment = item, assignments
   render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[`/lop/c1/bai-tap${detail ? '/a1' : ''}`]}><Routes><Route path="/lop/:classId" element={<Outlet context={context} />}><Route path="bai-tap/*" element={<Assignments />} /></Route></Routes></MemoryRouter></QueryClientProvider>);
   return Object.assign(mock, { client });
 }
-afterEach(() => { vi.unstubAllGlobals(); sessionStorage.clear(); });
+afterEach(() => { vi.unstubAllGlobals(); sessionStorage.clear(); localStorage.clear(); });
 
 it.each([204, 409])('xóa bài tập nháp chưa có bài nộp qua xác nhận, kết quả %s', async status => {
   const mock = setup({ role: 'lecturer', detail: false, assignment: { ...item, status: 'draft', submission_count: 0 }, write: async () => status === 204 ? new Response(null, { status }) : response({ error: { code: 'assignment_in_use', message: 'Bài tập đã có bài nộp.' } }, status) });
@@ -189,7 +189,7 @@ it('assignment status pills include an icon and visible words', async () => {
   const open = await screen.findByText('Đang mở nộp');
   expect(open.closest('.status-pill')?.querySelector('svg')).not.toBeNull();
   expect(screen.getByText('Chưa nộp').closest('.status-pill')).toBeInTheDocument();
-  expect(screen.getByText('Đã công bố điểm').closest('.status-pill')).toBeInTheDocument();
+  expect(screen.getByText('Đã chấm').closest('.status-pill')).toBeInTheDocument();
   expect(screen.getByText('Hạn nộp: 23:59, 30/11/2099')).toBeInTheDocument();
 });
 
@@ -203,7 +203,7 @@ it.each(['student', 'lecturer'] as const)('rejects an assignment from another cl
 });
 
 it('restores a student draft and clears it after successful submission', async () => {
-  sessionStorage.setItem('dutlearn:draft:u1:a1', JSON.stringify({ content: 'Bài đang viết', key: 'k-saved' }));
+  localStorage.setItem('dutlearn:draft:u1:a1', JSON.stringify({ content: 'Bài đang viết', key: 'k-saved' }));
   const mock = setup({ write: async () => response({ version_id: 'v2' }, 201) });
   expect(await screen.findByLabelText('Bài làm')).toHaveValue('Bài đang viết');
   expect(screen.getByText('Đã khôi phục bài đang soạn.')).toBeInTheDocument();
@@ -211,7 +211,23 @@ it('restores a student draft and clears it after successful submission', async (
   await screen.findByText('Đã nộp bài.');
   const body = JSON.parse(String(mock.mock.calls.find(([, init]) => init?.method === 'POST')?.[1]?.body));
   expect(body).toEqual({ content: 'Bài đang viết', idempotency_key: 'k-saved' });
-  expect(sessionStorage.getItem('dutlearn:draft:u1:a1')).toBeNull();
+  expect(localStorage.getItem('dutlearn:draft:u1:a1')).toBeNull();
+});
+
+it('sends picked files as multipart and clears the draft afterwards (UX6)', async () => {
+  const mock = setup({ write: async () => response({ version_id: 'v2', files: [] }, 201) });
+  fireEvent.change(await screen.findByLabelText('Bài làm'), { target: { value: 'Có tệp' } });
+  const input = document.querySelector<HTMLInputElement>('.file-picker input[type=file]')!;
+  fireEvent.change(input, { target: { files: [new File(['int main(){}'], 'main.cpp')] } });
+  expect(screen.getByText('main.cpp')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Nộp bài' }));
+  await screen.findByText('Đã nộp bài.');
+  const body = mock.mock.calls.find(([, init]) => init?.method === 'POST')?.[1]?.body;
+  expect(body).toBeInstanceOf(FormData);
+  const form = body as FormData;
+  expect(form.get('content')).toBe('Có tệp');
+  expect((form.get('files') as File).name).toBe('main.cpp');
+  expect(JSON.parse(localStorage.getItem('dutlearn:draft:u1:a1') ?? 'null')).toBeNull();
 });
 
 it('a late success of an earlier submission keeps the newer draft', async () => {
@@ -225,7 +241,7 @@ it('a late success of an earlier submission keeps the newer draft', async () => 
   fireEvent.change(await screen.findByLabelText('Bài làm'), { target: { value: 'Bản B' } });
   finish(response({ version_id: 'v2' }, 201));
   await new Promise(resolve => setTimeout(resolve, 0));
-  expect(JSON.parse(sessionStorage.getItem('dutlearn:draft:u1:a1') ?? 'null')?.content).toBe('Bản B');
+  expect(JSON.parse(localStorage.getItem('dutlearn:draft:u1:a1') ?? 'null')?.content).toBe('Bản B');
   expect(screen.getByLabelText('Bài làm')).toHaveValue('Bản B');
 });
 
@@ -236,7 +252,7 @@ it('reloads the assignment when the server says it closed, keeping the draft', a
   fireEvent.click(screen.getByRole('button', { name: 'Nộp bài' }));
   expect(await screen.findByText('Bài tập đã đóng nộp.', { selector: '.state-panel' })).toBeInTheDocument();
   expect(screen.queryByLabelText('Bài làm')).not.toBeInTheDocument();
-  expect(JSON.parse(sessionStorage.getItem('dutlearn:draft:u1:a1') ?? 'null')?.content).toBe('Bài làm muộn');
+  expect(JSON.parse(localStorage.getItem('dutlearn:draft:u1:a1') ?? 'null')?.content).toBe('Bài làm muộn');
 });
 
 it('keeps the student draft across remounts and warns before unloading only while it exists', async () => {
@@ -244,7 +260,7 @@ it('keeps the student draft across remounts and warns before unloading only whil
   setup();
   const input = await screen.findByLabelText('Bài làm');
   fireEvent.change(input, { target: { value: 'Đang soạn' } });
-  expect(JSON.parse(sessionStorage.getItem('dutlearn:draft:u1:a1')!).content).toBe('Đang soạn');
+  expect(JSON.parse(localStorage.getItem('dutlearn:draft:u1:a1')!).content).toBe('Đang soạn');
   const dirtyEvent = new Event('beforeunload', { cancelable: true });
   window.dispatchEvent(dirtyEvent);
   expect(dirtyEvent.defaultPrevented).toBe(true);
@@ -252,7 +268,7 @@ it('keeps the student draft across remounts and warns before unloading only whil
   setup();
   expect(await screen.findByLabelText('Bài làm')).toHaveValue('Đang soạn');
   fireEvent.change(screen.getByLabelText('Bài làm'), { target: { value: '' } });
-  expect(sessionStorage.getItem('dutlearn:draft:u1:a1')).toBeNull();
+  expect(localStorage.getItem('dutlearn:draft:u1:a1')).toBeNull();
   const cleanEvent = new Event('beforeunload', { cancelable: true });
   window.dispatchEvent(cleanEvent);
   expect(cleanEvent.defaultPrevented).toBe(false);
@@ -522,7 +538,7 @@ it('the time left before a deadline is rounded down, never up', () => {
   expect(deadlineLabel(at(hour), now)).toBe('Còn 1 giờ');
   expect(deadlineLabel(at(23.9 * hour), now)).toBe('Còn 23 giờ');
   expect(deadlineLabel(at(24 * hour), now)).toBe('Còn 1 ngày');
-  expect(deadlineLabel(at(47 * hour), now)).toBe('Còn 1 ngày');
+  expect(deadlineLabel(at(47 * hour), now)).toBe('Còn 1 ngày 23 giờ');
   expect(deadlineLabel(at(72 * hour), now)).toBe('Còn 3 ngày');
 });
 

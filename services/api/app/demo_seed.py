@@ -15,13 +15,13 @@ from sqlalchemy.orm import Session
 
 from app.admin.service import save_created
 from app.assignments import service as assignments
+from app.assignments.files import SubmissionInput
 from app.assignments.models import Assignment, GradeRevision, Submission, SubmissionVersion
 from app.assignments.schemas import (
     AssignmentCreate,
     AssignmentUpdate,
     GradeCreate,
     GradePublish,
-    SubmissionCreate,
 )
 from app.auth.models import User
 from app.auth.security import hash_password
@@ -300,10 +300,12 @@ def seed_assignments(
                     db,
                     student,
                     checked,
-                    SubmissionCreate(
+                    SubmissionInput(
                         content=content,
                         idempotency_key=f"demo-assignment-{index}-{account}-{number}",
+                        files=[],
                     ),
+                    LocalStorage(),
                 )
                 version_id = result["version_id"]
                 if index == 0:

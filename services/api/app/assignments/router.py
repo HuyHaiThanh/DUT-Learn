@@ -6,14 +6,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.assignments import service
-from app.assignments.models import Assignment, Submission
+from app.assignments.files import SubmissionInput, discard, submission_files, submission_input
+from app.assignments.models import Assignment, AssignmentFile, Submission
 from app.assignments.schemas import (
     AssignmentCreate,
     AssignmentResponse,
     AssignmentUpdate,
     GradeCreate,
     GradePublish,
-    SubmissionCreate,
 )
 from app.auth.models import User
 from app.courses.locking import recheck_class_role
@@ -21,6 +21,8 @@ from app.courses.models import Class
 from app.db import get_db
 from app.deps import class_role, get_current_user
 from app.errors import APIError
+from app.materials.router import get_storage
+from app.materials.storage import Storage
 
 router = APIRouter(prefix="/api", tags=["assignments"])
 
@@ -70,7 +72,10 @@ def update_assignment(
 
 @router.delete("/assignments/{id}", status_code=204)
 def delete_assignment(
-    id: UUID, db: Session = Depends(get_db), user: User = Depends(get_current_user)
+    id: UUID,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+    storage: Storage = Depends(get_storage),
 ) -> Response:
     item = service.assignment(db, user, id, "lecturer")
     db.execute(select(Class.id).where(Class.id == item.class_id).with_for_update(key_share=True))
@@ -80,19 +85,33 @@ def delete_assignment(
         or db.scalar(select(Submission.id).where(Submission.assignment_id == id)) is not None
     ):
         raise APIError(409, "invalid_transition", "Chỉ xóa bài tập nháp chưa có bài nộp.")
+    keys = list(
+        db.scalars(select(AssignmentFile.storage_key).where(AssignmentFile.assignment_id == id))
+    )
     db.delete(item)
     db.commit()
+    # The file rows went with the assignment (CASCADE): remove their bytes too.
+    discard(storage, keys)
     return Response(status_code=204)
+
+
+def _student_precheck(
+    id: UUID, db: Session = Depends(get_db), user: User = Depends(get_current_user)
+) -> None:
+    service.precheck(db, user, id, "student")
 
 
 @router.post("/assignments/{id}/submissions")
 def submit(
     id: UUID,
-    body: SubmissionCreate,
+    _: None = Depends(_student_precheck),
+    body: SubmissionInput = Depends(submission_input),
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
+    storage: Storage = Depends(get_storage),
 ) -> dict[str, Any]:
-    return service.submit(db, user, service.assignment(db, user, id, "student"), body)
+    # JSON {content, idempotency_key} as before, or multipart with files (UX6).
+    return service.submit(db, user, service.assignment(db, user, id, "student"), body, storage)
 
 
 @router.get("/assignments/{id}/submissions/me")
@@ -103,6 +122,7 @@ def my_submissions(
     result = []
     versions = service.versions(db, item, user.id)
     histories = service.revision_batches(db, [v.id for v in versions], True)
+    files = submission_files(db, [v.id for v in versions])
     for version in versions:
         history = histories.get(version.id, [])
         grade = history[-1] if history else None
@@ -110,7 +130,7 @@ def my_submissions(
             {
                 **{
                     key: value
-                    for key, value in service.version_data(item, version).items()
+                    for key, value in service.version_data(item, version, files=files).items()
                     if key != "id"
                 },
                 "grade": {
@@ -139,7 +159,7 @@ def submission_version(
 ) -> dict[str, Any]:
     item, version = service.version_access(db, user, id)
     return {
-        **service.version_data(item, version),
+        **service.version_data(item, version, db),
         "revisions": [service.grade_data(r) for r in service.revisions(db, id)],
     }
 
