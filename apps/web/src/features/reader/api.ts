@@ -3,7 +3,7 @@ import { apiFetch } from '@/api/client';
 
 export type SearchHit = { material_id: string; version_id: string; material_title: string; page_index: number; page_label: string | null; char_start: number; char_end: number; snippet: string; marks: [number, number][]; hl_start: number | null; hl_end: number | null };
 export type Note = { id: string; class_id: string; material_id: string; version_id: string; material_title: string | null; page_index: number; char_start: number | null; char_end: number | null; quote: string | null; body: string | null; kind: 'note' | 'bookmark'; available: boolean; created_at: string; updated_at: string };
-export type NoteInput = { version_id: string; page_index: number; kind?: 'note' | 'bookmark'; char_start?: number | null; char_end?: number | null; quote?: string | null; body?: string | null };
+export type NoteInput = { version_id: string; page_index: number; kind?: 'note' | 'bookmark'; char_start?: number | null; char_end?: number | null; quote?: string | null; body?: string | null; source_message_id?: string };
 
 export function searchClass(classId: string, q: string, materialId?: string, signal?: AbortSignal) {
   const params = new URLSearchParams({ q });
@@ -44,6 +44,12 @@ export function useNoteMutations() {
 /** "Sao chép kèm nguồn": the passage, then the material and page. */
 export function citedCopy(text: string, title: string, pageLabel: string) {
   return `«${text.trim()}»\n— ${title}, tr. ${pageLabel}`;
+}
+
+/** Open the reader's find box with `q` (from "chưa đủ căn cứ"). */
+export const FIND_EVENT = 'dutlearn:find';
+export function findInMaterial(q: string) {
+  window.dispatchEvent(new CustomEvent(FIND_EVENT, { detail: q.trim().slice(0, 200) }));
 }
 
 /** Ask the tutor panel to prefill its question box (it listens for this event). */

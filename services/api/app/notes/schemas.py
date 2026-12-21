@@ -22,6 +22,8 @@ class NoteCreate(BaseModel):
     char_end: int | None = Field(default=None, ge=1)
     quote: str | None = Field(default=None, max_length=1000)
     body: str | None = Field(default=None, max_length=5000)
+    # UX4: "Lưu vào ghi chú" from a tutor answer of my own.
+    source_message_id: UUID | None = None
 
     _strip = field_validator("quote", "body")(_clean)
 

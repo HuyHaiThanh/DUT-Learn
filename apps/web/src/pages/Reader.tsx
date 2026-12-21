@@ -14,6 +14,7 @@ import { useReadingPosition } from '@/features/tutor/ReadingProgress';
 import { sendEvent } from '@/features/events';
 import { reflowPageText } from '@/features/tutor/pageText';
 import { OutlineMenu } from '@/features/outline';
+import { CodeBlock, fenceLanguage } from '@/components/CodeBlock';
 import { BookmarkButton, DocSearch, NotesPanel, SelectionMenu, SidePanel } from '@/features/reader/ReaderTools';
 import { ChapterNav } from '@/features/reader/ChapterNav';
 import './reader.css';
@@ -294,7 +295,7 @@ export function Reader() {
       {notice && !source && <p role="status" className="reader-notice"><Icon name="alert" />{notice}</p>}
       {error && <div className="state-panel"><p role="alert">Không thể tải tài liệu. Vui lòng thử lại.</p><Button onClick={() => { setPdfError(null); void query.refetch(); }}>Thử lại</Button></div>}
       {!error && viewMode === 'pdf' && <PdfPage key={versionId} versionId={versionId} page={page} zoom={zoom} onError={setPdfError} />}
-      {!error && viewMode === 'text' && (!data ? <p className="state-panel loading-state" role="status"><span className="spinner" aria-hidden="true" />Đang tải tài liệu…</p> : <section ref={textPanel} key={`${location.key}-${highlight}`} className={`reader-text-panel${highlight ? ' source-open' : ''}`} aria-label="Văn bản trang"><p className="metadata">Trang {data.page_label}</p>{isCodePage(data) ? <div className="reader-text reader-code"><HighlightedText {...codeView(data.text, highlight)} /></div> : <div ref={proseRoot} className="reader-text"><HighlightedText text={reflowPageText(data.text)} highlight={highlight} /></div>}</section>)}
+      {!error && viewMode === 'text' && (!data ? <p className="state-panel loading-state" role="status"><span className="spinner" aria-hidden="true" />Đang tải tài liệu…</p> : <section ref={textPanel} key={`${location.key}-${highlight}`} className={`reader-text-panel${highlight ? ' source-open' : ''}`} aria-label="Văn bản trang"><p className="metadata">Trang {data.page_label}</p>{isCodePage(data) ? <div className="reader-text reader-code">{(() => { const view = codeView(data.text, highlight); return <CodeBlock code={view.text} language={fenceLanguage(data.text.split('\n')[0])}>{view.highlight ? <HighlightedText {...view} /> : undefined}</CodeBlock>; })()}</div> : <div ref={proseRoot} className="reader-text"><HighlightedText text={reflowPageText(data.text)} highlight={highlight} /></div>}</section>)}
       {data && context.data && <SelectionMenu root={docRoot} offsetsRoot={viewMode === 'text' && !isCodePage(data) ? proseRoot : undefined} versionId={versionId} pageIndex={page - 1} pageLabel={data.page_label} title={context.data.material_title} onAsk={() => setTab('assistant')} />}
       {context.data && count > 0 && page >= count && <ChapterNav classId={context.data.class_id} materialId={context.data.material_id} />}
       </div>

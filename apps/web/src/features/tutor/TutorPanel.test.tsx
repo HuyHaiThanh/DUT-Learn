@@ -397,3 +397,13 @@ it('array syntax does not change the source numbers, and a cut-off placeholder i
   expect(chips.slice(0, 3).map(chip => chip.textContent)).toEqual(['1 · tr.10Nguồn 1, trang 10', '2 · tr.20Nguồn 2, trang 20', '1 · tr.10Nguồn 1, trang 10']);
   expect(screen.getByRole('list', { name: 'Nguồn trích dẫn' })).toHaveTextContent('Mảng: [hình minh họa]');
 });
+
+it('UX4: nút hỏi nhanh gửi câu mẫu theo trang đang đọc, rồi hiện thanh thao tác', async () => {
+  const { fetchMock } = setup(); await ready();
+  fireEvent.click(screen.getByRole('button', { name: 'Tóm tắt ý chính' }));
+  await screen.findByText('Trợ giảng đã trả lời.');
+  const ask = fetchMock.mock.calls.find(([path]) => path === '/api/tutor/ask');
+  expect(JSON.parse(String(ask?.[1]?.body))).toMatchObject({ question: 'Tóm tắt ý chính của trang 3.', page_index: 2, mode: 'answer', material_id: 'm1' });
+  expect(screen.getByRole('group', { name: 'Thao tác với câu trả lời' })).toBeInTheDocument();
+  expect(screen.queryByRole('group', { name: 'Hỏi nhanh về trang đang đọc' })).not.toBeInTheDocument();
+});

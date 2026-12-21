@@ -1,3 +1,4 @@
+from typing import Literal
 from uuid import UUID
 
 from sqlalchemy import CheckConstraint, ForeignKey, Index, Text, UniqueConstraint
@@ -55,3 +56,23 @@ class Citation(Record, Base):
     page_index: Mapped[int]
     excerpt: Mapped[str] = mapped_column(Text)
     ordinal: Mapped[int]
+
+
+class AnswerFeedback(Record, Base):
+    """UX4: the asker's rating of one tutor answer (only aggregates are shown to lecturers)."""
+
+    __tablename__ = "answer_feedback"
+    __table_args__ = (
+        UniqueConstraint("message_id", "user_id", name="uq_answer_feedback_message_user"),
+        CheckConstraint("rating IN ('helpful', 'wrong')", name="ck_answer_feedback_rating"),
+        CheckConstraint(
+            "reason IS NULL OR reason IN ('incorrect', 'not_in_source', 'unclear', 'other')",
+            name="ck_answer_feedback_reason",
+        ),
+        CheckConstraint("char_length(note) <= 500", name="ck_answer_feedback_note"),
+    )
+    message_id: Mapped[UUID] = mapped_column(ForeignKey("chat_messages.id", ondelete="CASCADE"))
+    user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    rating: Mapped[Literal["helpful", "wrong"]] = mapped_column(Text)
+    reason: Mapped[str | None] = mapped_column(Text)
+    note: Mapped[str | None] = mapped_column(Text)

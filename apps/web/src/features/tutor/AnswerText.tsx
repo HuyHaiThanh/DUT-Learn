@@ -1,9 +1,10 @@
+import { CodeBlock, fenceLanguage } from '@/components/CodeBlock';
 import type { ReactNode } from 'react';
 import type { Citation } from './api';
 
 export function CitationButton({ citation, open }: { citation: Citation; open: (citation: Citation) => void }) {
   const n = citation.label ?? citation.ordinal;
-  return <button type="button" className="tutor-citation" onClick={() => open(citation)}><span aria-hidden="true">{n} · tr.{citation.page_label ?? citation.page_index + 1}</span><span className="sr-only">{`Nguồn ${n}, trang ${citation.page_label ?? citation.page_index + 1}`}</span></button>;
+  return <button type="button" className="tutor-citation" title={`${citation.material_title} · tr. ${citation.page_label ?? citation.page_index + 1} — ${readableExcerpt(citation.excerpt).slice(0, 160)}`} onClick={() => open(citation)}><span aria-hidden="true">{n} · tr.{citation.page_label ?? citation.page_index + 1}</span><span className="sr-only">{`Nguồn ${n}, trang ${citation.page_label ?? citation.page_index + 1}`}</span></button>;
 }
 
 // Converted textbooks keep a placeholder where the original page had a picture or video. A source
@@ -90,7 +91,7 @@ export function AnswerText({ text, citations, open }: { text: string; citations:
       const start = i;
       const code: string[] = [];
       while (++i < lines.length && !/^\s*```\s*$/.test(lines[i])) code.push(lines[i]);
-      blocks.push(<pre key={start}><code>{code.join('\n')}</code></pre>);
+      blocks.push(<CodeBlock key={start} code={code.join('\n')} language={fenceLanguage(lines[start])} />);
     } else if (/^\s*(?:[-*]|\d+\.)\s+/.test(line)) {
       blocks.push(<ul key={i}><li>{inline(line.replace(/^\s*(?:[-*]|\d+\.)\s+/, ''))}</li></ul>);
     } else blocks.push(<div className="tutor-line" key={i}>{inline(line)}</div>);
