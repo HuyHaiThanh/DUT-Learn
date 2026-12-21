@@ -10,12 +10,14 @@ export interface Citation {
 export interface Message {
   id: string; role: string; content: string | null; status: string;
   mode?: 'answer' | 'hint'; model?: string | null; citations: Citation[]; notice?: string | null; limitation?: string | null;
+  /** UX4: my rating of an assistant answer. */
+  my_rating?: 'helpful' | 'wrong' | null;
 }
 export interface Answer {
   session_id: string; message_id: string; status: string; answer: string;
   model: string; citations: Citation[]; limitation: string | null;
 }
-export interface Context { class_id: string; material_id: string; class_code?: string; course_name?: string }
+export interface Context { class_id: string; material_id: string; class_code?: string; course_name?: string; material_title?: string }
 export interface Position extends Context {
   version_id: string; page_index: number; page_label: string; material_title: string;
   course_name: string; updated_at: string;

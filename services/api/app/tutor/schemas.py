@@ -68,6 +68,8 @@ class MessageResponse(BaseModel):
     notice: str | None = None
     model: str | None = None
     limitation: str | None = None
+    # UX4: the caller's own rating of an assistant answer.
+    my_rating: Literal["helpful", "wrong"] | None = None
 
 
 class CitationOpenResponse(BaseModel):

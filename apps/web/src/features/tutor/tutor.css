@@ -20,7 +20,7 @@
 .tutor-question { background: var(--brand); color: var(--surface); align-self: end; max-width: 88%; border-bottom-right-radius: 4px; }
 .tutor-question .metadata { color: var(--on-blue-2); font-size: 12px; font-weight: 700; }
 .tutor-messages > .metadata { color: var(--on-blue-2); }
-.tutor-answer pre { max-width: 100%; overflow-x: auto; background: var(--deep); color: var(--on-blue); padding: 16px; border-radius: var(--r-md); white-space: pre; font-size: 13px; line-height: 1.8; margin-block: 12px; }
+.tutor-answer pre:not(.code-block pre) { max-width: 100%; overflow-x: auto; background: var(--deep); color: var(--on-blue); padding: 16px; border-radius: var(--r-md); white-space: pre; font-size: 13px; line-height: 1.8; margin-block: 12px; }
 .tutor-answer code { font-family: var(--font-mono); }
 .tutor-answer :not(pre) > code { background: var(--sky-2); color: var(--ink); border-radius: 4px; padding: 1px 4px; }
 .tutor-answer ul { padding-left: 20px; margin: 4px 0; }
@@ -50,3 +50,25 @@
 .tutor-model { font-size: 12px; color: var(--ink-2); margin-top: 12px !important; }
 @media (max-width: 960px) { .tutor-panel form { position: sticky; bottom: 0; } .tutor-messages { padding-inline: 12px; } }
 .tutor-hint-key { white-space: nowrap; }
+
+/* UX4 */
+.tutor-welcome { display: grid; gap: 8px; }
+.tutor-welcome-line { margin: 0; font-weight: 600; }
+.tutor-quick { display: flex; flex-wrap: wrap; gap: 8px; }
+.tutor-quick button, .tutor-next button, .answer-action-row button, .answer-reasons button { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 4px 12px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, .28); color: inherit; font-size: 13px; font-weight: 600; background: rgba(255, 255, 255, .06); }
+.tutor-quick button:hover, .tutor-next button:hover, .answer-action-row button:hover, .answer-reasons button:hover { background: rgba(255, 255, 255, .14); }
+.answer-action-row button[aria-pressed="true"], .answer-reasons button[aria-pressed="true"] { background: var(--surface); color: var(--brand); border-color: var(--surface); }
+.tutor-quick button:disabled, .answer-action-row button:disabled { opacity: .55; }
+.tutor-quick svg, .tutor-next svg, .answer-action-row svg { width: 14px; height: 14px; }
+.answer-actions { display: grid; gap: 6px; margin-top: 10px; }
+.answer-action-row, .answer-reasons { display: flex; flex-wrap: wrap; gap: 6px; }
+.answer-reasons button { font-size: 12px; min-height: 32px; }
+.answer-status { margin: 0; }
+.tutor-next { margin-top: 8px; }
+.tutor-step { margin: 4px 0 0; font-size: 13px; opacity: .85; }
+.tutor-mode-note { margin: 6px 0 0; font-size: 12px; opacity: .8; }
+.tutor-caution { margin: 6px 0 0; font-size: 12px; opacity: .75; text-align: center; }
+/* Inside the (light) answer card. */
+.answer-action-row button, .answer-reasons button, .tutor-next button { border-color: var(--line); background: var(--surface); color: var(--ink); }
+.answer-action-row button:hover, .answer-reasons button:hover, .tutor-next button:hover { background: var(--sky-2); }
+.answer-action-row button[aria-pressed="true"], .answer-reasons button[aria-pressed="true"] { background: var(--brand); color: #fff; border-color: var(--brand); }

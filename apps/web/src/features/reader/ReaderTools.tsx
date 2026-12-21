@@ -47,8 +47,10 @@ export function DocSearch({ classId, materialId }: { classId?: string; materialI
     function keydown(e: KeyboardEvent) {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'f' && document.activeElement?.closest('.reader-page')) { e.preventDefault(); setOpen(true); }
     }
+    function find(e: Event) { const text = (e as CustomEvent<string>).detail; if (typeof text !== 'string' || text.length < 2) return; setQ(text); setSubmitted(text); setIndex(0); setOpen(true); }
     window.addEventListener('keydown', keydown);
-    return () => window.removeEventListener('keydown', keydown);
+    window.addEventListener('dutlearn:find', find);
+    return () => { window.removeEventListener('keydown', keydown); window.removeEventListener('dutlearn:find', find); };
   }, []);
   function go(hit: SearchHit, at: number) { setIndex(at); setOpen(false); navigate(hitPath(hit)); }
   const step = (by: number) => { if (hits.length) go(hits[(index + by + hits.length) % hits.length], (index + by + hits.length) % hits.length); };

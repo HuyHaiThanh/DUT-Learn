@@ -7,6 +7,8 @@ import { sendEvent } from '@/features/events';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Icon } from '@/components/icons';
+import { AnswerActions, quickQuestions } from './AnswerActions';
+import { findInMaterial } from '@/features/reader/api';
 import { AnswerText, CitationButton, numberByAppearance, readableExcerpt } from './AnswerText';
 import type { Answer, Citation, Context, Message } from './api';
 import './tutor.css';
@@ -28,6 +30,13 @@ function errorText(error: unknown) {
   if (error.status === 503 && error.code === 'embedding_unavailable') return 'Mô hình tìm kiếm chưa sẵn sàng. Vui lòng thử lại sau.';
   if (error.status === 503 && error.code === 'reranker_unavailable') return 'Mô hình xếp hạng chưa sẵn sàng. Vui lòng thử lại sau.';
   return ({ 404: 'Học liệu hoặc lớp này không còn hiệu lực với bạn (có thể vừa bị thu hồi). Hãy quay lại trang lớp.', 409: 'Học liệu vừa được thay đổi, hãy hỏi lại.', 429: 'Trợ giảng đang bận, vui lòng thử lại sau ít phút.', 503: 'Trợ giảng tạm thời không sẵn sàng.', 504: 'Trợ giảng phản hồi quá lâu, hãy thử lại.' } as Record<number, string>)[error.status] ?? 'Không thể gửi câu hỏi. Hãy thử lại.';
+}
+
+/** Keywords of a question for the find box: drop short filler words. */
+export function searchTerms(question: string) {
+  const stop = new Set(['là', 'gì', 'thế', 'nào', 'của', 'và', 'có', 'không', 'cho', 'em', 'tôi', 'mình', 'hỏi', 'về', 'trong', 'như', 'được', 'các', 'một', 'những', 'hãy', 'giải', 'thích']);
+  const words = question.toLowerCase().replace(/[?!.,;:«»“”"()]/g, ' ').split(/\s+/).filter(w => w.length > 1 && !stop.has(w));
+  return words.slice(0, 6).join(' ') || question.trim().slice(0, 60);
 }
 
 export function TutorPanel({ context, pageIndex, readingMode = 'pdf', readingMaterialId, userId, versionId }: { context: Context; pageIndex: number; readingMode?: 'pdf' | 'text'; readingMaterialId?: string; userId?: string; versionId?: string }) {
@@ -190,22 +199,24 @@ export function TutorPanel({ context, pageIndex, readingMode = 'pdf', readingMat
   return <section className="tutor-panel" aria-labelledby={`${id}-title`}>
     <header><div className="tutor-heading"><h2 id={`${id}-title`}><Icon name="message" />Trợ giảng</h2><div className="tutor-history-actions"><Button variant="ghost" aria-label="Lịch sử hỏi đáp" disabled={pending} onClick={() => { setHistory('loading'); setHistoryAttempt(n => n + 1); }}><Icon name="history" /></Button><Button variant="ghost" disabled={pending} onClick={newSession}>Cuộc hỏi đáp mới</Button></div></div>
       <p className="tutor-scope"><Icon name="shield" />Chỉ dùng học liệu đã công bố{context.class_code ? ` của ${context.class_code}` : ' của lớp'}</p>
-      <div className="tutor-modes" role="group" aria-label="Chế độ trả lời">{(['answer', 'hint'] as const).map(value => <Button key={value} variant={mode === value ? 'default' : 'outline'} aria-pressed={mode === value} onClick={() => setMode(value)}>{value === 'answer' ? 'Trả lời' : 'Dẫn dắt từng bước'}</Button>)}</div>
+      <div className="tutor-modes" role="group" aria-label="Chế độ trả lời">{(['answer', 'hint'] as const).map(value => <Button key={value} variant={mode === value ? 'default' : 'outline'} aria-pressed={mode === value} onClick={() => setMode(value)}>{value === 'answer' ? 'Trả lời' : 'Dẫn dắt từng bước'}</Button>)}</div><p className="tutor-mode-note">{mode === 'answer' ? 'Trả lời trực tiếp, kèm nguồn trong học liệu.' : 'Gợi mở từng bước để bạn tự tìm ra, không đưa đáp án ngay.'}</p>
     </header>
     <div ref={messageList} className="tutor-messages" aria-label="Luồng hỏi đáp">
       {history === 'loading' && <p role="status" className="state-panel loading-state"><span className="spinner" aria-hidden="true" />Đang tải lịch sử…</p>}
       {history === 'error' && <div role="alert">Không tải được lịch sử. <Button variant="outline" onClick={() => { setHistory('loading'); setHistoryAttempt(n => n + 1); }}>Thử lại lịch sử</Button></div>}
-      {history === 'ready' && messages.length === 0 && <p className="metadata">Hỏi về học liệu đang đọc. Hãy mở nguồn để kiểm tra câu trả lời.</p>}
+      {history === 'ready' && messages.length === 0 && <div className="tutor-welcome"><p className="tutor-welcome-line">Mình chỉ trả lời từ học liệu của lớp và luôn dẫn nguồn.</p>
+        <div className="tutor-quick" role="group" aria-label="Hỏi nhanh về trang đang đọc">{quickQuestions(context.material_title, String(pageIndex + 1)).map(item => <button key={item.label} type="button" disabled={pending} onClick={() => void send({ question: item.question, mode, page_index: pageIndex })}>{item.label}</button>)}</div></div>}
       {messages.map((message, index) => { const cited = numberByAppearance(message.content ?? '', message.citations); return <article key={message.id} data-last-answer={message.role === 'assistant' && index === messages.length - 1 ? 'true' : undefined} className={`tutor-message ${message.role === 'user' ? 'tutor-question' : ''}`}>
         <p className="metadata">{message.role === 'user' ? message.mode ? message.mode === 'hint' ? 'Dẫn dắt' : 'Trả lời' : 'Bạn' : message.mode === 'hint' ? 'Trợ giảng · Gợi ý' : 'Trợ giảng'}</p>
         {message.status === 'source_withdrawn' ? <p className="tutor-neutral"><Icon name="alert" />{message.notice ?? 'Nguồn này đã bị thu hồi hoặc thay thế.'}</p> : <>
-          <div className={message.status === 'insufficient_evidence' ? 'tutor-neutral' : undefined}>{message.status === 'insufficient_evidence' && <strong><Icon name="alert" />Học liệu chưa đủ căn cứ</strong>}<AnswerText text={message.content ?? message.notice ?? ''} citations={cited} open={open} /></div>
+          <div className={message.status === 'insufficient_evidence' ? 'tutor-neutral' : undefined}>{message.status === 'insufficient_evidence' && <strong><Icon name="alert" />Học liệu chưa đủ căn cứ</strong>}<AnswerText text={message.content ?? message.notice ?? ''} citations={cited} open={open} />{message.status === 'insufficient_evidence' && messages[index - 1]?.role === 'user' && <div className="tutor-next"><button type="button" onClick={() => findInMaterial(searchTerms(messages[index - 1].content ?? ''))}><Icon name="search" />Tìm trong học liệu</button></div>}</div>
           {message.role === 'assistant' && ['ok', 'insufficient_evidence'].includes(message.status) && message.model && <p className="tutor-model">Mô hình: {message.model}</p>}
           {message.limitation && <p className="tutor-neutral"><Icon name="alert" />{message.limitation}</p>}
           {cited.length > 0 && <ol className="tutor-sources" aria-label="Nguồn trích dẫn">{cited.map(citation => <li key={citation.id}><CitationButton citation={citation} open={open} /> <span>{citation.material_title} · tr. {citation.page_label ?? citation.page_index + 1}</span><p>{readableExcerpt(citation.excerpt)}</p><button className="source-open-button" onClick={() => void open(citation)}>Mở đoạn này</button></li>)}</ol>}
+          {message.role === 'assistant' && ['ok', 'insufficient_evidence'].includes(message.status) && !message.id.startsWith('local-') && <AnswerActions message={message} cited={cited} versionId={versionId} pageIndex={pageIndex} />}
         </>}
       </article>; })}
-      {pending && <div className="tutor-waiting"><span className="spinner" aria-hidden="true" /><strong>Đang tìm trong học liệu và soạn câu trả lời…</strong><p>Đã chờ {seconds} giây</p><Button variant="outline" onClick={() => { request.current?.abort(); request.current = null; setPending(false); setNotice('Đã hủy chờ kết quả.'); }}>Hủy chờ</Button></div>}
+      {pending && <div className="tutor-waiting"><span className="spinner" aria-hidden="true" /><strong>Đang tìm trong học liệu và soạn câu trả lời…</strong><p className="tutor-step">{seconds < 4 ? 'Bước 1/2: đang tìm đoạn liên quan trong học liệu' : 'Bước 2/2: đang soạn câu trả lời'}</p><p>Đã chờ {seconds} giây</p><Button variant="outline" onClick={() => { request.current?.abort(); request.current = null; setPending(false); setNotice('Đã hủy chờ kết quả.'); }}>Hủy chờ</Button></div>}
       <div ref={scrollSpace} className="tutor-scroll-space" aria-hidden="true" />
     </div>
     <div className={pending || notice === 'Trợ giảng đã trả lời.' ? 'sr-only' : 'tutor-status'} aria-live="polite" aria-atomic="true">{pending ? 'Đang tìm trong học liệu và soạn câu trả lời…' : notice}</div>
@@ -215,5 +226,6 @@ export function TutorPanel({ context, pageIndex, readingMode = 'pdf', readingMat
       <textarea ref={questionInput} id={`${id}-question`} rows={2} value={question} aria-describedby={`${id}-hint ${id}-count`} aria-invalid={length > 2000} onChange={e => setQuestion(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && e.ctrlKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send({ question, mode, page_index: pageIndex }); } }} />
       <div className="tutor-submit"><p className="tutor-composer-hint"><span id={`${id}-count`} className={length > 2000 ? 'form-error' : undefined}>{length}/2000</span> · <span id={`${id}-hint`}>Mỗi câu được trả lời độc lập · <span className="tutor-hint-key">Ctrl+Enter để gửi</span></span></p><Button type="submit" disabled={pending || history !== 'ready' || !question.trim() || length > 2000}>Hỏi</Button></div>
     </form>
+    <p className="tutor-caution">Trợ giảng có thể sai. Hãy đối chiếu nguồn.</p>
   </section>;
 }

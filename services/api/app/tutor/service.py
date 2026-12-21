@@ -25,7 +25,7 @@ from app.rag.threshold import gate_score, gate_threshold, passes_evidence_gate
 from app.tutor.budget import fit_prompt
 from app.tutor.citations import LIMITATION, parse_citations
 from app.tutor.hint_guard import SENTINEL, enforce_hint
-from app.tutor.models import ChatMessage, ChatSession, Citation
+from app.tutor.models import AnswerFeedback, ChatMessage, ChatSession, Citation
 from app.tutor.prompt import PROMPT_VERSION_ANSWER, PROMPT_VERSION_HINT
 from app.tutor.schemas import (
     AskRequest,
@@ -450,6 +450,15 @@ def list_messages(db: Session, user: User, session_id: UUID) -> list[MessageResp
         if student
         else set()
     )
+    ratings: dict[UUID, str] = {
+        message_id: rating
+        for message_id, rating in db.execute(
+            select(AnswerFeedback.message_id, AnswerFeedback.rating).where(
+                AnswerFeedback.user_id == user.id,
+                AnswerFeedback.message_id.in_([m.id for m in messages]),
+            )
+        ).all()
+    }
     response = []
     for message in messages:
         withdrawn = (
@@ -477,6 +486,13 @@ def list_messages(db: Session, user: User, session_id: UUID) -> list[MessageResp
                 and message.status == "ok"
                 and not citations
                 else None,
+                my_rating=(
+                    "helpful"
+                    if ratings.get(message.id) == "helpful"
+                    else "wrong"
+                    if ratings.get(message.id) == "wrong"
+                    else None
+                ),
             )
         )
     return response
