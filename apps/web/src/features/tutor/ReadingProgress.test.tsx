@@ -84,13 +84,13 @@ it('tab di động đổi chế độ và trích dẫn cùng tài liệu giữ l
   fireEvent.click(source[0]);
   await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent('/doc/v1?page=2&hl=0-3'));
   await waitFor(() => expect(document.querySelector('mark')).toHaveTextContent('Nội'));
-  expect(screen.getByRole('tab', { name: 'Tài liệu' })).toHaveAttribute('aria-selected', 'true');
+  expect(screen.getByRole('tab', { name: 'Học liệu' })).toHaveAttribute('aria-selected', 'true');
   expect(screen.getByText('Một câu hỏi?')).toBeInTheDocument();
   expect(screen.queryByText('Trợ giảng đã trả lời.')).not.toBeInTheDocument(); // Opening clears only the status.
   fireEvent.click(screen.getByRole('tab', { name: 'Trợ giảng' }));
   expect(document.querySelector('.reader-assistant')).toHaveAttribute('data-mobile-hidden', 'false');
   expect(screen.getByLabelText('Luồng hỏi đáp')).toHaveTextContent('Đây là câu trả lời 1 · tr.ii');
-  fireEvent.click(screen.getByRole('tab', { name: 'Tài liệu' }));
+  fireEvent.click(screen.getByRole('tab', { name: 'Học liệu' }));
   expect(document.querySelector('.reader-assistant')).toHaveAttribute('data-mobile-hidden', 'true');
   expect(document.querySelector('.reader-document')).toHaveAttribute('data-mobile-hidden', 'false');
 });
@@ -122,7 +122,7 @@ it.each([true, false])('Về chỗ đang đọc sau khi giáo trình có bản m
   await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent(replaced ? '/doc/v2?page=1' : '/doc/v1'));
   if (replaced) expect(await screen.findByText(/vừa có bản mới/)).toBeInTheDocument();
   else expect(screen.queryByText(/vừa có bản mới/)).not.toBeInTheDocument();
-  expect(screen.queryByText(/Không mở được tài liệu này/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Không mở được học liệu này/)).not.toBeInTheDocument();
 });
 
 function twoMaterials(state: { active: string; hold?: Promise<void> }) {

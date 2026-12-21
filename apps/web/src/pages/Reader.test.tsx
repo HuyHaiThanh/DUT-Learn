@@ -42,13 +42,13 @@ it('links to the class and shows the material title from existing lists', async 
 
 it('the scrolling document pane takes keyboard focus, with or without the tutor', async () => {
   setup('/doc/v1?page=1');
-  const alone = await screen.findByRole('region', { name: 'Nội dung tài liệu' });
+  const alone = await screen.findByRole('region', { name: 'Nội dung học liệu' });
   expect(alone).toHaveAttribute('tabindex', '0');
   alone.focus();
   expect(alone).toHaveFocus();
   cleanupAll();
   setup('/doc/v1?page=1', undefined, true);
-  const pane = await screen.findByRole('tabpanel', { name: 'Tài liệu', hidden: true });
+  const pane = await screen.findByRole('tabpanel', { name: 'Học liệu', hidden: true });
   expect(pane).toHaveAttribute('tabindex', '0');
   // A tab panel cannot sit on <aside> (its implicit role is complementary).
   expect(document.getElementById('reader-pane-assistant')?.tagName).toBe('SECTION');
@@ -116,7 +116,7 @@ it('phím trong ô trang không điều hướng; văn bản không có điều 
 
 it.each([403, 404, 410])('không còn quyền %s có thông báo rõ và không lộ văn bản', async status => {
   setup('/doc/v1?page=1', status);
-  expect(await screen.findByRole('alert')).toHaveTextContent('Không mở được tài liệu này. Tài liệu có thể đã bị thu hồi, lớp đã đóng hoặc bạn không còn quyền truy cập.');
+  expect(await screen.findByRole('alert')).toHaveTextContent('Không mở được học liệu này. Học liệu có thể đã bị thu hồi, lớp đã đóng hoặc bạn không còn quyền truy cập.');
   expect(screen.queryByText('A😀 Nội dung trang')).not.toBeInTheDocument();
 });
 
