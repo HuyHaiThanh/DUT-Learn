@@ -15,6 +15,7 @@ import type { ClassOutletContext } from './class/ClassLayout';
 import { LecturerMaterials, MaterialError, MaterialLinks, useMaterials, type Material } from '@/features/materials';
 import { ConfirmAction } from '@/features/crud';
 import { Announcements } from '@/features/announcements/Announcements';
+import { Workbench } from '@/features/lecturer/Workbench';
 
 function LessonError({ error, id }: { error: Error | null; id?: string }) {
   if (!error) return null;
@@ -94,6 +95,7 @@ export function ClassPage() {
   const chapters = useCollapsed(classId);
   const lessonMaterials = (id: string) => (materials.data ?? []).filter(m => m.lesson_id === id && m.active_version_id);
   return <div className="lesson-page">
+    {lecturer && <Workbench classId={classId} />}
     <Announcements classId={classId} lecturer={lecturer} />
     <section aria-labelledby="lessons-heading" aria-busy={move.isPending}>
       <div className="admin-heading"><h2 id="lessons-heading" className="section-title" data-page-title="">Bài học</h2>{lecturer ? <TitleDialog classId={classId} disabled={move.isPending} /> : lessons.length > 1 && <div className="chapter-toggles"><Button variant="outline" onClick={() => chapters.setAll([])}>Mở rộng tất cả</Button><Button variant="outline" onClick={() => chapters.setAll(lessons.map(l => l.id))}>Thu gọn tất cả</Button></div>}</div>
