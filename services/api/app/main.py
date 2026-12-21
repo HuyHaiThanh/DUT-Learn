@@ -14,6 +14,7 @@ from sqlalchemy.orm.exc import StaleDataError
 from starlette.exceptions import HTTPException
 
 from app.admin.router import router as admin_router
+from app.assignments.files_router import router as assignment_files_router
 from app.assignments.router import router as assignments_router
 from app.auth.router import router as auth_router
 from app.auth.upload_gate import UploadGate
@@ -68,6 +69,7 @@ app.include_router(tutor_router)
 app.include_router(progress_router)
 app.include_router(practice_router)
 app.include_router(assignments_router)
+app.include_router(assignment_files_router)
 app.include_router(notifications_router)
 app.include_router(notes_router)
 app.include_router(search_router)

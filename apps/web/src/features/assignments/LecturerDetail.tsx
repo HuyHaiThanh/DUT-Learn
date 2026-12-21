@@ -8,6 +8,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Confirm, date, ErrorMessage, request, useRefresh, type Assignment, type Grade, type Student, type Version } from './shared';
 import { SubmissionContent } from './SubmissionContent';
+import { Comments, FileLinks } from './files';
+import { Icon } from '@/components/icons';
 import { formatScore, parseScore } from '@/lib/score';
 import { StatusPill } from '@/components/StatusPill';
 
@@ -86,7 +88,7 @@ function GradeForm({ version, refresh, onDirty }: { version: Version & { revisio
       await refresh();
     },
   });
-  return <section className="assignment-grading"><div className="info-card"><h3 className="section-title">Bài nộp</h3><SubmissionContent content={version.content} /></div><div className="assignment-grading-details">
+  return <section className="assignment-grading"><div className="info-card"><h3 className="section-title">Bài nộp</h3><SubmissionContent content={version.content} /><FileLinks files={version.files} base="submission-files" label="Tệp bài nộp" />{(version.files?.length ?? 0) > 0 && <a className="archive-link" href={`/api/submission-versions/${version.version_id ?? version.id}/archive`} download><Icon name="download" />Tải cả bài (.zip)</a>}<Comments versionId={version.version_id ?? version.id} /></div><div className="assignment-grading-details">
     <section><h3 className="section-title">Chấm bài</h3>
     <p className="metadata">Áp dụng tiêu chí ở phần trên.</p>
     <form id={formId} className="admin-form" onSubmit={e => { e.preventDefault(); if (!mutation.isPending && !invalid) mutation.mutate({ grade, comment, baseSignature: base.signature }); }}>

@@ -348,7 +348,6 @@ def test_limits_and_feedback_only():
         (AssignmentCreate, {"title": "x", "instructions": "x" * 20001}),
         (AssignmentCreate, {"title": "x", "criteria": "x" * 5001}),
         (AssignmentUpdate, {"status": None}),
-        (SubmissionCreate, {"content": "", "idempotency_key": "12345678"}),
         (SubmissionCreate, {"content": "x", "idempotency_key": "short"}),
         (SubmissionCreate, {"content": "x" * 20001, "idempotency_key": "12345678"}),
     ]:

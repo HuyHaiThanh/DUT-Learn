@@ -13,7 +13,10 @@ from app.db import get_db
 from app.errors import error_response, http_error
 from app.materials.service import UploadSettings
 
-UPLOAD_PATH = re.compile(r"/api/(?:classes/([^/]+)/materials|materials/([^/]+)/versions)/?$")
+UPLOAD_PATH = re.compile(
+    r"/api/(?:classes/([^/]+)/materials|materials/([^/]+)/versions"
+    r"|assignments/([^/]+)/(?:submissions|files))/?$"
+)
 
 
 class UploadGate:

@@ -8,7 +8,21 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app import idempotency
-from app.assignments.models import Assignment, GradeRevision, Submission, SubmissionVersion
+from app.assignments.files import (
+    SubmissionInput,
+    assignment_files,
+    discard,
+    file_data,
+    store,
+    submission_files,
+)
+from app.assignments.models import (
+    Assignment,
+    GradeRevision,
+    Submission,
+    SubmissionFile,
+    SubmissionVersion,
+)
 from app.assignments.schemas import (
     AssignmentCreate,
     AssignmentResponse,
@@ -22,8 +36,28 @@ from app.courses.locking import recheck_class_role, recheck_student
 from app.courses.models import Class, ClassMember, Lesson
 from app.deps import ClassRole, class_role, require_class_member
 from app.errors import APIError
+from app.materials.storage import LocalStorage, Storage
 from app.notifications.service import notify_class_students, notify_users
 from app.progress.events import record_event
+
+
+def precheck(db: Session, user: User, id: UUID, role: ClassRole) -> None:
+    """Cheap check before an upload body is read (no row locks): unknown or hidden → 404,
+    wrong role → 403. The handler checks again under its locks."""
+    class_id, status = db.execute(
+        select(Assignment.class_id, Assignment.status).where(Assignment.id == id)
+    ).one_or_none() or (None, None)
+    if class_id is None:
+        raise HTTPException(404)
+    try:
+        access(db, user, class_id)
+        current = class_role(db, user, class_id)
+        if status == "draft" and current != "lecturer":
+            raise HTTPException(404)
+        if current != role:
+            raise HTTPException(403)
+    finally:
+        db.rollback()
 
 
 def access(db: Session, user: User, class_id: UUID, role: ClassRole | None = None) -> None:
@@ -82,8 +116,20 @@ def grade_data(item: GradeRevision) -> dict[str, Any]:
     }
 
 
-def version_data(item: Assignment, version: SubmissionVersion) -> dict[str, Any]:
+def version_data(
+    item: Assignment,
+    version: SubmissionVersion,
+    db: Session | None = None,
+    files: dict[UUID, list[SubmissionFile]] | None = None,
+) -> dict[str, Any]:
+    """With `db` (one version) or a prefetched `files` map, include the version's files."""
+    extra: dict[str, Any] = {}
+    if files is None and db is not None:
+        files = submission_files(db, [version.id])
+    if files is not None:
+        extra["files"] = [file_data(f) for f in files.get(version.id, [])]
     return {
+        **extra,
         "id": version.id,
         "version_id": version.id,
         "version_no": version.version_no,
@@ -126,9 +172,11 @@ def summaries(
                 .group_by(Submission.assignment_id)
             ).all()
         )
+    attached = assignment_files(db, ids)
     result = []
     for item in items:
         response = AssignmentResponse.model_validate(item)
+        response.files = [file_data(f) for f in attached.get(item.id, [])]
         if role == "student":
             versions_ = own.get(item.id, [])
             response.my_versions = len(versions_)
@@ -158,15 +206,27 @@ def revision_batches(
     return result
 
 
-def submit(db: Session, user: User, item: Assignment, body: SubmissionCreate) -> dict[str, Any]:
+def submit(
+    db: Session,
+    user: User,
+    item: Assignment,
+    body: SubmissionInput | SubmissionCreate,
+    storage: Storage | None = None,
+) -> dict[str, Any]:
+    if isinstance(body, SubmissionCreate):
+        body = SubmissionInput(content=body.content, idempotency_key=body.idempotency_key, files=[])
+    storage = storage if storage is not None else LocalStorage()
     recheck_student(db, user, item.class_id)
-    payload = {"assignment_id": str(item.id), "content": body.content}
+    payload: dict[str, Any] = {"assignment_id": str(item.id), "content": body.content}
+    if body.files:
+        # I7: the same key with other files is a different request (409), not a replay.
+        payload["files"] = [[f.filename, f.sha256] for f in body.files]
     existing = idempotency.find(db, user.id, "submission", body.idempotency_key, payload)
     if existing:
         old = db.get(SubmissionVersion, existing[1])
         if old is None:
             raise HTTPException(404)
-        return version_data(item, old)
+        return version_data(item, old, db)
     if item.status != "published":
         raise APIError(409, "assignment_closed", "Bài tập đã đóng nộp.")
     submission = db.scalar(
@@ -187,22 +247,46 @@ def submit(db: Session, user: User, item: Assignment, body: SubmissionCreate) ->
     )
     db.add(version)
     db.flush()
-    idempotency.remember(
-        db, user.id, "submission", body.idempotency_key, payload, "submission_version", version.id
-    )
-    record_event(db, user.id, item.class_id, "submission_created", "submission_version", version.id)
+    # Files are written first; if the transaction does not commit they are removed again.
+    written = store(storage, f"submissions/{version.id}", body.files)
     try:
+        db.add_all(
+            SubmissionFile(
+                submission_version_id=version.id,
+                storage_key=key,
+                filename=file.filename,
+                size_bytes=len(file.data),
+                checksum_sha256=file.sha256,
+                content_type=file.content_type,
+            )
+            for file, key in written
+        )
+        idempotency.remember(
+            db,
+            user.id,
+            "submission",
+            body.idempotency_key,
+            payload,
+            "submission_version",
+            version.id,
+        )
+        record_event(
+            db, user.id, item.class_id, "submission_created", "submission_version", version.id
+        )
         db.commit()
-    except IntegrityError:
+    except BaseException as error:
         db.rollback()
+        discard(storage, [key for _, key in written])
+        if not isinstance(error, IntegrityError):
+            raise
         existing = idempotency.find(db, user.id, "submission", body.idempotency_key, payload)
         if existing is None:
             raise
         old = db.get(SubmissionVersion, existing[1])
         if old is None:
             raise HTTPException(404) from None
-        return version_data(item, old)
-    return version_data(item, version)
+        return version_data(item, old, db)
+    return version_data(item, version, db)
 
 
 def version_access(db: Session, user: User, id: UUID) -> tuple[Assignment, SubmissionVersion]:

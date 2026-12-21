@@ -1,6 +1,6 @@
 from datetime import datetime
 from decimal import Decimal
-from typing import Literal, Self
+from typing import Any, Literal, Self
 from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validator
@@ -39,10 +39,12 @@ class AssignmentResponse(AssignmentCreate):
     my_last_submitted_at: datetime | None = None
     my_is_late: bool = False
     my_grade_published: bool = False
+    files: list[dict[str, Any]] = []
 
 
 class SubmissionCreate(BaseModel):
-    content: str = Field(min_length=1, max_length=20000)
+    # UX6: may be empty when files are attached (checked in files.submission_input).
+    content: str = Field(default="", max_length=20000)
     idempotency_key: str = Field(min_length=8, max_length=100)
 
 

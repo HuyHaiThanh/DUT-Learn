@@ -12,9 +12,10 @@ import { isUnauthorized } from '@/features/auth';
 import { formatDateTime } from '@/lib/datetime';
 import { StatusPill } from '@/components/StatusPill';
 
-export type Assignment = { id: string; title: string; instructions: string; criteria: string; due_at: string | null; lesson_id: string | null; status: 'draft' | 'published' | 'closed'; submission_count: number; my_versions: number; my_grade_published: boolean };
+export type FileInfo = { id: string; filename: string; size_bytes: number; content_type: string };
+export type Assignment = { id: string; title: string; instructions: string; criteria: string; due_at: string | null; lesson_id: string | null; status: 'draft' | 'published' | 'closed'; submission_count: number; my_versions: number; my_grade_published: boolean; my_is_late?: boolean; files?: FileInfo[] };
 export type Grade = { revision_id: string; revision_no: number; status: 'draft' | 'published'; grade: number | null; comment: string; criteria_snapshot: string; published_at: string | null };
-export type Version = { id: string; version_id: string; version_no: number; content: string; submitted_at: string; is_late: boolean; grade: Pick<Grade, 'revision_id' | 'grade' | 'comment' | 'published_at'> | null };
+export type Version = { id: string; version_id: string; version_no: number; content: string; submitted_at: string; is_late: boolean; files?: FileInfo[]; grade: Pick<Grade, 'revision_id' | 'grade' | 'comment' | 'published_at'> | null };
 export type Student = { student: { id: string; full_name: string; email: string }; versions: Pick<Version, 'id' | 'version_no' | 'submitted_at' | 'is_late'>[]; latest_grade: Grade | null };
 export const labels = { draft: 'Nháp', published: 'Đang mở nộp', closed: 'Đã đóng' };
 // Time left, rounded down so a close deadline never reads as further away than it is.
@@ -23,7 +24,9 @@ export function deadlineLabel(due: string, now = Date.now()): string {
   if (remaining < 0) return 'Đã quá hạn';
   if (remaining < 3600000) return 'Còn dưới 1 giờ';
   if (remaining < 86400000) return `Còn ${Math.floor(remaining / 3600000)} giờ`;
-  return `Còn ${Math.floor(remaining / 86400000)} ngày`;
+  const days = Math.floor(remaining / 86400000);
+  const hours = Math.floor((remaining % 86400000) / 3600000);
+  return hours ? `Còn ${days} ngày ${hours} giờ` : `Còn ${days} ngày`;
 }
 // What the deadline means for this student: a warning only while there is still something to hand in.
 export function DeadlinePill({ item }: { item: Pick<Assignment, 'due_at' | 'status' | 'my_versions'> }) {

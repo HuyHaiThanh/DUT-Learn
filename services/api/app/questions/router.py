@@ -174,9 +174,7 @@ def _detail(db: Session, user: User, question: ClassQuestion, viewer: str) -> Qu
 def _lock_question(db: Session, question: ClassQuestion) -> None:
     """After the role locks: hold the question row so edits, replies and status changes
     are serialised (an edit cannot land after a reply), then re-read it."""
-    db.execute(
-        select(ClassQuestion.id).where(ClassQuestion.id == question.id).with_for_update()
-    )
+    db.execute(select(ClassQuestion.id).where(ClassQuestion.id == question.id).with_for_update())
     db.refresh(question)
 
 
@@ -299,9 +297,7 @@ def create_question(
             select(MaterialVersion.material_id).where(MaterialVersion.id == data.version_id)
         )
         material = (
-            db.scalar(
-                select(Material).where(Material.id == owner).with_for_update(read=True)
-            )
+            db.scalar(select(Material).where(Material.id == owner).with_for_update(read=True))
             if owner is not None
             else None
         )
