@@ -126,7 +126,16 @@ def resolve_target(db: Session, user: User, item: Notification, role: str | None
             None if found is None else Target(kind="class", class_id=found.class_id, id=found.id)
         )
     elif item.ref_type == "question":
-        target = Target(kind="question", class_id=item.class_id, id=item.ref_id)
+        # UX5: the question must still be visible to this reader (hidden, private).
+        from app.questions.models import ClassQuestion
+        from app.questions.policy import viewer_role
+
+        question = db.get(ClassQuestion, item.ref_id)
+        target = (
+            Target(kind="question", class_id=question.class_id, id=question.id)
+            if question is not None and viewer_role(db, user, question) is not None
+            else None
+        )
     elif item.ref_type == "practice":
         target = Target(kind="practice", class_id=item.class_id, id=item.ref_id)
     else:

@@ -16,6 +16,8 @@ import { reflowPageText } from '@/features/tutor/pageText';
 import { OutlineMenu } from '@/features/outline';
 import { CodeBlock, fenceLanguage } from '@/components/CodeBlock';
 import { BookmarkButton, DocSearch, NotesPanel, SelectionMenu, SidePanel } from '@/features/reader/ReaderTools';
+import { AskLecturerDialog } from '@/features/questions/AskLecturer';
+import { askLecturer } from '@/features/questions/api';
 import { ChapterNav } from '@/features/reader/ChapterNav';
 import './reader.css';
 
@@ -174,6 +176,7 @@ export function Reader() {
   const query = useQuery({ queryKey: ['reader', versionId, page], queryFn: ({ signal }) => loadPage(versionId, page, signal), retry: false, gcTime: 0, staleTime: 0 });
   const error = query.error ?? (mode === 'pdf' ? pdfError : null);
   const context = useQuery({ queryKey: ['reader-context', versionId], queryFn: ({ signal }) => readerContext(versionId, signal), retry: false, gcTime: 0 });
+  const isStudent = !!context.data && me?.classes.find(c => c.class_id === context.data?.class_id)?.role === 'student';
   // Citation navigation keeps the originating conversation; list links carry no state.
   const tutorState = location.state as { tutorVersionId?: string; tutorPageIndex?: number } | null;
   const tutorVersionId = source?.tutorVersionId ?? tutorState?.tutorVersionId ?? versionId;
@@ -290,13 +293,14 @@ export function Reader() {
     {count > 0 && <div className="reader-progress" role="progressbar" aria-label="Tiến độ đọc" aria-valuemin={1} aria-valuemax={count} aria-valuenow={page} aria-valuetext={`Trang ${page}/${count}`}><span style={{ width: `${Math.min(100, page / count * 100)}%` }} /></div>}
     {data && context.isError && <p role="alert" className="reader-notice">Không tải được ngữ cảnh trợ giảng. <Button variant="outline" onClick={() => void context.refetch()}>Thử lại trợ giảng</Button></p>}
     {positionError != null && !isUnauthorized(positionError) && <p role="status" className="reader-notice">Chưa lưu được vị trí đọc gần nhất.</p>}
-    <ReaderLayout tab={tab} setTab={setTab} assistant={tutorContext.data && !errorBlocks(tutorContext) ? <SidePanel tutor={<TutorPanel key={tutorContext.data.material_id} context={tutorContext.data} pageIndex={tutorPageIndex} readingMode={viewMode} readingMaterialId={context.data?.material_id} userId={me?.id} versionId={tutorVersionId} />} notes={context.data?.material_id ? <NotesPanel materialId={context.data.material_id} /> : null} /> : undefined}><div ref={docRoot} className="reader-doc-root">
+    <ReaderLayout tab={tab} setTab={setTab} assistant={tutorContext.data && !errorBlocks(tutorContext) ? <SidePanel tutor={<TutorPanel key={tutorContext.data.material_id} context={tutorContext.data} pageIndex={tutorPageIndex} readingMode={viewMode} readingMaterialId={context.data?.material_id} userId={me?.id} versionId={tutorVersionId} canAskLecturer={isStudent} />} notes={context.data?.material_id ? <NotesPanel materialId={context.data.material_id} /> : null} /> : undefined}><div ref={docRoot} className="reader-doc-root">
       {(highlight || source) && <div ref={sourceBar} tabIndex={-1} className="reader-source-bar" role="region" aria-label="Đang xem nguồn"><strong><Icon name="book" />Đang xem nguồn{source?.ordinal ? ` ${source.ordinal}` : ''} · trang {page}</strong><div><button onClick={() => void returnToReading()}><Icon name="history" />Về chỗ đang đọc</button><button className="source-answer-back" onClick={() => { setTab('assistant'); requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.tutor-panel textarea')?.focus({ preventScroll: true })); }}>Về câu trả lời</button><button aria-label="Đóng nguồn" onClick={closeSource}><Icon name="close" /></button></div></div>}
       {notice && !source && <p role="status" className="reader-notice"><Icon name="alert" />{notice}</p>}
       {error && <div className="state-panel"><p role="alert">Không thể tải tài liệu. Vui lòng thử lại.</p><Button onClick={() => { setPdfError(null); void query.refetch(); }}>Thử lại</Button></div>}
       {!error && viewMode === 'pdf' && <PdfPage key={versionId} versionId={versionId} page={page} zoom={zoom} onError={setPdfError} />}
       {!error && viewMode === 'text' && (!data ? <p className="state-panel loading-state" role="status"><span className="spinner" aria-hidden="true" />Đang tải tài liệu…</p> : <section ref={textPanel} key={`${location.key}-${highlight}`} className={`reader-text-panel${highlight ? ' source-open' : ''}`} aria-label="Văn bản trang"><p className="metadata">Trang {data.page_label}</p>{isCodePage(data) ? <div className="reader-text reader-code">{(() => { const view = codeView(data.text, highlight); return <CodeBlock code={view.text} language={fenceLanguage(data.text.split('\n')[0])}>{view.highlight ? <HighlightedText {...view} /> : undefined}</CodeBlock>; })()}</div> : <div ref={proseRoot} className="reader-text"><HighlightedText text={reflowPageText(data.text)} highlight={highlight} /></div>}</section>)}
-      {data && context.data && <SelectionMenu root={docRoot} offsetsRoot={viewMode === 'text' && !isCodePage(data) ? proseRoot : undefined} versionId={versionId} pageIndex={page - 1} pageLabel={data.page_label} title={context.data.material_title} onAsk={() => setTab('assistant')} />}
+      {data && context.data && <SelectionMenu root={docRoot} offsetsRoot={viewMode === 'text' && !isCodePage(data) ? proseRoot : undefined} versionId={versionId} pageIndex={page - 1} pageLabel={data.page_label} title={context.data.material_title} onAsk={() => setTab('assistant')} onAskLecturer={isStudent ? text => askLecturer({ title: `Hỏi về đoạn: ${text}`, quote: text, pageIndex: page - 1 }) : undefined} />}
+      {isStudent && context.data && <AskLecturerDialog classId={context.data.class_id} versionId={versionId} pageLabel={index => index === page - 1 && data ? data.page_label : String(index + 1)} />}
       {context.data && count > 0 && page >= count && <ChapterNav classId={context.data.class_id} materialId={context.data.material_id} />}
       </div>
     </ReaderLayout>

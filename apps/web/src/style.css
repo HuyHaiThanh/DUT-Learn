@@ -551,3 +551,48 @@ kbd { font-family: var(--font-sans); font-size: 12px; padding: 1px 6px; border: 
 .hljs-title, .hljs-title.function_, .hljs-function .hljs-title { color: #e2b6ff; }
 .hljs-meta, .hljs-meta .hljs-keyword { color: #ff9aa2; }
 .hljs-variable, .hljs-params, .hljs-attr { color: #e6edf6; }
+
+/* UX5: class questions */
+.questions-page { display: grid; grid-template-columns: minmax(280px, 2fr) 3fr; gap: 24px; align-items: start; }
+.question-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 4px 14px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.chip:hover { border-color: var(--brand); }
+.chip[aria-pressed="true"] { background: var(--brand); border-color: var(--brand); color: #fff; }
+.chip:disabled { opacity: .6; cursor: default; }
+.question-items { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.question-item { display: grid; gap: 6px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); text-decoration: none; }
+.question-item:hover { border-color: var(--brand); }
+.question-item[aria-current="page"] { border-color: var(--brand); box-shadow: inset 3px 0 0 var(--brand); }
+.question-badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.question-status, .question-tag { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--brand-tint); color: var(--brand-ink); }
+.question-status .icon, .question-tag .icon { width: 14px; height: 14px; }
+.question-open { background: var(--warn-soft); color: var(--warn); }
+.question-resolved { background: var(--ok-soft); color: var(--ok); }
+.question-tag { background: transparent; border: 1px solid var(--line); color: var(--ink-2); margin-left: 6px; }
+.question-endorsed { border-color: var(--ok); color: var(--ok); }
+.questions-detail { position: sticky; top: 16px; }
+.question-detail { display: grid; gap: 12px; padding: 20px; border: 1px solid var(--line); border-radius: 16px; background: var(--surface); }
+.question-title { font-size: 20px; font-weight: 700; }
+.question-body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.question-source a, .question-snapshot-sources a { display: inline-flex; align-items: center; gap: 6px; }
+.question-snapshot { padding: 12px 14px; border-radius: 12px; border: 1px dashed var(--ai); background: var(--ai-soft); }
+.question-snapshot-head { display: flex; align-items: center; gap: 6px; font-weight: 600; color: var(--ai); }
+.question-snapshot-sources { margin: 8px 0 0; padding-left: 18px; }
+.question-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.question-replies-head { font-size: 15px; font-weight: 700; }
+.question-replies { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.question-replies li { padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); }
+.question-replies li.by-lecturer { border-left: 3px solid var(--brand); }
+.link-button { background: none; border: 0; padding: 0; color: var(--brand); font: inherit; font-size: 14px; text-decoration: underline; cursor: pointer; }
+.questions-back { display: none; }
+.question-visibility { display: grid; gap: 6px; border: 0; padding: 0; margin: 0; }
+.question-visibility legend { font-weight: 600; margin-bottom: 4px; }
+.question-visibility label, .question-attach { display: flex; align-items: center; gap: 8px; min-height: 32px; }
+@media (max-width: 860px) {
+  .questions-page { grid-template-columns: 1fr; }
+  .questions-page.has-detail .questions-list, .questions-page:not(.has-detail) .questions-detail { display: none; }
+  .questions-back { display: inline-block; }
+  .questions-detail { position: static; }
+  .question-detail { padding: 14px; }
+}
+.tab-count { display: inline-flex; min-width: 20px; height: 20px; margin-left: 6px; padding: 0 6px; align-items: center; justify-content: center; border-radius: 999px; background: var(--warn); color: #fff; font-size: 12px; font-weight: 700; }

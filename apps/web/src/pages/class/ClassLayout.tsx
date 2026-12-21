@@ -10,8 +10,16 @@ import { homePath, isUnauthorized, useMe } from '@/features/auth';
 import { LoginRedirect, RetryError, StaleNotice } from '@/components/feedback';
 import { formatTerm } from '../Classes';
 import { PageBand } from '@/components/PageBand';
+import { useQuestions } from '@/features/questions/api';
 
 export interface ClassOutletContext { classroom: ClassDetail; me: Me }
+
+/** Lecturer: number of unanswered questions on the "Hỏi đáp" tab. */
+function OpenCount({ classId }: { classId: string }) {
+  const open = useQuestions(classId, 'open');
+  const count = open.data?.length ?? 0;
+  return count > 0 ? <span className="tab-count" aria-label={`, ${count} câu chưa trả lời`}>{count}</span> : null;
+}
 
 export function ClassLayout() {
   const { classId = '' } = useParams();
@@ -46,6 +54,7 @@ export function ClassLayout() {
       <NavLink className="nav-link shrink-0 whitespace-nowrap" to={`/lop/${classId}/bai-tap`}>Bài tập</NavLink>
       <NavLink className="nav-link shrink-0 whitespace-nowrap" to={`/lop/${classId}/luyen-tap`}>Luyện tập</NavLink>
       <NavLink className="nav-link shrink-0 whitespace-nowrap" to={`/lop/${classId}/tien-do`}>Tiến độ</NavLink>
+      <NavLink className="nav-link shrink-0 whitespace-nowrap" to={`/lop/${classId}/hoi-dap`}>Hỏi đáp{data.role === 'lecturer' && <OpenCount classId={data.id} />}</NavLink>
       <NavLink className="nav-link shrink-0 whitespace-nowrap" to={`/lop/${classId}/ghi-chu`}>Ghi chú</NavLink>
     </nav>
     </PageBand><div className="page-body">{classroom.isError && !shellNotice && <StaleNotice retry={() => void classroom.refetch()} />}<Outlet context={{ classroom: data, me } satisfies ClassOutletContext} /></div>
