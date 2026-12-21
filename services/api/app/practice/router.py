@@ -153,6 +153,9 @@ def report_question(
 ) -> ReportOut:
     service.require_student(db, user, question)
     recheck_student(db, user, question.class_id)
+    if question.status != "published":
+        # A retired question stays readable to students who tried it, but is not reportable.
+        raise HTTPException(404)
     tried = db.scalar(
         select(PracticeAttempt.id)
         .where(PracticeAttempt.question_id == question.id, PracticeAttempt.student_id == user.id)

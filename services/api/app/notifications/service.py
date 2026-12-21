@@ -137,7 +137,15 @@ def resolve_target(db: Session, user: User, item: Notification, role: str | None
             else None
         )
     elif item.ref_type == "practice":
-        target = Target(kind="practice", class_id=item.class_id, id=item.ref_id)
+        # UX7: only `practice_reported` uses this, and only lecturers of the class may follow it.
+        from app.practice.models import PracticeQuestion
+
+        practice = db.get(PracticeQuestion, item.ref_id)
+        target = (
+            Target(kind="practice", class_id=practice.class_id, id=practice.id)
+            if practice is not None and role == "lecturer"
+            else None
+        )
     else:
         target = None
     # A target always belongs to the notification's class; anything else is not followed.
@@ -176,6 +184,9 @@ def list_notifications(
         role, code = roles.get(item.class_id, (None, ""))
         if role is None:
             # Left the class or the class closed: the old notice says nothing of it now.
+            continue
+        if item.type == "practice_reported" and role != "lecturer":
+            # UX7: the title quotes the reported question; a former lecturer no longer sees it.
             continue
         items.append(
             NotificationOut(

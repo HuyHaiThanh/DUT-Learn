@@ -264,14 +264,15 @@ const REASON_LABEL: Record<PracticeReport['reason'], string> = { wrong_key: 'Đ�
 
 function ReportsPanel({ classId }: { classId: string }) {
   const client = useQueryClient();
+  const summary = useRef<HTMLElement>(null);
   const query = useQuery({ queryKey: ['practice', classId, 'reports'], queryFn: () => apiFetch<PracticeReport[]>(`/classes/${classId}/practice/reports`), retry: false });
   const resolve = useMutation({
     mutationFn: (reportId: string) => apiFetch<PracticeReport>(`/practice-reports/${reportId}/resolve`, { method: 'POST' }),
-    onSuccess: async () => { await client.invalidateQueries({ queryKey: ['practice', classId, 'reports'] }); },
+    onSuccess: async () => { await client.invalidateQueries({ queryKey: ['practice', classId, 'reports'] }); summary.current?.focus(); },
   });
   const reports = Array.isArray(query.data) ? query.data : [];
   return <details className="practice-reports" open={reports.length > 0}>
-    <summary>Báo lỗi từ sinh viên ({reports.length})</summary>
+    <summary ref={summary}>Báo lỗi từ sinh viên ({reports.length})</summary>
     {query.isError && <PracticeError error={query.error} />}
     {!query.isPending && !reports.length && <p className="metadata">Không có báo lỗi chưa xử lý.</p>}
     <ul>{reports.map(r => <li key={r.id} className="practice-card">

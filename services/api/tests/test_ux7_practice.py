@@ -6,10 +6,12 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import select, update
 
+from app.courses.models import ClassMember
 from app.notifications.models import Notification
 from app.practice.models import PracticeAttempt
 from app.practice.review import review_due
-from tests.test_practice import CSRF, attempt, create, login, practice_data  # noqa: F401
+from tests.test_practice import CSRF, attempt, create, login
+from tests.test_practice import practice_data as practice_data
 
 T0 = datetime(2026, 12, 1, 8, tzinfo=UTC)
 
@@ -187,3 +189,74 @@ def test_resolve_unknown_report(db_client, practice_data):
     assert (
         db_client.post(f"/api/practice-reports/{uuid4()}/resolve", headers=CSRF).status_code == 404
     )
+
+
+@pytest.mark.parametrize("how", ["retire", "patch"])
+def test_report_retired_question_404(db_client, practice_data, how):
+    question = create(db_client, practice_data, publish=True)
+    login(db_client, practice_data, "student")
+    attempt(db_client, question, "0")
+    login(db_client, practice_data, "lecturer")
+    if how == "retire":
+        path = f"/api/practice/{question['id']}/retire"
+        assert db_client.post(path, headers=CSRF).status_code == 200
+    else:
+        body = {"stem": "1 + 1 = ?"}
+        path = f"/api/practice/{question['id']}"
+        assert db_client.patch(path, headers=CSRF, json=body).status_code == 200
+    login(db_client, practice_data, "student")
+    assert report(db_client, question).status_code == 404
+    # nor is it due for review any more, even when overdue
+    backdate(practice_data[0], question["id"], practice_data[3]["student"], 5)
+    review = db_client.get(f"/api/classes/{practice_data[1].id}/practice/review").json()
+    assert question["id"] not in [q["id"] for q in review]
+
+
+def test_review_closed_class_404(db_client, practice_data):
+    db, classroom, *_ = practice_data
+    classroom.status = "closed"
+    db.commit()
+    login(db_client, practice_data, "student")
+    assert db_client.get(f"/api/classes/{classroom.id}/practice/review").status_code == 404
+
+
+def test_resolve_admin_retired_and_idempotent(db_client, practice_data):
+    db, classroom, _, actors, _ = practice_data
+    question = create(db_client, practice_data, publish=True)
+    login(db_client, practice_data, "student")
+    attempt(db_client, question, "0")
+    created = report(db_client, question).json()
+    login(db_client, practice_data, "lecturer")
+    assert db_client.post(f"/api/practice/{question['id']}/retire", headers=CSRF).status_code == 200
+    resolve = f"/api/practice-reports/{created['id']}/resolve"
+    login(db_client, practice_data, "admin")
+    assert db_client.post(resolve, headers=CSRF).status_code == 404
+    login(db_client, practice_data, "student")
+    assert db_client.post(resolve, headers=CSRF).status_code == 403
+    login(db_client, practice_data, "lecturer")
+    first = db_client.post(resolve, headers=CSRF).json()
+    second = db_client.post(resolve, headers=CSRF).json()
+    assert first["resolved_at"] is not None and second["resolved_at"] == first["resolved_at"]
+
+
+def test_report_notice_hidden_after_role_change(db_client, practice_data):
+    db, classroom, _, actors, _ = practice_data
+    question = create(db_client, practice_data, publish=True)
+    login(db_client, practice_data, "student")
+    attempt(db_client, question, "0")
+    assert report(db_client, question).status_code == 201
+    login(db_client, practice_data, "lecturer")
+    notices = [
+        n
+        for n in db_client.get("/api/me/notifications").json()["items"]
+        if n["type"] == "practice_reported"
+    ]
+    assert notices and notices[0]["target"]["id"] == question["id"]
+    db.execute(
+        update(ClassMember)
+        .where(ClassMember.class_id == classroom.id, ClassMember.user_id == actors["lecturer"])
+        .values(role="student")
+    )
+    db.commit()
+    kinds = [n["type"] for n in db_client.get("/api/me/notifications").json()["items"]]
+    assert "practice_reported" not in kinds
