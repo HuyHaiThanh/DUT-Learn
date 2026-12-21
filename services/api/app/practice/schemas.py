@@ -95,9 +95,37 @@ class GenerateResponse(BaseModel):
     prompt_version: Literal["practice-v2"]
 
 
+class LastAttempt(BaseModel):
+    is_correct: bool | None
+    submitted_at: datetime
+
+
 class StudentQuestion(QuestionView):
     my_attempts: int
     my_last_correct: bool | None
+    # UX7: the caller's own latest attempt and review date (never anyone else's).
+    my_last: LastAttempt | None = None
+    review_due_at: datetime | None = None
+
+
+ReportReason = Literal["wrong_key", "unclear", "off_topic", "other"]
+
+
+class ReportCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reason: ReportReason
+    note: str | None = Field(default=None, max_length=500)
+
+
+class ReportOut(BaseModel):
+    id: UUID
+    question_id: UUID
+    stem: str
+    reason: ReportReason
+    note: str | None
+    student_name: str
+    created_at: datetime
+    resolved_at: datetime | None
 
 
 class AttemptCreate(BaseModel):
