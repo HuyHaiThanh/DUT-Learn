@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.admin import service
+from app.admin import roster, service
 from app.admin.schemas import (
     AdminUserView,
     ClassCreate,
@@ -214,3 +214,15 @@ def delete_member(
     db.delete(member)
     db.commit()
     return Response(status_code=204)
+
+
+@router.post("/classes/{class_id}/members/import")
+def import_members(
+    class_id: UUID,
+    dry_run: bool = True,
+    actor: User = Depends(require_admin),
+    data: bytes = Depends(roster.read_csv),
+    db: Session = Depends(get_db),
+) -> roster.ImportResult:
+    """UX8: CSV roster import; ``dry_run`` (default) only returns the plan."""
+    return roster.import_roster(db, actor, class_id, data, dry_run)

@@ -15,7 +15,8 @@ from app.materials.service import UploadSettings
 
 UPLOAD_PATH = re.compile(
     r"/api/(?:classes/([^/]+)/materials|materials/([^/]+)/versions"
-    r"|assignments/([^/]+)/(?:submissions|files))/?$"
+    r"|assignments/([^/]+)/(?:submissions|files)"
+    r"|admin/classes/([^/]+)/members/import)/?$"
 )
 
 

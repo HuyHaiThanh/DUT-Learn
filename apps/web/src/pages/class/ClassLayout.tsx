@@ -56,6 +56,7 @@ export function ClassLayout() {
       <NavLink className="nav-link shrink-0 whitespace-nowrap" to={`/lop/${classId}/tien-do`}>Tiến độ</NavLink>
       <NavLink className="nav-link shrink-0 whitespace-nowrap" to={`/lop/${classId}/hoi-dap`}>Hỏi đáp{data.role === 'lecturer' && <OpenCount classId={data.id} />}</NavLink>
       <NavLink className="nav-link shrink-0 whitespace-nowrap" to={`/lop/${classId}/ghi-chu`}>Ghi chú</NavLink>
+      {data.role === 'lecturer' && <NavLink className="nav-link shrink-0 whitespace-nowrap" to={`/lop/${classId}/bang-diem`}>Bảng điểm</NavLink>}
     </nav>
     </PageBand><div className="page-body">{classroom.isError && !shellNotice && <StaleNotice retry={() => void classroom.refetch()} />}<Outlet context={{ classroom: data, me } satisfies ClassOutletContext} /></div>
   </div>;

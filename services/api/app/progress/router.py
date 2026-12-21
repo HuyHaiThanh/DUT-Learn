@@ -14,6 +14,7 @@ from app.db import get_db
 from app.deps import class_role, require_class_lecturer, require_class_member, require_user
 from app.materials.models import Chunk, Material, MaterialVersion
 from app.materials.policy import can_read_version
+from app.progress import gradebook, workbench
 from app.progress.models import ReadingPosition
 from app.progress.schemas import EventInput, ProgressResponse, StudentProgress
 from app.progress.service import class_progress as batch_class_progress
@@ -72,6 +73,47 @@ def class_progress(
             )
         )
     return rows
+
+
+@router.get("/classes/{class_id}/gradebook")
+def class_gradebook(
+    response: Response,
+    classroom: Class = Depends(require_class_lecturer),
+    db: Session = Depends(get_db),
+) -> gradebook.Gradebook:
+    """UX8: students x assignments for the class's lecturers; no ranking."""
+    response.headers["Cache-Control"] = "private, no-store"
+    return gradebook.build(db, classroom.id)
+
+
+@router.get("/classes/{class_id}/workbench")
+def class_workbench(
+    response: Response,
+    classroom: Class = Depends(require_class_lecturer),
+    db: Session = Depends(get_db),
+) -> workbench.Workbench:
+    """UX8: pending work and a 7-day summary of this class, for its lecturers."""
+    response.headers["Cache-Control"] = "private, no-store"
+    return workbench.build(db, classroom.id)
+
+
+@router.get("/classes/{class_id}/gradebook.csv")
+def class_gradebook_csv(
+    include_drafts: bool = False,
+    classroom: Class = Depends(require_class_lecturer),
+    db: Session = Depends(get_db),
+) -> Response:
+    body = gradebook.to_csv(gradebook.build(db, classroom.id), include_drafts)
+    name = "".join(c if c.isascii() and (c.isalnum() or c in "-_") else "-" for c in classroom.code)
+    return Response(
+        content=body.encode("utf-8"),
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="bang-diem-{name}.csv"',
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 class PositionInput(BaseModel):

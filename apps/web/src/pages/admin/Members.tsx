@@ -8,6 +8,7 @@ import { EditAction } from '@/features/crud';
 import { ApiError } from '@/api/client';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
+import { RosterImport } from './RosterImport';
 import { Email, Empty, Field, matches, MutationError, QueryState, SelectField, Table } from './shared';
 
 function Remove({ member, name, classroom, onRemoved }: { member: Member; name: string; classroom: AdminClass; onRemoved: (name: string) => void }) {
@@ -63,6 +64,7 @@ function MemberPage({ classId }: { classId: string }) {
       <SelectField label="Vai trò trong lớp" value={role} onChange={e => setRole(e.target.value as MemberCreate['role'])}><option value="student">Sinh viên</option><option value="lecturer">Giảng viên</option></SelectField>
       <Button type="submit" disabled={!selected || enroll.isPending}>{enroll.isPending ? 'Đang gửi…' : 'Ghi danh'}</Button>
     </fieldset><MutationError error={enroll.error} conflict="Người dùng này đã là thành viên lớp." /></form>
+    <RosterImport classId={classId} />
     {notice && <p role="status" className="admin-success">{notice}</p>}
     {(['lecturer', 'student'] as const).map(group => {
       const rows = members.data?.filter(m => m.role === group) ?? [];
