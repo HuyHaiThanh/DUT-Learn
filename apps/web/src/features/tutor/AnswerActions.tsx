@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ApiError, apiFetch } from '@/api/client';
 import { Icon } from '@/components/icons';
 import type { NoteInput } from '@/features/reader/api';
+import { askLecturer } from '@/features/questions/api';
 import type { Citation, Message } from './api';
 
 export type Reason = 'incorrect' | 'not_in_source' | 'unclear' | 'other';
@@ -24,7 +25,8 @@ export function quickQuestions(title: string | undefined, pageLabel: string) {
   ];
 }
 
-export function AnswerActions({ message, cited, versionId, pageIndex }: { message: Message; cited: Citation[]; versionId?: string; pageIndex: number }) {
+/** `question` (the student's own question) turns on "Hỏi giảng viên", which attaches this answer. */
+export function AnswerActions({ message, cited, versionId, pageIndex, question }: { message: Message; cited: Citation[]; versionId?: string; pageIndex: number; question?: string }) {
   const [rating, setRating] = useState<'helpful' | 'wrong' | null>(message.my_rating ?? null);
   const [reason, setReason] = useState<Reason | null>(null);
   const [busy, setBusy] = useState(false);
@@ -54,6 +56,7 @@ export function AnswerActions({ message, cited, versionId, pageIndex }: { messag
       }}><Icon name="note" />{saved === 'saved' ? 'Đã lưu' : 'Lưu vào ghi chú'}</button>}
       <button type="button" aria-pressed={rating === 'helpful'} disabled={busy} onClick={() => void rate(rating === 'helpful' ? null : 'helpful')}><Icon name="thumbUp" />Hữu ích</button>
       <button type="button" aria-pressed={rating === 'wrong'} disabled={busy} onClick={() => void rate(rating === 'wrong' ? null : 'wrong')}><Icon name="thumbDown" />Chưa đúng</button>
+      {question !== undefined && <button type="button" onClick={() => askLecturer({ title: question, pageIndex, tutorMessageId: message.id })}><Icon name="help" />Hỏi giảng viên</button>}
     </div>
     {rating === 'wrong' && <div className="answer-reasons" role="group" aria-label="Lý do chưa đúng">{(Object.keys(REASON_LABEL) as Reason[]).map(key => <button key={key} type="button" aria-pressed={reason === key} disabled={busy} onClick={() => void rate('wrong', key)}>{REASON_LABEL[key]}</button>)}</div>}
     <p className="sr-only" role="status" aria-live="polite">{status}</p>

@@ -182,10 +182,10 @@ it.each([
   const { mock } = setup({ path });
   const nav = await screen.findByRole('navigation', { name: 'Nội dung lớp' });
   const links = within(nav).getAllByRole('link');
-  expect(links).toHaveLength(5);
+  expect(links).toHaveLength(6);
   expect(links.map(link => [link.textContent, link.getAttribute('href')])).toEqual([
     ['Bài học', '/lop/c1'], ['Bài tập', '/lop/c1/bai-tap'],
-    ['Luyện tập', '/lop/c1/luyen-tap'], ['Tiến độ', '/lop/c1/tien-do'], ['Ghi chú', '/lop/c1/ghi-chu'],
+    ['Luyện tập', '/lop/c1/luyen-tap'], ['Tiến độ', '/lop/c1/tien-do'], ['Hỏi đáp', '/lop/c1/hoi-dap'], ['Ghi chú', '/lop/c1/ghi-chu'],
   ]);
   for (const link of links) {
     if (link.textContent === active) expect(link).toHaveAttribute('aria-current', 'page');

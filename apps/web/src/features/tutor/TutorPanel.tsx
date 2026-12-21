@@ -39,7 +39,7 @@ export function searchTerms(question: string) {
   return words.slice(0, 6).join(' ') || question.trim().slice(0, 60);
 }
 
-export function TutorPanel({ context, pageIndex, readingMode = 'pdf', readingMaterialId, userId, versionId }: { context: Context; pageIndex: number; readingMode?: 'pdf' | 'text'; readingMaterialId?: string; userId?: string; versionId?: string }) {
+export function TutorPanel({ context, pageIndex, readingMode = 'pdf', readingMaterialId, userId, versionId, canAskLecturer = false }: { context: Context; pageIndex: number; readingMode?: 'pdf' | 'text'; readingMaterialId?: string; userId?: string; versionId?: string; canAskLecturer?: boolean }) {
   const navigate = useNavigate();
   const location = useLocation();
   const id = useId();
@@ -213,7 +213,7 @@ export function TutorPanel({ context, pageIndex, readingMode = 'pdf', readingMat
           {message.role === 'assistant' && ['ok', 'insufficient_evidence'].includes(message.status) && message.model && <p className="tutor-model">Mô hình: {message.model}</p>}
           {message.limitation && <p className="tutor-neutral"><Icon name="alert" />{message.limitation}</p>}
           {cited.length > 0 && <ol className="tutor-sources" aria-label="Nguồn trích dẫn">{cited.map(citation => <li key={citation.id}><CitationButton citation={citation} open={open} /> <span>{citation.material_title} · tr. {citation.page_label ?? citation.page_index + 1}</span><p>{readableExcerpt(citation.excerpt)}</p><button className="source-open-button" onClick={() => void open(citation)}>Mở đoạn này</button></li>)}</ol>}
-          {message.role === 'assistant' && ['ok', 'insufficient_evidence'].includes(message.status) && !message.id.startsWith('local-') && <AnswerActions message={message} cited={cited} versionId={versionId} pageIndex={pageIndex} />}
+          {message.role === 'assistant' && ['ok', 'insufficient_evidence'].includes(message.status) && !message.id.startsWith('local-') && <AnswerActions message={message} cited={cited} versionId={versionId} pageIndex={pageIndex} question={canAskLecturer && messages[index - 1]?.role === 'user' ? messages[index - 1].content ?? '' : undefined} />}
         </>}
       </article>; })}
       {pending && <div className="tutor-waiting"><span className="spinner" aria-hidden="true" /><strong>Đang tìm trong học liệu và soạn câu trả lời…</strong><p className="tutor-step">{seconds < 4 ? 'Bước 1/2: đang tìm đoạn liên quan trong học liệu' : 'Bước 2/2: đang soạn câu trả lời'}</p><p>Đã chờ {seconds} giây</p><Button variant="outline" onClick={() => { request.current?.abort(); request.current = null; setPending(false); setNotice('Đã hủy chờ kết quả.'); }}>Hủy chờ</Button></div>}

@@ -13,6 +13,7 @@ from app.notes import models as notes_models  # noqa: F401
 from app.notifications import models as notifications_models  # noqa: F401
 from app.practice import models as practice_models  # noqa: F401
 from app.progress import models as progress_models  # noqa: F401
+from app.questions import models as questions_models  # noqa: F401
 from app.tutor import models as tutor_models  # noqa: F401
 
 url = get_settings().database_url

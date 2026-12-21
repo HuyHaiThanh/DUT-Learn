@@ -131,7 +131,7 @@ export function SidePanel({ tutor, notes }: { tutor: ReactNode; notes: ReactNode
 type Picked = { text: string; offsets: [number, number] | null; top: number; left: number };
 
 /** Floating menu for a text selection inside `root`: ask, note, copy with source. */
-export function SelectionMenu({ root, offsetsRoot, versionId, pageIndex, pageLabel, title, onAsk }: { root: RefObject<HTMLElement | null>; offsetsRoot?: RefObject<HTMLElement | null>; versionId: string; pageIndex: number; pageLabel: string; title: string; onAsk: () => void }) {
+export function SelectionMenu({ root, offsetsRoot, versionId, pageIndex, pageLabel, title, onAsk, onAskLecturer }: { root: RefObject<HTMLElement | null>; offsetsRoot?: RefObject<HTMLElement | null>; versionId: string; pageIndex: number; pageLabel: string; title: string; onAsk: () => void; onAskLecturer?: (text: string) => void }) {
   const [picked, setPicked] = useState<Picked | null>(null);
   const [noting, setNoting] = useState<Picked | null>(null);
   const [body, setBody] = useState('');
@@ -165,6 +165,7 @@ export function SelectionMenu({ root, offsetsRoot, versionId, pageIndex, pageLab
   return <>
     {picked && <div ref={menu} className="selection-menu" role="toolbar" aria-label="Thao tác với đoạn đã chọn" style={{ top: Math.max(8, picked.top - 48), left: picked.left }}>
       <button type="button" onClick={() => { askTutor(picked.text); onAsk(); setPicked(null); }}><Icon name="spark" />Hỏi trợ giảng</button>
+      {onAskLecturer && <button type="button" onClick={() => { onAskLecturer(picked.text); setPicked(null); }}><Icon name="help" />Hỏi giảng viên</button>}
       <button type="button" onClick={() => { setNoting(picked); setBody(''); create.reset(); setPicked(null); }}><Icon name="note" />Ghi chú</button>
       <button type="button" onClick={() => { void navigator.clipboard?.writeText(citedCopy(picked.text, title, pageLabel)).then(() => setCopied(true)); }}><Icon name="copy" />{copied ? 'Đã chép' : 'Sao chép kèm nguồn'}</button>
     </div>}

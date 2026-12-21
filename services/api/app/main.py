@@ -33,6 +33,7 @@ from app.notes.router import router as notes_router
 from app.notifications.router import router as notifications_router
 from app.practice.router import router as practice_router
 from app.progress.router import router as progress_router
+from app.questions.router import router as questions_router
 from app.rag.llm import register_llm_errors
 from app.search.router import router as search_router
 from app.tutor.feedback import router as feedback_router
@@ -71,6 +72,7 @@ app.include_router(notifications_router)
 app.include_router(notes_router)
 app.include_router(search_router)
 app.include_router(feedback_router)
+app.include_router(questions_router)
 logger = logging.getLogger(__name__)
 
 

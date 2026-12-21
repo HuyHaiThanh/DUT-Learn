@@ -17,6 +17,7 @@ import { Assignments } from '@/pages/class/Assignments';
 import { Practice } from '@/pages/class/Practice';
 import { Progress } from '@/pages/class/Progress';
 import { ClassNotes } from '@/pages/class/Notes';
+import { Questions } from '@/pages/class/Questions';
 import { Reader } from '@/pages/Reader';
 import { AdminLayout } from '@/pages/admin/AdminLayout';
 import { Users } from '@/pages/admin/Users';
@@ -173,5 +174,5 @@ function PageTitle() {
 }
 
 export function App() {
-  return <><PageTitle /><Routes><Route path="/" element={<Landing />} /><Route path="/login" element={<Login />} /><Route element={<Shell />}><Route path="/hoc" element={<Classes role="student" />} /><Route path="/giang-day" element={<Classes role="lecturer" />} /><Route path="/quan-tri" element={<AdminLayout />}><Route index element={<Navigate to="nguoi-dung" replace />} /><Route path="nguoi-dung" element={<Users />} /><Route path="hoc-phan" element={<Courses />} /><Route path="lop-hoc-phan" element={<AdminClasses />} /><Route path="lop-hoc-phan/:classId" element={<Members />} /></Route><Route path="/lop/:classId" element={<ClassLayout />}><Route index element={<ClassPage />} /><Route path="bai-tap/*" element={<Assignments />} /><Route path="luyen-tap/*" element={<Practice />} /><Route path="tien-do" element={<Progress />} /><Route path="ghi-chu" element={<ClassNotes />} /></Route><Route path="/doc/:versionId" element={<Reader />} /></Route><Route path="*" element={<NotFound />} /></Routes></>;
+  return <><PageTitle /><Routes><Route path="/" element={<Landing />} /><Route path="/login" element={<Login />} /><Route element={<Shell />}><Route path="/hoc" element={<Classes role="student" />} /><Route path="/giang-day" element={<Classes role="lecturer" />} /><Route path="/quan-tri" element={<AdminLayout />}><Route index element={<Navigate to="nguoi-dung" replace />} /><Route path="nguoi-dung" element={<Users />} /><Route path="hoc-phan" element={<Courses />} /><Route path="lop-hoc-phan" element={<AdminClasses />} /><Route path="lop-hoc-phan/:classId" element={<Members />} /></Route><Route path="/lop/:classId" element={<ClassLayout />}><Route index element={<ClassPage />} /><Route path="bai-tap/*" element={<Assignments />} /><Route path="luyen-tap/*" element={<Practice />} /><Route path="tien-do" element={<Progress />} /><Route path="hoi-dap" element={<Questions />} /><Route path="hoi-dap/:questionId" element={<Questions />} /><Route path="ghi-chu" element={<ClassNotes />} /></Route><Route path="/doc/:versionId" element={<Reader />} /></Route><Route path="*" element={<NotFound />} /></Routes></>;
 }
