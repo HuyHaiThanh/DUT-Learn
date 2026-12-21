@@ -139,7 +139,7 @@ function Shell() {
       </nav>
       <Breadcrumb me={user} />
       <div className="shell-tools">
-        <button type="button" className="shell-search" onClick={openSearch} aria-label="Tìm nhanh (Ctrl+K)"><Icon name="search" /><span className="shell-search-text">Tìm nhanh…</span><kbd className="shell-search-key">Ctrl K</kbd></button>
+        <button type="button" className="shell-search" onClick={openSearch} aria-keyshortcuts="Control+K"><Icon name="search" /><span className="shell-search-text">Tìm nhanh</span><kbd className="shell-search-key">Ctrl K</kbd></button>
         <NotificationBell userId={user.id} />
         <span className="shell-wide"><ThemeToggle theme={theme} toggle={toggleTheme} /></span>
         <span className="shell-wide"><HelpMenu onShortcuts={openHelp} onTour={() => setTourOpen(true)} /></span>
