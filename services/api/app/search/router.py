@@ -134,7 +134,10 @@ def search_class(
     hits = []
     for chunk, mid, title in rows:
         snippet, marks = snippet_for(chunk.text, terms)
-        first = first_match(chunk.text, terms, q)
+        # Offsets are only known to fit the start page when the chunk stays on it.
+        first = (
+            first_match(chunk.text, terms, q) if chunk.page_index_end == chunk.page_index else None
+        )
         hits.append(
             SearchHit(
                 material_id=mid,

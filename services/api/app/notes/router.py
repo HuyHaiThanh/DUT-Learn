@@ -4,6 +4,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.auth.models import User
@@ -21,12 +22,23 @@ router = APIRouter(prefix="/api", tags=["notes"])
 MAX_NOTES = 5000
 
 
-def _out(db: Session, user: User, note: Note, readable: dict[UUID, bool]) -> NoteOut:
+def _out(
+    db: Session,
+    user: User,
+    note: Note,
+    readable: dict[UUID, bool],
+    titles: dict[UUID, str | None] | None = None,
+) -> NoteOut:
     if note.version_id not in readable:
         version = db.get(MaterialVersion, note.version_id)
         readable[note.version_id] = version is not None and can_read_version(db, user, version)
     available = readable[note.version_id]
-    title = db.scalar(select(Material.title).where(Material.id == note.material_id))
+    titles = {} if titles is None else titles
+    if available and note.material_id not in titles:
+        titles[note.material_id] = db.scalar(
+            select(Material.title).where(Material.id == note.material_id)
+        )
+    title = titles.get(note.material_id)
     # Words the student wrote stay theirs; text and title of a source they can no
     # longer read do not come back (a revoked or replaced version, a removed class).
     return NoteOut(
@@ -65,7 +77,8 @@ def my_notes(
         statement.order_by(Note.material_id, Note.page_index, Note.created_at).limit(500)
     )
     readable: dict[UUID, bool] = {}
-    return [_out(db, user, note, readable) for note in rows]
+    titles: dict[UUID, str | None] = {}
+    return [_out(db, user, note, readable, titles) for note in rows]
 
 
 @router.post("/me/notes", response_model=NoteOut, status_code=201)
@@ -117,16 +130,36 @@ def create_note(
     count = db.scalar(select(func.count()).select_from(Note).where(Note.user_id == user.id))
     if (count or 0) >= MAX_NOTES:
         raise HTTPException(409, "Đã đạt giới hạn số ghi chú.")
-    note = Note(
-        user_id=user.id,
-        class_id=class_id,
-        material_id=material.id,
-        version_id=version.id,
+    values = {
+        "user_id": user.id,
+        "class_id": class_id,
+        "material_id": material.id,
+        "version_id": version.id,
         **data.model_dump(exclude={"version_id"}),
-    )
-    db.add(note)
+    }
+    statement = insert(Note).values(**values)
+    if data.kind == "bookmark":
+        # A concurrent request for the same page may have added it since the check above.
+        statement = statement.on_conflict_do_nothing(
+            index_elements=[Note.user_id, Note.version_id, Note.page_index],
+            index_where=Note.kind == "bookmark",
+        )
+    note_id = db.scalar(statement.returning(Note.id))
     db.commit()
-    db.refresh(note)
+    if note_id is None:
+        existing = db.scalar(
+            select(Note).where(
+                Note.user_id == user.id,
+                Note.version_id == version.id,
+                Note.page_index == data.page_index,
+                Note.kind == "bookmark",
+            )
+        )
+        assert existing is not None
+        response.status_code = 200
+        return _out(db, user, existing, {})
+    note = db.get(Note, note_id)
+    assert note is not None
     return _out(db, user, note, {version.id: True})
 
 
@@ -149,7 +182,13 @@ def update_note(
     note = _own(db, user, note_id)
     if note.kind == "bookmark":
         raise HTTPException(422)
-    if not (data.body or note.quote):
+    # The note must keep text the owner can still see: the quote is hidden once the
+    # source is no longer readable, so clearing the body then would leave nothing.
+    version = db.get(MaterialVersion, note.version_id)
+    quote_visible = (
+        note.quote is not None and version is not None and can_read_version(db, user, version)
+    )
+    if not (data.body or quote_visible):
         raise HTTPException(422)
     note.body = data.body
     db.commit()

@@ -3,7 +3,7 @@
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, ForeignKey, Index, Text
+from sqlalchemy import CheckConstraint, ForeignKey, Index, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.auth.models import Record
@@ -25,6 +25,15 @@ class Note(Record, Base):
         CheckConstraint("char_length(quote) <= 1000", name="ck_notes_quote"),
         CheckConstraint("char_length(body) <= 5000", name="ck_notes_body"),
         Index("ix_notes_user_material", "user_id", "material_id", "page_index"),
+        # One bookmark per page: a double click must not make two.
+        Index(
+            "ux_notes_one_bookmark",
+            "user_id",
+            "version_id",
+            "page_index",
+            unique=True,
+            postgresql_where=text("kind = 'bookmark'"),
+        ),
     )
     user_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
     class_id: Mapped[UUID] = mapped_column(ForeignKey("classes.id", ondelete="CASCADE"))

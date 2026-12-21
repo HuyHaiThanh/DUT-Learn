@@ -40,7 +40,8 @@ class NoteCreate(BaseModel):
 
 
 class NoteUpdate(BaseModel):
-    body: str | None = Field(default=None, max_length=5000)
+    # Required: an empty PATCH must not clear the note by accident.
+    body: str | None = Field(max_length=5000)
 
     _strip = field_validator("body")(_clean)
 

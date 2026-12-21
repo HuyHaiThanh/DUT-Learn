@@ -51,6 +51,13 @@ def upgrade() -> None:
     )
     op.create_index("ix_notes_user_material", "notes", ["user_id", "material_id", "page_index"])
     op.create_index(
+        "ux_notes_one_bookmark",
+        "notes",
+        ["user_id", "version_id", "page_index"],
+        unique=True,
+        postgresql_where=sa.text("kind = 'bookmark'"),
+    )
+    op.create_index(
         "ix_chunks_text_fts",
         "chunks",
         [sa.text("to_tsvector('simple'::regconfig, text)")],
@@ -60,5 +67,6 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_index("ix_chunks_text_fts", table_name="chunks")
+    op.drop_index("ux_notes_one_bookmark", table_name="notes")
     op.drop_index("ix_notes_user_material", table_name="notes")
     op.drop_table("notes")

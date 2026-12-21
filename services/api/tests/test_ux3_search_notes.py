@@ -1,6 +1,9 @@
 """UX3: keyword search in readable materials, personal notes and bookmarks."""
 
+from uuid import UUID
+
 import pytest
+from sqlalchemy import select
 from test_materials import CSRF, account, class_id, publish, upload
 from test_materials import material_db as material_db
 
@@ -200,3 +203,100 @@ def test_highlight_prefers_the_whole_phrase():
     text = "Hàm gọi lại: hàm đệ quy."
     assert first_match(text, ["đệ", "quy"], "đệ quy") == (17, 23)
     assert first_match(text, ["quy", "zzz"], "quy zzz") == (20, 23)
+
+
+def test_substring_fallback_keeps_the_scope(db_client, material_db):
+    published(db_client, material_db, "void Stack::push(int x);", visibility="lecturers")
+    account(db_client, material_db, "sv1")
+    assert search(db_client, material_db, "push(int").json() == []
+    account(db_client, material_db)
+    assert len(search(db_client, material_db, "push(int").json()) == 1
+
+
+def test_removed_student_cannot_search_and_loses_note_sources(db_client, material_db):
+    from app.auth.models import User
+    from app.courses.models import ClassMember
+
+    material, version = published(db_client, material_db, "Danh sách liên kết")
+    account(db_client, material_db, "sv1")
+    created = note(db_client, version.id, quote="Danh sách", body="Ôn")
+    assert created.status_code == 201
+    sv1 = material_db.scalars(select(User.id).where(User.email == "sv1@dutlearn.local")).one()
+    member = material_db.scalars(
+        select(ClassMember).where(
+            ClassMember.class_id == class_id(material_db), ClassMember.user_id == sv1
+        )
+    ).one()
+    material_db.delete(member)
+    material_db.commit()
+    assert search(db_client, material_db, "danh sách").status_code == 404
+    [item] = db_client.get("/api/me/notes").json()
+    assert item["available"] is False and item["quote"] is None and item["material_title"] is None
+    # Editing my own words still works and still hides the source text.
+    patched = db_client.patch(
+        f"/api/me/notes/{created.json()['id']}", headers=CSRF, json={"body": "Ôn lại"}
+    ).json()
+    assert patched["body"] == "Ôn lại" and patched["quote"] is None
+    # Clearing the body would leave nothing visible.
+    response = db_client.patch(
+        f"/api/me/notes/{created.json()['id']}", headers=CSRF, json={"body": ""}
+    )
+    assert response.status_code == 422
+    assert (
+        db_client.patch(f"/api/me/notes/{created.json()['id']}", headers=CSRF, json={}).status_code
+        == 422
+    )
+
+
+def test_notes_on_replaced_or_hidden_sources(db_client, material_db):
+    material, version = published(db_client, material_db, "Cây nhị phân")
+    account(db_client, material_db, "sv1")
+    assert note(db_client, version.id, quote="Cây", body="x").status_code == 201
+    material.visibility = "lecturers"
+    material_db.commit()
+    [item] = db_client.get("/api/me/notes").json()
+    assert item["available"] is False and item["quote"] is None
+    material.visibility = "students"
+    version.status = "superseded"
+    material_db.commit()
+    assert db_client.get("/api/me/notes").json()[0]["available"] is False
+    assert note(db_client, version.id, body="y").status_code == 404
+    account(db_client, material_db, "admin")
+    assert note(db_client, version.id, body="y").status_code == 404
+
+
+def test_fts_index_exists(material_db):
+    from sqlalchemy import text
+
+    definition = material_db.scalar(
+        text("SELECT indexdef FROM pg_indexes WHERE indexname = 'ix_chunks_text_fts'")
+    )
+    assert (
+        definition
+        and "gin" in definition
+        and "to_tsvector('simple'::regconfig, text)" in definition
+    )
+
+
+def test_one_bookmark_per_page_even_when_racing(material_db, db_client):
+    from sqlalchemy.exc import IntegrityError
+
+    from app.notes.models import Note
+
+    _, version = published(db_client, material_db, "Hàng đợi")
+    account(db_client, material_db, "sv1")
+    created = note(db_client, version.id, kind="bookmark").json()
+    row = material_db.get(Note, UUID(created["id"]))
+    material_db.add(
+        Note(
+            user_id=row.user_id,
+            class_id=row.class_id,
+            material_id=row.material_id,
+            version_id=row.version_id,
+            page_index=row.page_index,
+            kind="bookmark",
+        )
+    )
+    with pytest.raises(IntegrityError):
+        material_db.commit()
+    material_db.rollback()
