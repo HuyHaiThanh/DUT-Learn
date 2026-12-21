@@ -37,7 +37,7 @@ export function ClassLayout() {
   const data = classroom.data;
   if (!data) return <RetryError homeTo={back} retry={() => void classroom.refetch()} />;
   return <div className="lesson-page" aria-busy={classroom.isFetching}>
-    <PageBand eyebrow={backLink} title={data.course_name} meta={`${data.code} · ${formatTerm(data.term)}`}>
+    <PageBand eyebrow={backLink} title={data.course_name} meta={`${data.code} · ${formatTerm(data.term)}${data.lecturers?.length ? ` · Giảng viên: ${data.lecturers.join(', ')}` : ''}`}>
     <nav aria-label="Nội dung lớp" className="class-tabs">
       <NavLink className="nav-link shrink-0 whitespace-nowrap" to={`/lop/${classId}`} end>Bài học</NavLink>
       <NavLink className="nav-link shrink-0 whitespace-nowrap" to={`/lop/${classId}/bai-tap`}>Bài tập</NavLink>

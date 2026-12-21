@@ -1,5 +1,5 @@
 import { reconcileAssignmentRole } from '@/features/assignments/cache';
-import { reconcileMaterialRole } from '@/features/materials';
+import { isNewMaterial, reconcileMaterialRole, type Material } from '@/features/materials';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useOutletContext } from 'react-router-dom';
 import { apiFetch } from '@/api/client';
@@ -33,6 +33,33 @@ function sameMemberships(rows: ClassSummary[], memberships: Me['classes']): bool
   return rows.every(c => known.has(key(c.id, c.role)));
 }
 
+const DAY = 86_400_000;
+export function dueWithin(due: string, days: number, now = Date.now()): boolean {
+  const left = new Date(due).getTime() - now;
+  return left >= 0 && left <= days * DAY;
+}
+
+/** Calendar-day label for a deadline: hôm nay, ngày mai, or the weekday (the date follows it). */
+export function dueDayLabel(due: string, now = new Date()): string {
+  const day = new Date(due);
+  const start = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const diff = Math.round((start(day) - start(now)) / DAY);
+  if (diff < 0) return 'đã quá hạn';
+  if (diff === 0) return 'hôm nay';
+  if (diff === 1) return 'ngày mai';
+  return day.getDay() === 0 ? 'Chủ nhật' : `thứ ${day.getDay() + 1}`;
+}
+
+export function todayLine(dueSoon: number, fresh: number): string | null {
+  const parts = [dueSoon && `${dueSoon} bài đến hạn trong 7 ngày`, fresh && `${fresh} học liệu mới`].filter(Boolean);
+  return parts.length ? `Hôm nay: ${parts.join(', ')}.` : null;
+}
+
+function ClassProgress({ value }: { value: { opened: number; total: number } | null }) {
+  if (!value || !value.total) return null;
+  return <span className="class-progress"><span className="progress-track" aria-hidden="true"><span style={{ width: `${Math.round(value.opened / value.total * 100)}%` }} /></span><span className="metadata">Đã mở {value.opened}/{value.total} học liệu</span></span>;
+}
+
 export function Classes({ role }: { role: ClassRole }) {
   const me = useOutletContext<Me>();
   const client = useQueryClient();
@@ -45,23 +72,28 @@ export function Classes({ role }: { role: ClassRole }) {
   }, retry: false });
   const rows = classes.data?.filter(c => c.role === role && c.status === 'open') ?? [];
   const assignments = useQueries({ queries: role === 'student' ? rows.map(c => ({ queryKey: ['assignments', c.id, 'list', c.role], queryFn: () => apiFetch<Assignment[]>(`/classes/${c.id}/assignments`), retry: false as const })) : [] });
+  const materials = useQueries({ queries: role === 'student' ? rows.map(c => ({ queryKey: ['materials', c.id, c.role], queryFn: () => apiFetch<Material[]>(`/classes/${c.id}/materials`), retry: false as const })) : [] });
   useRefusalWatch();
   if (isUnauthorized(classes.error)) return <LoginRedirect />;
+  const pending = assignments.flatMap((q, index) => (errorBlocks(q) ? [] : q.data ?? []).filter(a => a.status === 'published' && !a.my_versions).map(a => ({ a, classRow: rows[index] })))
+    .sort((x, y) => (x.a.due_at ? new Date(x.a.due_at).getTime() : Infinity) - (y.a.due_at ? new Date(y.a.due_at).getTime() : Infinity));
+  const progress = (index: number) => { const q = materials[index]; if (!q || errorBlocks(q) || !q.data) return null; const items = q.data.filter(m => m.active_version_id); return { opened: items.filter(m => m.opened).length, total: items.length, fresh: items.filter(m => isNewMaterial(m)).length }; };
+  const today = role === 'student' ? todayLine(pending.filter(p => p.a.due_at && dueWithin(p.a.due_at, 7)).length, rows.reduce((sum, _row, index) => sum + (progress(index)?.fresh ?? 0), 0)) : null;
   const memberships = me.classes.filter(m => m.role === role);
   const allClosed = memberships.length > 0 && memberships.every(m => !classes.data?.some(c => c.id === m.class_id && c.status === 'open'));
   const terms = [...new Set(rows.map(c => c.term))];
   const givenName = greetingName(me.full_name);
   return <>
-    <PageBand title={role === 'student' ? `Chào ${givenName}` : 'Lớp phụ trách'} pageTitle={role === 'student' ? 'Học tập' : 'Giảng dạy'} meta={terms.length > 0 ? terms.map(formatTerm).join(' · ') : undefined} aside={role === 'student' ? <ContinueReadingSection userId={me.id} /> : undefined} />
+    <PageBand title={role === 'student' ? `Chào ${givenName}` : 'Lớp phụ trách'} actions={today ? <p className="today-line">{today}</p> : undefined} pageTitle={role === 'student' ? 'Học tập' : 'Giảng dạy'} meta={terms.length > 0 ? terms.map(formatTerm).join(' · ') : undefined} aside={role === 'student' ? <ContinueReadingSection userId={me.id} /> : undefined} />
     <div className={`page-body${role === 'student' ? ' dashboard-grid' : ''}`}><div>
     {role === 'student' && !classes.isError && <section className="dashboard-tasks" aria-labelledby="tasks-heading"><h2 id="tasks-heading" className="section-title">Việc cần làm</h2>
       {assignments.some(q => isUnauthorized(q.error)) && <LoginRedirect />}
-      {classes.isPending || assignments.some(q => q.isPending) ? <p className="state-panel" role="status"><span className="spinner" aria-hidden="true" />Đang tải bài tập…</p> : assignments.some(q => q.isError) ? <RetryError retry={() => { assignments.forEach(q => { if (q.isError) void q.refetch(); }); }} /> : assignments.some(q => q.data?.some(a => a.status === 'published' && !a.my_versions)) ? <div className="task-list">{assignments.flatMap((q, index) => (errorBlocks(q) ? [] : q.data ?? []).filter(a => a.status === 'published' && !a.my_versions).map(a => <Link className="task-row" key={a.id} to={`/lop/${rows[index].id}/bai-tap/${a.id}`}><span className="feature-icon icon-warn"><Icon name="clipboard" /></span><span><strong>{a.title}</strong><span className="metadata">{rows[index].course_name} · chưa nộp{a.due_at && ` · hạn ${formatShortDateTime(a.due_at)}`}</span></span><DeadlinePill item={a} /></Link>))}</div> : <p className="state-panel">Không có bài tập nào đang chờ nộp.</p>}
+      {classes.isPending || assignments.some(q => q.isPending) ? <p className="state-panel" role="status"><span className="spinner" aria-hidden="true" />Đang tải bài tập…</p> : assignments.some(q => q.isError) ? <RetryError retry={() => { assignments.forEach(q => { if (q.isError) void q.refetch(); }); }} /> : assignments.some(q => q.data?.some(a => a.status === 'published' && !a.my_versions)) ? <div className="task-list">{pending.map(({ a, classRow }) => <Link className="task-row" key={a.id} to={`/lop/${classRow.id}/bai-tap/${a.id}`}><span className="feature-icon icon-warn"><Icon name="clipboard" /></span><span><strong>{a.title}</strong><span className="metadata">{classRow.course_name} · chưa nộp{a.due_at && ` · ${dueDayLabel(a.due_at)}, hạn ${formatShortDateTime(a.due_at)}`}</span></span><DeadlinePill item={a} /></Link>)}</div> : <p className="state-panel">Không có bài tập nào đang chờ nộp.</p>}
     </section>}
     <section aria-labelledby="classes-heading" aria-busy={classes.isFetching}>
       <h2 id="classes-heading" className="section-title">{role === 'student' ? 'Lớp đang học' : 'Lớp đang giảng dạy'}</h2>
-      {classes.isPending ? <div className="state-panel" role="status"><span className="spinner" aria-hidden="true" />Đang tải danh sách lớp…</div> : classes.isError ? <RetryError homeTo={homePath(me)} retry={() => void classes.refetch()} /> : rows.length ? <div className="class-cards">{rows.map(c => <article className="class-card" key={c.id}><Link className="class-row" to={`/lop/${encodeURIComponent(c.id)}`}>
-        <span className="feature-icon icon-sky"><Icon name="book" /></span><span className="class-copy"><span className="row-title">{c.course_name}</span><span className="metadata">{c.code} · {formatTerm(c.term)}{role === 'lecturer' && ' · vai trò giảng viên'}</span></span><span className="class-enter">Vào lớp <Chevron /></span>
+      {classes.isPending ? <div className="state-panel" role="status"><span className="spinner" aria-hidden="true" />Đang tải danh sách lớp…</div> : classes.isError ? <RetryError homeTo={homePath(me)} retry={() => void classes.refetch()} /> : rows.length ? <div className="class-cards">{rows.map((c, index) => <article className="class-card" key={c.id}><Link className="class-row" to={`/lop/${encodeURIComponent(c.id)}`}>
+        <span className="feature-icon icon-sky"><Icon name="book" /></span><span className="class-copy"><span className="row-title">{c.course_name}{role === 'student' && (progress(index)?.fresh ?? 0) > 0 && <span className="new-dot">{progress(index)!.fresh} mới</span>}</span><span className="metadata">{c.code} · {formatTerm(c.term)}{role === 'lecturer' && ' · vai trò giảng viên'}</span>{role === 'student' && <ClassProgress value={progress(index)} />}</span><span className="class-enter">Vào lớp <Chevron /></span>
       </Link>{role === 'lecturer' && <nav className="class-shortcuts" aria-label={`Liên kết nhanh ${c.code}`}>{[['', 'Bài học'], ['/bai-tap', 'Bài tập'], ['/luyen-tap', 'Luyện tập'], ['/tien-do', 'Tiến độ']].map(([path, label]) => <Link key={path} to={`/lop/${c.id}${path}`}>{label}</Link>)}</nav>}</article>)}</div> : <div className="state-panel"><h3>{allClosed ? 'Các lớp của bạn đã kết thúc.' : role === 'student' ? 'Bạn chưa được ghi danh lớp nào' : 'Bạn chưa được phân công lớp nào'}</h3><p>Vui lòng liên hệ giảng viên hoặc quản trị viên để được hỗ trợ.</p></div>}
       {role === 'student' && <p className="class-note">Đợt thử nghiệm chỉ gồm học phần Kỹ thuật lập trình. Không thấy lớp của bạn? Liên hệ giảng viên phụ trách để được ghi danh.</p>}
     </section>

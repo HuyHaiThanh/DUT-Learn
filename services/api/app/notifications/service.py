@@ -155,7 +155,8 @@ def list_notifications(
     roles = _roles(db, user)
     query = (
         select(Notification)
-        .where(Notification.user_id == user.id)
+        # Filter the classes in SQL, so notices of left or closed classes never fill the page.
+        .where(Notification.user_id == user.id, Notification.class_id.in_(list(roles)))
         .order_by(Notification.created_at.desc(), Notification.id.desc())
         .limit(limit)
     )

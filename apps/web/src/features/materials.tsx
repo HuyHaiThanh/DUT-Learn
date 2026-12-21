@@ -10,13 +10,13 @@ import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Icon } from '@/components/icons';
+import { Icon, type IconName } from '@/components/icons';
 import { ConfirmAction } from '@/features/crud';
 
 export type VersionStatus = 'uploaded' | 'processing' | 'ready' | 'failed' | 'published' | 'superseded' | 'revoked';
 export type Version = { id: string; version_no: number; status: VersionStatus; error: string | null };
 export type Quality = { page_count: number; chunk_count: { text: number; code: number }; empty_pages: number; glued_tokens_before: number; glued_tokens_after: number };
-export type Material = { id: string; title: string; lesson_id: string | null; kind: 'pdf' | 'text'; visibility?: 'students' | 'lecturers'; active_version_id: string | null; has_published_versions?: boolean; page_count?: number | null; versions?: Version[]; quality_report?: Quality | null; source_note?: string | null; license_note?: string | null; source_format?: SourceFormat | null };
+export type Material = { id: string; title: string; lesson_id: string | null; kind: 'pdf' | 'text'; visibility?: 'students' | 'lecturers'; active_version_id: string | null; has_published_versions?: boolean; page_count?: number | null; versions?: Version[]; quality_report?: Quality | null; source_note?: string | null; license_note?: string | null; source_format?: SourceFormat | null; published_at?: string | null; opened?: boolean; last_page?: number | null };
 export type SourceFormat = 'pdf' | 'slides' | 'document' | 'code' | 'notebook' | 'text' | 'markdown';
 
 const FORMAT_LABEL: Record<SourceFormat, string> = { pdf: 'PDF', slides: 'Slide', document: 'Word', code: 'Mã nguồn', notebook: 'Notebook', text: 'Văn bản', markdown: 'Markdown' };
@@ -67,11 +67,44 @@ export function MaterialError({ error }: { error: Error | null }) {
   return <p role="alert" className="form-error">{error instanceof ApiError ? error.message : 'Không thể kết nối máy chủ. Vui lòng thử lại.'}</p>;
 }
 
+const FORMAT_ICON: Record<SourceFormat, IconName> = { pdf: 'file', slides: 'slides', document: 'file', code: 'code', notebook: 'code', text: 'note', markdown: 'note' };
+const NEW_DAYS = 7;
+
+/** Rough reading time: a slide page takes about a minute, a document page about two. */
+export function readMinutes(material: Pick<Material, 'kind' | 'source_format' | 'page_count'>): number | null {
+  const pages = material.page_count;
+  if (!pages) return null;
+  if (material.source_format === 'slides') return pages;
+  if (material.source_format === 'code' || material.source_format === 'notebook') return Math.max(1, Math.ceil(pages * 1.5));
+  return pages * 2;
+}
+
+export function durationLabel(minutes: number): string {
+  if (minutes < 60) return `khoảng ${minutes} phút`;
+  const hours = Math.floor(minutes / 60), rest = minutes % 60;
+  return `khoảng ${hours} giờ${rest ? ` ${rest} phút` : ''}`;
+}
+
+/** Published in the last week and not opened yet by this student. */
+export function isNewMaterial(material: Pick<Material, 'published_at' | 'opened'>, now = Date.now()): boolean {
+  if (!material.published_at || material.opened !== false) return false;
+  return now - new Date(material.published_at).getTime() <= NEW_DAYS * 86_400_000;
+}
+
 export function MaterialLinks({ materials }: { materials: Material[] }) {
   if (!materials.length) return <p className="metadata">Chưa có học liệu</p>;
-  return <ul className="material-links">{materials.map(material => <li key={material.id}>{material.active_version_id && <Link to={`/doc/${material.active_version_id}?page=1`}>
-    <span className="feature-icon icon-sky"><Icon name="book" /></span><span className="material-link-copy">{material.title}<span className="metadata">{formatLabel(material)}{material.page_count != null ? ` · ${material.page_count} trang` : ''}</span></span><span className="material-read">Đọc</span>
-  </Link>}</li>)}</ul>;
+  return <ul className="material-links">{materials.map(material => {
+    const minutes = readMinutes(material);
+    const resume = material.last_page != null && material.last_page > 0;
+    const page = resume ? material.last_page! + 1 : 1;
+    const fresh = isNewMaterial(material);
+    return <li key={material.id}>{material.active_version_id && <Link to={`/doc/${material.active_version_id}?page=${page}`}>
+      <span className="feature-icon icon-sky"><Icon name={material.source_format ? FORMAT_ICON[material.source_format] : material.kind === 'pdf' ? 'file' : 'note'} /></span>
+      <span className="material-link-copy"><span className="material-title-line">{material.title}{fresh && <span className="new-dot">Mới</span>}</span><span className="metadata">{formatLabel(material)}{material.page_count != null ? ` · ${material.page_count} trang` : ''}{minutes ? ` · ${durationLabel(minutes)}` : ''}</span>
+        {material.opened && <span className="material-state">{resume ? `Đọc tiếp trang ${page}` : <><Icon name="check" />Đã mở</>}</span>}</span>
+      <span className="material-read">{resume ? 'Đọc tiếp' : 'Đọc'}</span>
+    </Link>}</li>;
+  })}</ul>;
 }
 
 function MaterialEditor({ classId, lessons, material, replace = false }: { classId: string; lessons: Lesson[]; material?: Material; replace?: boolean }) {

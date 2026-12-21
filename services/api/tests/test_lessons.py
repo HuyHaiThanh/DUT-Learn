@@ -138,6 +138,7 @@ def test_detail_visibility_and_fields(db_client, lesson_data):
             "course_code",
             "course_name",
             "lessons",
+            "lecturers",
         } == set(data)
         assert data["role"] == actor and data["course_name"] == "Kỹ thuật lập trình"
         assert [item["id"] for item in data["lessons"]] == [str(i) for i in expected]

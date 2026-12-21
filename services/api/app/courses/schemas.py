@@ -42,3 +42,5 @@ class LessonView(BaseModel):
 
 class ClassDetail(MyClassView):
     lessons: list[LessonView]
+    # UX2: lecturers' names only (no email), shown in the class banner.
+    lecturers: list[str] = []

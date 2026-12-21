@@ -44,6 +44,7 @@ from app.materials.schemas import (
 )
 from app.materials.service import lecturer_material, material_view, save_upload, validate_file
 from app.materials.storage import LocalStorage, Storage
+from app.progress.models import LearningEvent, ReadingPosition
 
 router = APIRouter(prefix="/api", tags=["materials"])
 
@@ -156,6 +157,7 @@ def list_materials(
             latest = versions[-1] if versions else None
             shown = active or latest
             item.source_format = source_format(shown.original_filename if shown else None)
+            item.published_at = active.published_at if active is not None else None
             if latest is not None and latest.quality_report is not None:
                 report = latest.quality_report
                 item.quality_report = {
@@ -183,7 +185,27 @@ def list_materials(
             MaterialVersion.status == "published",
         )
         .order_by(Material.created_at, Material.id)
+    ).all()
+    ids = [material.id for material, _ in rows]
+    opened = set(
+        db.scalars(
+            select(LearningEvent.ref_id).where(
+                LearningEvent.user_id == user.id,
+                LearningEvent.type == "material_opened",
+                LearningEvent.ref_id.in_(ids),
+            )
+        )
     )
+    # Only a position in the version still in force counts (as /me/continue).
+    positions = {
+        material_id: page
+        for material_id, version_id, page in db.execute(
+            select(
+                ReadingPosition.material_id, ReadingPosition.version_id, ReadingPosition.page_index
+            ).where(ReadingPosition.user_id == user.id, ReadingPosition.material_id.in_(ids))
+        )
+        if any(m.id == material_id and m.active_version_id == version_id for m, _ in rows)
+    }
     return [
         StudentMaterial(
             id=material.id,
@@ -195,6 +217,9 @@ def list_materials(
             source_note=material.source_note,
             license_note=material.license_note,
             source_format=source_format(version.original_filename),
+            published_at=version.published_at,
+            opened=material.id in opened,
+            last_page=positions.get(material.id),
         )
         for material, version in rows
     ]

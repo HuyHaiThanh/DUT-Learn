@@ -19,6 +19,10 @@ class StudentMaterial(BaseModel):
     license_note: str | None
     # RV88: type of the uploaded file (slides, code...), not the reader's pdf/text kind.
     source_format: SourceFormat | None = None
+    # UX2: the student's own reading state; never another student's.
+    published_at: datetime | None = None
+    opened: bool = False
+    last_page: int | None = None
 
 
 class VersionSummary(BaseModel):
@@ -58,6 +62,7 @@ class LecturerMaterial(BaseModel):
     has_published_versions: bool = False
     # RV88: of the published version, else of the latest upload.
     source_format: SourceFormat | None = None
+    published_at: datetime | None = None
 
 
 class UploadResult(BaseModel):

@@ -500,3 +500,26 @@ kbd { font-family: var(--font-sans); font-size: 12px; padding: 1px 6px; border: 
 .shell-narrow { display: none !important; }
 .shell-icon-button, .shell-search { flex-shrink: 0; }
 @media (max-width: 520px) { .shell-wide { display: none; } .shell-narrow { display: flex !important; } .topbar .brand { font-size: 0; gap: 0; } .topbar .brand-mark { font-size: 21px; } }
+
+/* UX2: home and class page status */
+.today-line { margin: 0; font-weight: 600; color: var(--ink); }
+.new-dot { display: inline-flex; align-items: center; margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: var(--sky); color: var(--brand-ink); font-size: .75rem; font-weight: 700; vertical-align: middle; }
+.material-title-line { display: block; }
+.material-state { display: inline-flex; align-items: center; gap: 4px; margin-top: 4px; font-size: .8125rem; font-weight: 600; color: var(--ok); }
+.material-state svg { width: 14px; height: 14px; }
+.class-progress { display: grid; gap: 4px; margin-top: 8px; }
+.progress-track { display: block; height: 6px; border-radius: 999px; background: var(--line); overflow: hidden; max-width: 260px; }
+.progress-track > span { display: block; height: 100%; background: var(--brand); border-radius: inherit; }
+.chapter-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; }
+.chapter-toggle { display: inline-flex; align-items: center; gap: 8px; padding: 0; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.chapter-toggle:focus-visible { outline: 2px solid var(--brand); outline-offset: 4px; border-radius: 4px; }
+.chapter-chevron { display: inline-flex; }
+.chapter-count { font-weight: 500; }
+.chapter-toggles { display: flex; flex-wrap: wrap; gap: 8px; }
+.page-band .today-line { color: inherit; opacity: .92; }
+.class-copy { flex: 1; min-width: 0; }
+@media (max-width: 520px) {
+  .class-row { flex-wrap: wrap; }
+  .class-row .class-copy { flex-basis: calc(100% - 64px); }
+  .class-row .class-enter { margin-left: auto; }
+}

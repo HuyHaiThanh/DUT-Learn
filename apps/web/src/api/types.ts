@@ -27,6 +27,7 @@ export interface Lesson {
 }
 export interface ClassDetail extends ClassSummary {
   lessons: Lesson[];
+  lecturers?: string[];
 }
 export interface LessonCreate { title: string; position?: number }
 export interface LessonUpdate { title?: string; position?: number; is_published?: boolean }
