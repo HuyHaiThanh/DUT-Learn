@@ -182,7 +182,7 @@ it.each(['draft', 'approved'] as const)('nguồn AI đổi khóa thao tác %s, g
   setup('lecturer', [{ ...lecturer, origin: 'ai', status, source: { material_id: 'm1', material_title: 'Học liệu một', version_id: 'v1', page_index: 2, page_label: 'iii', is_current: false } }]);
   const link = await screen.findByRole('link', { name: 'Nguồn: Học liệu một, trang iii' });
   expect(link).toHaveAttribute('href', '/doc/v1?page=3');
-  expect(link).toHaveAttribute('target', '_blank');
+  expect(link).not.toHaveAttribute('target');
   expect(screen.getByText('Nguồn đã thay đổi')).toBeInTheDocument();
   expect(screen.getByRole('button', { name: status === 'draft' ? 'Duyệt' : 'Công bố' })).toBeDisabled();
   expect(screen.getByRole('button', { name: status === 'draft' ? 'Duyệt' : 'Công bố' })).toHaveAttribute('title');
@@ -545,14 +545,14 @@ it.each([[503, true], [403, false]] as const)('SV: nạp lại lỗi %s giữ đ
   else expect(screen.queryByRole('radio', { name: '2' })).not.toBeInTheDocument();
   focusManager.setFocused(undefined);
 });
-it('sau khi làm câu AI, sinh viên mở được đoạn nguồn (tab mới, đúng trang và đoạn); không có nguồn thì không hiện link', async () => {
+it('sau khi làm câu AI, sinh viên mở được đoạn nguồn (cùng tab, đúng trang và đoạn); không có nguồn thì không hiện link', async () => {
   const source = { version_id: 'v1', material_title: 'Giáo trình C', page_index: 11, page_label: '12', char_start: 40, char_end: 90 };
   setup('student', [student], () => response({ ...result, source }));
   fireEvent.click(await screen.findByRole('radio', { name: /2$/ }));
   fireEvent.click(screen.getByRole('button', { name: 'Nộp' }));
   const link = await screen.findByRole('link', { name: 'Xem đoạn nguồn: Giáo trình C, trang 12' });
   expect(link).toHaveAttribute('href', '/doc/v1?page=12&hl=40-90');
-  expect(link).toHaveAttribute('target', '_blank');
+  expect(link).not.toHaveAttribute('target');
   cleanup();
   setup('student', [student], () => response({ ...result, source: null }));
   fireEvent.click(await screen.findByRole('radio', { name: /2$/ }));

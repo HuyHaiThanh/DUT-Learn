@@ -256,6 +256,9 @@ def _decode_glyph(value: str, font: str, line_start: bool = False) -> str:
     return value  # An unknown font's private glyph: keep it rather than guess.
 
 
+_BULLET_ONLY = re.compile(r"\s*[•◦▪▫‣⁃∙·○●■□◆◇➢➤►▶▸▹✓✔\-–—]\s*")
+
+
 def _pdf_line(raw: dict[str, Any], ratio: float) -> tuple[Line, str]:
     restored: list[str] = []
     original: list[str] = []
@@ -352,6 +355,10 @@ def extract_pdf(data: bytes, *, gap_ratio: float | None = None) -> Document:
                     line, original = _pdf_line(raw_line, ratio)
                     if _is_page_counter(line.text, raw_line["bbox"], page):
                         continue  # Filter before Page calculates canonical character offsets.
+                    if _BULLET_ONLY.fullmatch(line.text):
+                        # Slides converted to PDF put each list bullet on its own line;
+                        # an empty "•" line carries nothing for the reader or retrieval.
+                        continue
                     before += glued_tokens(original)
                     lines.append(line)
             pages.append(Page(index, page.get_label() or str(index + 1), lines))

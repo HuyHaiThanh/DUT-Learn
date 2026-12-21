@@ -16,7 +16,15 @@ import { ConfirmAction } from '@/features/crud';
 export type VersionStatus = 'uploaded' | 'processing' | 'ready' | 'failed' | 'published' | 'superseded' | 'revoked';
 export type Version = { id: string; version_no: number; status: VersionStatus; error: string | null };
 export type Quality = { page_count: number; chunk_count: { text: number; code: number }; empty_pages: number; glued_tokens_before: number; glued_tokens_after: number };
-export type Material = { id: string; title: string; lesson_id: string | null; kind: 'pdf' | 'text'; visibility?: 'students' | 'lecturers'; active_version_id: string | null; has_published_versions?: boolean; page_count?: number | null; versions?: Version[]; quality_report?: Quality | null; source_note?: string | null; license_note?: string | null };
+export type Material = { id: string; title: string; lesson_id: string | null; kind: 'pdf' | 'text'; visibility?: 'students' | 'lecturers'; active_version_id: string | null; has_published_versions?: boolean; page_count?: number | null; versions?: Version[]; quality_report?: Quality | null; source_note?: string | null; license_note?: string | null; source_format?: SourceFormat | null };
+export type SourceFormat = 'pdf' | 'slides' | 'document' | 'code' | 'notebook' | 'text' | 'markdown';
+
+const FORMAT_LABEL: Record<SourceFormat, string> = { pdf: 'PDF', slides: 'Slide', document: 'Word', code: 'Mã nguồn', notebook: 'Notebook', text: 'Văn bản', markdown: 'Markdown' };
+
+export function formatLabel(material: Pick<Material, 'kind' | 'source_format'>): string {
+  if (material.source_format) return FORMAT_LABEL[material.source_format];
+  return material.kind === 'pdf' ? 'PDF' : 'Văn bản';
+}
 
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
 // RV87: Office files become PDF pages on the server; code and notebooks are read as text.
@@ -62,7 +70,7 @@ export function MaterialError({ error }: { error: Error | null }) {
 export function MaterialLinks({ materials }: { materials: Material[] }) {
   if (!materials.length) return <p className="metadata">Chưa có học liệu</p>;
   return <ul className="material-links">{materials.map(material => <li key={material.id}>{material.active_version_id && <Link to={`/doc/${material.active_version_id}?page=1`}>
-    <span className="feature-icon icon-sky"><Icon name="book" /></span><span className="material-link-copy">{material.title}<span className="metadata">{material.kind === 'pdf' ? 'PDF' : 'Văn bản'}{material.page_count != null ? ` · ${material.page_count} trang` : ''}</span></span><span className="material-read">Đọc</span>
+    <span className="feature-icon icon-sky"><Icon name="book" /></span><span className="material-link-copy">{material.title}<span className="metadata">{formatLabel(material)}{material.page_count != null ? ` · ${material.page_count} trang` : ''}</span></span><span className="material-read">Đọc</span>
   </Link>}</li>)}</ul>;
 }
 
