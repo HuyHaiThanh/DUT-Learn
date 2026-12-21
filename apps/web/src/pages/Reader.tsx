@@ -26,7 +26,7 @@ type ReaderPage = PageText & { count: number; kind: string };
 
 async function loadPage(versionId: string, page: number, signal: AbortSignal): Promise<ReaderPage> {
   const response = await fetch(`/api/material-versions/${versionId}/pages/${page - 1}/text`, { credentials: 'include', cache: 'no-store', signal });
-  if (!response.ok) { noteRefusal(response.status); throw new ApiError(response.status, 'read_failed', 'Không thể tải trang tài liệu.'); }
+  if (!response.ok) { noteRefusal(response.status); throw new ApiError(response.status, 'read_failed', 'Không thể tải trang học liệu.'); }
   return { ...await response.json() as PageText, count: Number(response.headers.get('X-Page-Count')), kind: response.headers.get('X-Material-Kind') ?? 'text' };
 }
 
@@ -140,9 +140,9 @@ export function ReaderLayout({ children, assistant, tab, setTab }: { children: R
   function select(next: 'document' | 'assistant') { setTab(next); document.getElementById(`reader-tab-${next}`)?.focus(); }
   return <div className={`reader-layout${assistant ? ' has-assistant' : ''}`}>
     {assistant && <div className="reader-mobile-tabs" role="tablist" aria-label="Chế độ xem" onKeyDown={e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); select(tab === 'document' ? 'assistant' : 'document'); } }}>
-      {(['document', 'assistant'] as const).map(value => <button key={value} id={`reader-tab-${value}`} role="tab" aria-controls={`reader-pane-${value}`} tabIndex={tab === value ? 0 : -1} aria-selected={tab === value} onClick={() => setTab(value)}>{value === 'document' ? 'Tài liệu' : 'Trợ giảng'}</button>)}
+      {(['document', 'assistant'] as const).map(value => <button key={value} id={`reader-tab-${value}`} role="tab" aria-controls={`reader-pane-${value}`} tabIndex={tab === value ? 0 : -1} aria-selected={tab === value} onClick={() => setTab(value)}>{value === 'document' ? 'Học liệu' : 'Trợ giảng'}</button>)}
     </div>}
-    <div id="reader-pane-document" role={assistant ? 'tabpanel' : 'region'} aria-labelledby={assistant ? 'reader-tab-document' : undefined} aria-label={assistant ? undefined : 'Nội dung tài liệu'} tabIndex={0} className="reader-document" data-mobile-hidden={tab !== 'document'}>{children}</div>
+    <div id="reader-pane-document" role={assistant ? 'tabpanel' : 'region'} aria-labelledby={assistant ? 'reader-tab-document' : undefined} aria-label={assistant ? undefined : 'Nội dung học liệu'} tabIndex={0} className="reader-document" data-mobile-hidden={tab !== 'document'}>{children}</div>
     {assistant && <section id="reader-pane-assistant" role="tabpanel" aria-labelledby="reader-tab-assistant" className="reader-assistant" data-mobile-hidden={tab !== 'assistant'}>{assistant}</section>}
   </div>;
 }
@@ -270,8 +270,8 @@ export function Reader() {
   // An access error from either source wins over a transient error from the other one.
   // While the page itself fails, a refused tutor context means the cached panel must go too.
   const accessError = [query.error, mode === 'pdf' ? pdfError : null, query.isError ? context.error : null, query.isError ? tutorContext.error : null].find(e => e instanceof ApiError && [403, 404, 410].includes(e.status));
-  if (accessError) return <div className="state-panel"><p role="alert">Không mở được tài liệu này. Tài liệu có thể đã bị thu hồi, lớp đã đóng hoặc bạn không còn quyền truy cập.</p><Button onClick={() => { setPdfError(null); void query.refetch(); }}>Thử lại</Button><Link to={backTo}>Về lớp</Link></div>;
-  if (query.isPending && knownCount === 0 && !tutorContext.data) return <p className="state-panel loading-state" role="status"><span className="spinner" aria-hidden="true" />Đang tải tài liệu…</p>;
+  if (accessError) return <div className="state-panel"><p role="alert">Không mở được học liệu này. Học liệu có thể đã bị thu hồi, lớp đã đóng hoặc bạn không còn quyền truy cập.</p><Button onClick={() => { setPdfError(null); void query.refetch(); }}>Thử lại</Button><Link to={backTo}>Về lớp</Link></div>;
+  if (query.isPending && knownCount === 0 && !tutorContext.data) return <p className="state-panel loading-state" role="status"><span className="spinner" aria-hidden="true" />Đang tải học liệu…</p>;
   const data = query.data;
   const isPdf = (data?.kind ?? (knownPage.versionId === versionId ? knownPage.kind : null)) === 'pdf';
   const viewMode = isPdf ? mode : 'text';
@@ -280,8 +280,8 @@ export function Reader() {
       <Link className="reader-back" to={backTo} aria-label="Về lớp">D</Link>
       <div className="reader-title"><p>{context.data?.course_name && <Link className="reader-course" to={backTo}>← {context.data.course_name}</Link>}</p><h1>{context.data?.material_title || 'Trình đọc học liệu'}</h1>{returnTo && <Link className="reader-return" to={returnTo}>← {returnState?.returnLabel ?? 'Quay lại'}</Link>}</div>
       <OutlineMenu versionId={versionId} page={page} go={navigate} />
-      <div className="reader-toolbar" aria-label="Điều khiển tài liệu">
-        <div className="reader-view-modes" role="group" aria-label="Định dạng tài liệu"><button disabled={!isPdf} aria-pressed={viewMode === 'pdf'} onClick={() => setMode('pdf')}>PDF</button><button aria-pressed={viewMode === 'text'} onClick={() => setMode('text')}>Văn bản</button></div>
+      <div className="reader-toolbar" aria-label="Điều khiển học liệu">
+        <div className="reader-view-modes" role="group" aria-label="Định dạng học liệu"><button disabled={!isPdf} aria-pressed={viewMode === 'pdf'} onClick={() => setMode('pdf')}>PDF</button><button aria-pressed={viewMode === 'text'} onClick={() => setMode('text')}>Văn bản</button></div>
         <div className="reader-pagination"><button aria-label="Trang trước" disabled={page <= 1} onClick={() => navigate(page - 1)}>‹</button>
           <form key={`${versionId}-${page}`} onSubmit={e => { e.preventDefault(); const value = Number(new FormData(e.currentTarget).get('page')); if (Number.isInteger(value)) navigate(value); }}><label className="sr-only" htmlFor="reader-page-number">Trang</label><Input id="reader-page-number" name="page" type="number" min={1} max={count} defaultValue={page} required /><span>/ {count}</span></form>
           <button aria-label="Trang sau" disabled={page >= count} onClick={() => navigate(page + 1)}>›</button>
@@ -296,9 +296,9 @@ export function Reader() {
     <ReaderLayout tab={tab} setTab={setTab} assistant={tutorContext.data && !errorBlocks(tutorContext) ? <SidePanel tutor={<TutorPanel key={tutorContext.data.material_id} context={tutorContext.data} pageIndex={tutorPageIndex} readingMode={viewMode} readingMaterialId={context.data?.material_id} userId={me?.id} versionId={tutorVersionId} canAskLecturer={isStudent} />} notes={context.data?.material_id ? <NotesPanel materialId={context.data.material_id} /> : null} /> : undefined}><div ref={docRoot} className="reader-doc-root">
       {(highlight || source) && <div ref={sourceBar} tabIndex={-1} className="reader-source-bar" role="region" aria-label="Đang xem nguồn"><strong><Icon name="book" />Đang xem nguồn{source?.ordinal ? ` ${source.ordinal}` : ''} · trang {page}</strong><div><button onClick={() => void returnToReading()}><Icon name="history" />Về chỗ đang đọc</button><button className="source-answer-back" onClick={() => { setTab('assistant'); requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.tutor-panel textarea')?.focus({ preventScroll: true })); }}>Về câu trả lời</button><button aria-label="Đóng nguồn" onClick={closeSource}><Icon name="close" /></button></div></div>}
       {notice && !source && <p role="status" className="reader-notice"><Icon name="alert" />{notice}</p>}
-      {error && <div className="state-panel"><p role="alert">Không thể tải tài liệu. Vui lòng thử lại.</p><Button onClick={() => { setPdfError(null); void query.refetch(); }}>Thử lại</Button></div>}
+      {error && <div className="state-panel"><p role="alert">Không thể tải học liệu. Vui lòng thử lại.</p><Button onClick={() => { setPdfError(null); void query.refetch(); }}>Thử lại</Button></div>}
       {!error && viewMode === 'pdf' && <PdfPage key={versionId} versionId={versionId} page={page} zoom={zoom} onError={setPdfError} />}
-      {!error && viewMode === 'text' && (!data ? <p className="state-panel loading-state" role="status"><span className="spinner" aria-hidden="true" />Đang tải tài liệu…</p> : <section ref={textPanel} key={`${location.key}-${highlight}`} className={`reader-text-panel${highlight ? ' source-open' : ''}`} aria-label="Văn bản trang"><p className="metadata">Trang {data.page_label}</p>{isCodePage(data) ? <div className="reader-text reader-code">{(() => { const view = codeView(data.text, highlight); return <CodeBlock code={view.text} language={fenceLanguage(data.text.split('\n')[0])}>{view.highlight ? <HighlightedText {...view} /> : undefined}</CodeBlock>; })()}</div> : <div ref={proseRoot} className="reader-text"><HighlightedText text={reflowPageText(data.text)} highlight={highlight} /></div>}</section>)}
+      {!error && viewMode === 'text' && (!data ? <p className="state-panel loading-state" role="status"><span className="spinner" aria-hidden="true" />Đang tải học liệu…</p> : <section ref={textPanel} key={`${location.key}-${highlight}`} className={`reader-text-panel${highlight ? ' source-open' : ''}`} aria-label="Văn bản trang"><p className="metadata">Trang {data.page_label}</p>{isCodePage(data) ? <div className="reader-text reader-code">{(() => { const view = codeView(data.text, highlight); return <CodeBlock code={view.text} language={fenceLanguage(data.text.split('\n')[0])}>{view.highlight ? <HighlightedText {...view} /> : undefined}</CodeBlock>; })()}</div> : <div ref={proseRoot} className="reader-text"><HighlightedText text={reflowPageText(data.text)} highlight={highlight} /></div>}</section>)}
       {data && context.data && <SelectionMenu root={docRoot} offsetsRoot={viewMode === 'text' && !isCodePage(data) ? proseRoot : undefined} versionId={versionId} pageIndex={page - 1} pageLabel={data.page_label} title={context.data.material_title} onAsk={() => setTab('assistant')} onAskLecturer={isStudent ? text => askLecturer({ title: `Hỏi về đoạn: ${text}`, quote: text, pageIndex: page - 1 }) : undefined} />}
       {isStudent && context.data && <AskLecturerDialog classId={context.data.class_id} versionId={versionId} pageLabel={index => index === page - 1 && data ? data.page_label : String(index + 1)} />}
       {context.data && count > 0 && page >= count && <ChapterNav classId={context.data.class_id} materialId={context.data.material_id} />}

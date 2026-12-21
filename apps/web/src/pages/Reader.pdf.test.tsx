@@ -123,7 +123,7 @@ it.each(['PDF', 'Văn bản'])('citation switches to text, focuses and scrolls t
     // The switch to text mode runs in an effect after the URL changes.
     await waitFor(() => {
       expect(screen.getByRole('button', { name: 'Văn bản' })).toHaveAttribute('aria-pressed', 'true');
-      expect(screen.getByRole('tab', { name: 'Tài liệu' })).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getByRole('tab', { name: 'Học liệu' })).toHaveAttribute('aria-selected', 'true');
       expect(screen.getByRole('region', { name: 'Đang xem nguồn' })).toHaveTextContent('Đang xem nguồn 1 · trang 3');
     });
     await waitFor(() => expect(screen.getByRole('region', { name: 'Đang xem nguồn' })).toHaveFocus());
@@ -133,7 +133,7 @@ it.each(['PDF', 'Văn bản'])('citation switches to text, focuses and scrolls t
     fireEvent.click(screen.getByRole('button', { name: 'Về câu trả lời' }));
     expect(screen.getByRole('tab', { name: 'Trợ giảng' })).toHaveAttribute('aria-selected', 'true');
     fireEvent.keyDown(screen.getByRole('tab', { name: 'Trợ giảng' }), { key: 'ArrowLeft' });
-    expect(screen.getByRole('tab', { name: 'Tài liệu' })).toHaveFocus();
+    expect(screen.getByRole('tab', { name: 'Học liệu' })).toHaveFocus();
     expect(screen.getByLabelText('Trang')).toHaveValue(3);
     fireEvent.click(screen.getByRole('button', { name: 'Về chỗ đang đọc' }));
     await waitFor(() => expect(screen.getByLabelText('Trang')).toHaveValue(1));
@@ -158,9 +158,9 @@ it('a PDF access error wins over a later transient page-text error', async () =>
   vi.stubGlobal('fetch', fetchMock);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/doc/v1']}><Routes><Route path="/doc/:versionId" element={<Reader />} /></Routes></MemoryRouter></QueryClientProvider>);
-  expect(await screen.findByText(/Không mở được tài liệu này/)).toBeInTheDocument();
+  expect(await screen.findByText(/Không mở được học liệu này/)).toBeInTheDocument();
   textStatus = 500;
   await act(async () => { await client.refetchQueries({ queryKey: ['reader', 'v1'] }); });
-  expect(screen.getByText(/Không mở được tài liệu này/)).toBeInTheDocument();
-  expect(screen.queryByText('Không thể tải tài liệu. Vui lòng thử lại.')).not.toBeInTheDocument();
+  expect(screen.getByText(/Không mở được học liệu này/)).toBeInTheDocument();
+  expect(screen.queryByText('Không thể tải học liệu. Vui lòng thử lại.')).not.toBeInTheDocument();
 });

@@ -58,8 +58,8 @@ export function DocSearch({ classId, materialId }: { classId?: string; materialI
     <span className="metadata">“{submitted}” · {index + 1}/{hits.length}</span>
     <button type="button" aria-label="Kết quả trước" onClick={() => step(-1)}>‹</button><button type="button" aria-label="Kết quả kế tiếp" onClick={() => step(1)}>›</button>
     <button type="button" aria-label="Đóng tìm kiếm" onClick={() => { setSubmitted(''); setQ(''); }}><Icon name="close" /></button>
-  </div>}<Dialog title="Tìm trong tài liệu" description="Tìm theo từ khóa trong học liệu đang đọc. Enter: kết quả kế tiếp, Shift+Enter: kết quả trước." open={open} pending={false} onOpenChange={setOpen}
-    trigger={<button type="button" className="reader-tool" aria-label="Tìm trong tài liệu (Ctrl+F)" disabled={!classId}><Icon name="search" /></button>}>
+  </div>}<Dialog title="Tìm trong học liệu" description="Tìm theo từ khóa trong học liệu đang đọc. Enter: kết quả kế tiếp, Shift+Enter: kết quả trước." open={open} pending={false} onOpenChange={setOpen}
+    trigger={<button type="button" className="reader-tool" aria-label="Tìm trong học liệu (Ctrl+F)" disabled={!classId}><Icon name="search" /></button>}>
     <form className="admin-form" role="search" onSubmit={e => {
       e.preventDefault();
       const term = q.trim();
