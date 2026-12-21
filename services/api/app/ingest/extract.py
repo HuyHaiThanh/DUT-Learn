@@ -199,6 +199,52 @@ def _is_page_counter(text: str, bbox: Sequence[float], page: Any) -> bool:
     return bool(box.y1 <= height * _COUNTER_BAND or box.y0 >= height * (1 - _COUNTER_BAND))
 
 
+# Symbol and Wingdings glyphs reach the text layer as U+F020-U+F0FF (0xF000 + the font's own
+# code). Decode them one character for one, so offsets keep their meaning. Adobe Symbol
+# encoding, limited to codes whose meaning is unambiguous in lecture slides.
+_SYMBOL = dict(
+    zip(
+        b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz",
+        "ΑΒΧΔΕΦΓΗΙϑΚΛΜΝΟΠΘΡΣΤΥςΩΞΨΖαβχδεφγηιϕκλμνοπθρστυϖωξψζ",
+        strict=True,
+    )
+)
+_SYMBOL.update(
+    {
+        0x22: "∀", 0x24: "∃", 0x27: "∋", 0x2A: "∗", 0x2D: "−", 0x40: "≅", 0x5E: "⊥",
+        0xA2: "′", 0xA3: "≤", 0xA5: "∞", 0xAB: "↔", 0xAC: "←", 0xAD: "↑", 0xAE: "→",
+        0xAF: "↓", 0xB0: "°", 0xB1: "±", 0xB2: "″", 0xB3: "≥", 0xB4: "×", 0xB5: "∝",
+        0xB6: "∂", 0xB7: "•", 0xB8: "÷", 0xB9: "≠", 0xBA: "≡", 0xBB: "≈", 0xBC: "…",
+        0xC4: "⊗", 0xC5: "⊕", 0xC6: "∅", 0xC7: "∩", 0xC8: "∪", 0xC9: "⊃", 0xCA: "⊇",
+        0xCB: "⊄", 0xCC: "⊂", 0xCD: "⊆", 0xCE: "∈", 0xCF: "∉", 0xD0: "∠", 0xD1: "∇",
+        0xD5: "∏", 0xD6: "√", 0xD7: "⋅", 0xD8: "¬", 0xD9: "∧", 0xDA: "∨", 0xDB: "⇔",
+        0xDC: "⇐", 0xDD: "⇑", 0xDE: "⇒", 0xDF: "⇓", 0xE0: "◊", 0xE1: "〈", 0xE5: "∑",
+        0xE6: "⎛", 0xE7: "⎜", 0xE8: "⎝", 0xE9: "⎡", 0xEA: "⎢", 0xEB: "⎣", 0xEC: "⎧",
+        0xED: "⎨", 0xEE: "⎩", 0xEF: "⎪", 0xF1: "〉", 0xF2: "∫", 0xF6: "⎞", 0xF7: "⎟",
+        0xF8: "⎠", 0xF9: "⎤", 0xFA: "⎥", 0xFB: "⎦", 0xFC: "⎫", 0xFD: "⎬", 0xFE: "⎭",
+    }
+)  # fmt: skip
+# Wingdings fonts are decorations: arrows stay arrows, a tick stays a tick, the rest are bullets.
+_DINGBAT = {0xE0: "→", 0xE8: "→", 0xFC: "✓"}
+# Vietnamese text set with a broken font map: U+01A2/U+01A3 (Latin "Oi") instead of Ư/ư.
+_VIETNAMESE_FIX = {"Ƣ": "Ư", "ƣ": "ư"}
+
+
+def _decode_glyph(value: str, font: str) -> str:
+    if value in _VIETNAMESE_FIX:
+        return _VIETNAMESE_FIX[value]
+    code = ord(value) - 0xF000 if len(value) == 1 else -1
+    if not 0x20 <= code <= 0xFF:
+        return value
+    family = re.sub(r"^[A-Z]{6}\+", "", font).lower()
+    if family.startswith("symbol"):
+        # Symbol keeps ASCII digits and punctuation at their ASCII codes.
+        return _SYMBOL.get(code, chr(code) if code < 0x7F else value)
+    if family.startswith(("wingdings", "webdings")):
+        return _DINGBAT.get(code, "•")
+    return value  # An unknown font's private glyph: keep it rather than guess.
+
+
 def _pdf_line(raw: dict[str, Any], ratio: float) -> tuple[Line, str]:
     restored: list[str] = []
     original: list[str] = []
@@ -209,8 +255,8 @@ def _pdf_line(raw: dict[str, Any], ratio: float) -> tuple[Line, str]:
             re.search("Courier|Mono|Consol", span["font"], re.IGNORECASE)
         )
         for char in span["chars"]:
-            value = char["c"]
-            original.append(value)
+            original.append(char["c"])
+            value = _decode_glyph(char["c"], span["font"])
             if (
                 previous is not None
                 and restored
