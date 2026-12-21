@@ -11,9 +11,10 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.auth.models import User
+from app.courses.locking import recheck_class_role, recheck_student
 from app.courses.models import Class
 from app.db import get_db
-from app.deps import require_class_lecturer, require_user
+from app.deps import class_role, require_class_lecturer, require_user
 from app.tutor.models import AnswerFeedback, ChatMessage, ChatSession
 from app.tutor.service import owned_session
 
@@ -39,13 +40,23 @@ class FeedbackOut(BaseModel):
     reason: Reason | None
 
 
-def _own_answer(db: Session, user: User, message_id: UUID) -> ChatMessage:
+def own_answer(db: Session, user: User, message_id: UUID) -> tuple[ChatMessage, ChatSession]:
+    """An answer (not an error) in a session of mine, in a class I can still use."""
     message = db.get(ChatMessage, message_id)
     if message is None or message.role != "assistant":
         raise HTTPException(404)
     # Same ownership rule as reading the history: my session, a class I can still use.
-    owned_session(db, user, message.session_id)
-    return message
+    session = owned_session(db, user, message.session_id)
+    return message, session
+
+
+def _lock_asker(db: Session, user: User, class_id: UUID) -> None:
+    # RV38: hold account, class and membership through commit, as other writes do.
+    if class_role(db, user, class_id) == "lecturer":
+        db.execute(select(Class.id).where(Class.id == class_id).with_for_update(key_share=True))
+        recheck_class_role(db, user, class_id)
+    else:
+        recheck_student(db, user, class_id)
 
 
 @router.put("/tutor/messages/{message_id}/feedback", response_model=FeedbackOut)
@@ -55,7 +66,10 @@ def put_feedback(
     db: Session = Depends(get_db),
     user: User = Depends(require_user),
 ) -> FeedbackOut:
-    message = _own_answer(db, user, message_id)
+    message, session = own_answer(db, user, message_id)
+    if message.status not in ("ok", "insufficient_evidence"):
+        raise HTTPException(409, "Chỉ đánh giá được câu trả lời của trợ giảng.")
+    _lock_asker(db, user, session.class_id)
     # A reason only qualifies a "wrong" rating.
     reason = data.reason if data.rating == "wrong" else None
     note = data.note if data.rating == "wrong" else None
@@ -77,7 +91,8 @@ def put_feedback(
 def delete_feedback(
     message_id: UUID, db: Session = Depends(get_db), user: User = Depends(require_user)
 ) -> Response:
-    message = _own_answer(db, user, message_id)
+    message, session = own_answer(db, user, message_id)
+    _lock_asker(db, user, session.class_id)
     feedback = db.scalar(
         select(AnswerFeedback).where(
             AnswerFeedback.message_id == message.id, AnswerFeedback.user_id == user.id
@@ -93,18 +108,24 @@ class WeekStats(BaseModel):
     week_start: date
     questions: int
     insufficient: int
-    helpful: int
-    wrong: int
+    helpful: int | None
+    wrong: int | None
 
 
 class FeedbackStats(BaseModel):
     questions: int
     insufficient: int
     insufficient_rate: float | None
-    helpful: int
-    wrong: int
+    # Ratings are shown only once enough students have rated, so a lecturer cannot
+    # tell how one student rated (counts below MIN_RATERS are withheld).
+    ratings_shown: bool
+    helpful: int | None
+    wrong: int | None
     wrong_by_reason: dict[str, int]
     weeks: list[WeekStats]
+
+
+MIN_RATERS = 3
 
 
 def _week(column: ColumnElement[datetime]) -> ColumnElement[date]:
@@ -158,26 +179,41 @@ def class_feedback(
             day, WeekStats(week_start=day, questions=0, insufficient=0, helpful=0, wrong=0)
         )
         if rating == "helpful":
-            stats.helpful += count
+            stats.helpful = (stats.helpful or 0) + count
         else:
-            stats.wrong += count
+            stats.wrong = (stats.wrong or 0) + count
             key = reason or "unspecified"
             reasons[key] = reasons.get(key, 0) + count
+    raters = db.scalar(
+        select(func.count(func.distinct(AnswerFeedback.user_id))).join(
+            student_messages, student_messages.c.id == AnswerFeedback.message_id
+        )
+    )
+    shown = (raters or 0) >= MIN_RATERS
     ordered = sorted(weeks.values(), key=lambda w: w.week_start)
     questions = sum(w.questions for w in ordered)
     insufficient = sum(w.insufficient for w in ordered)
     answers = db.scalar(
-        select(func.count()).where(
+        select(func.count())
+        .select_from(student_messages)
+        .where(
             student_messages.c.role == "assistant",
             student_messages.c.status.in_(["ok", "insufficient_evidence"]),
         )
     )
+    helpful = sum(w.helpful or 0 for w in ordered)
+    wrong = sum(w.wrong or 0 for w in ordered)
+    if not shown:
+        for w in ordered:
+            w.helpful = w.wrong = None
+        reasons = {}
     return FeedbackStats(
         questions=questions,
         insufficient=insufficient,
         insufficient_rate=round(insufficient / answers, 3) if answers else None,
-        helpful=sum(w.helpful for w in ordered),
-        wrong=sum(w.wrong for w in ordered),
+        ratings_shown=shown,
+        helpful=helpful if shown else None,
+        wrong=wrong if shown else None,
         wrong_by_reason=reasons,
         weeks=ordered,
     )

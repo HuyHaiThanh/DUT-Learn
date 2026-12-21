@@ -16,7 +16,7 @@ from app.materials.models import Material, MaterialVersion
 from app.materials.policy import can_read_version
 from app.notes.models import Note
 from app.notes.schemas import NoteCreate, NoteOut, NoteUpdate
-from app.tutor.models import ChatMessage, ChatSession
+from app.tutor.feedback import own_answer
 
 router = APIRouter(prefix="/api", tags=["notes"])
 
@@ -117,15 +117,9 @@ def create_note(
     if version.page_count is None or data.page_index >= version.page_count:
         raise HTTPException(422)
     if data.source_message_id is not None:
-        message = db.get(ChatMessage, data.source_message_id)
-        session = db.get(ChatSession, message.session_id) if message is not None else None
-        if (
-            message is None
-            or message.role != "assistant"
-            or session is None
-            or session.user_id != user.id
-            or session.class_id != class_id
-        ):
+        # Same ownership rule as rating an answer; and it must be about this class.
+        _, session = own_answer(db, user, data.source_message_id)
+        if session.class_id != class_id:
             raise HTTPException(404)
     if data.kind == "bookmark":
         existing = db.scalar(

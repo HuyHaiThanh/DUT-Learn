@@ -71,36 +71,87 @@ def test_only_the_asker_rates_an_answer(db_client, material_db):
     assert rate(db_client, answer.id, rating="maybe").status_code == 422
 
 
-def test_closed_class_blocks_student_feedback(db_client, material_db):
+def enrol(db, name, code="KTLT-01"):
+    from app.courses.models import ClassMember
+
+    db.add(ClassMember(class_id=class_id(db, code), user_id=user_id(db, name), role="student"))
+    db.commit()
+
+
+def test_closed_class_or_removal_blocks_feedback(db_client, material_db):
+    from app.courses.models import ClassMember
+
+    # KTLT-CLOSED is seeded closed: open it first.
+    material_db.get(Class, class_id(material_db, "KTLT-CLOSED")).status = "open"
+    material_db.commit()
     _, answer = exchange(material_db, code="KTLT-CLOSED")
+    _, open_answer = exchange(material_db, "sv2")
+    account(db_client, material_db, "sv1")
+    # The same student can rate while the class is open...
+    assert rate(db_client, answer.id, rating="helpful").status_code == 200
     material_db.get(Class, class_id(material_db, "KTLT-CLOSED")).status = "closed"
     material_db.commit()
+    # ...and no longer once it is closed.
+    assert rate(db_client, answer.id, rating="wrong").status_code == 404
+    account(db_client, material_db, "sv2")
+    assert rate(db_client, open_answer.id, rating="helpful").status_code == 200
+    member = material_db.scalars(
+        select(ClassMember).where(
+            ClassMember.user_id == user_id(material_db, "sv2"),
+            ClassMember.class_id == class_id(material_db),
+        )
+    ).one()
+    material_db.delete(member)
+    material_db.commit()
+    assert rate(db_client, open_answer.id, rating="wrong").status_code == 404
+
+
+def test_error_answers_are_not_rated(db_client, material_db):
+    _, failed = exchange(material_db, status="error")
     account(db_client, material_db, "sv1")
-    assert rate(db_client, answer.id, rating="helpful").status_code == 404
+    assert rate(db_client, failed.id, rating="wrong").status_code == 409
 
 
 @pytest.mark.parametrize("name,status", [("sv1", 403), ("gv2", 404), ("admin", 404), (None, 401)])
 def test_class_stats_are_lecturer_only(db_client, material_db, name, status):
+    account(db_client, material_db, "gv1")
+    url = f"/api/classes/{class_id(material_db)}/tutor-feedback"
+    assert db_client.get(url).status_code == 200
     account(db_client, material_db, name)
-    response = db_client.get(f"/api/classes/{class_id(material_db)}/tutor-feedback")
-    assert response.status_code == status
+    assert db_client.get(url).status_code == status
 
 
 def test_class_stats_hold_counts_only(db_client, material_db):
     _, answer = exchange(material_db)
-    exchange(material_db, "sv2", status="insufficient_evidence")
-    exchange(material_db, "sv3", code="KTLT-02")  # another class: not counted
-    exchange(material_db, "gv1", asker_role="lecturer")  # the lecturer's own tries
+    _, second = exchange(material_db, "sv2", status="insufficient_evidence")
+    _, other_class = exchange(material_db, "sv3", code="KTLT-02")
+    _, own_try = exchange(material_db, "gv1", asker_role="lecturer")
     account(db_client, material_db, "sv1")
     rate(db_client, answer.id, rating="wrong", reason="incorrect", note="Ghi chú riêng")
-    account(db_client, material_db)
-    response = db_client.get(f"/api/classes/{class_id(material_db)}/tutor-feedback")
-    body = response.json()
+    account(db_client, material_db, "sv3")
+    assert rate(db_client, other_class.id, rating="wrong").status_code == 200
+    account(db_client, material_db, "gv1")
+    assert rate(db_client, own_try.id, rating="wrong").status_code == 200
+    url = f"/api/classes/{class_id(material_db)}/tutor-feedback"
+    body = db_client.get(url).json()
     assert body["questions"] == 2 and body["insufficient"] == 1
     assert body["insufficient_rate"] == 0.5
-    assert body["helpful"] == 0 and body["wrong"] == 1
-    assert body["wrong_by_reason"] == {"incorrect": 1}
-    assert len(body["weeks"]) == 1 and body["weeks"][0]["questions"] == 2
+    # One student rated: the ratings are withheld.
+    assert body["ratings_shown"] is False and body["helpful"] is None
+    assert body["wrong_by_reason"] == {} and body["weeks"][0]["wrong"] is None
+    # Three students rated: counts appear, only for this class's student questions.
+    account(db_client, material_db, "sv2")
+    rate(db_client, second.id, rating="helpful")
+    enrol(material_db, "sv4")
+    _, third = exchange(material_db, "sv4")
+    account(db_client, material_db, "sv4")
+    rate(db_client, third.id, rating="wrong")
+    account(db_client, material_db, "gv1")
+    response = db_client.get(url)
+    body = response.json()
+    assert body["ratings_shown"] is True
+    assert (body["helpful"], body["wrong"]) == (1, 2)
+    assert body["wrong_by_reason"] == {"incorrect": 1, "unspecified": 1}
     for secret in (
         QUESTION,
         "Câu trả lời bí mật",
