@@ -14,6 +14,8 @@ function mockApi(me = student, classes: ClassSummary[] = []) {
     if (path === '/api/auth/me') return response(me);
     if (path === '/api/classes') return response(classes);
     if (path === '/api/me/continue') return response(null);
+    if (path === '/api/me/notifications') return response({ items: [], due_soon: [], unread_count: 0 });
+    if (path === '/api/classes/c1/announcements') return response([]);
     if (path === '/api/classes/c1') return response({ ...classSummary, lessons: [] });
     if (path === '/api/classes/c1/materials' || path === '/api/classes/c1/assignments') return response([]);
     if (path === '/api/admin/users') return response([]);
@@ -254,7 +256,7 @@ it('429 làm tròn phút, chặn gửi lại và mở nút sau đếm ngược',
   fireEvent.click(row);
   expect(await screen.findByRole('heading', { name: 'Kỹ thuật lập trình' })).toBeInTheDocument();
   expect(screen.getByRole('link', { name: 'Lớp của tôi' })).toHaveAttribute('href', '/hoc');
-  expect(fetchMock.mock.calls.every(([path]) => ['/api/auth/me', '/api/classes', '/api/me/continue', '/api/classes/c1/assignments', '/api/classes/c1', '/api/classes/c1/materials'].includes(path))).toBe(true);
+  expect(fetchMock.mock.calls.every(([path]) => ['/api/auth/me', '/api/classes', '/api/me/continue', '/api/classes/c1/assignments', '/api/classes/c1', '/api/classes/c1/materials', '/api/me/notifications', '/api/classes/c1/announcements'].includes(path))).toBe(true);
 });
 it('nút tài khoản có đúng họ tên hiển thị trong tên trợ năng và mở menu', async () => {
   vi.stubGlobal('fetch', mockApi({ ...student, full_name: 'Nguyễn Văn Huy' })); mount('/hoc');
@@ -280,8 +282,8 @@ it('người chưa có vai trò lớp không thấy điều hướng sinh viên 
 });
 it('lỗi danh sách có đường về trang chủ giảng viên', async () => {
   const fetchMock = mockApi(lecturer);
-  fetchMock.mockImplementationOnce(async () => response(lecturer));
-  fetchMock.mockRejectedValueOnce(new TypeError('offline'));
+  const ok = fetchMock.getMockImplementation()!;
+  fetchMock.mockImplementation(async (path: string) => { if (path === '/api/classes') throw new TypeError('offline'); return ok(path); });
   vi.stubGlobal('fetch', fetchMock); mount('/giang-day');
   await screen.findByRole('alert');
   expect(screen.getByRole('link', { name: 'Về trang học tập' })).toHaveAttribute('href', '/giang-day');

@@ -22,6 +22,7 @@ from app.courses.locking import recheck_class_role, recheck_student
 from app.courses.models import Class, ClassMember, Lesson
 from app.deps import ClassRole, class_role, require_class_member
 from app.errors import APIError
+from app.notifications.service import notify_class_students, notify_users
 from app.progress.events import record_event
 
 
@@ -319,8 +320,19 @@ def update_assignment(
         ("closed", "published"),
     }:
         raise APIError(409, "invalid_transition", "Không thể chuyển trạng thái bài tập.")
+    first_publish = item.status == "draft" and values.get("status") == "published"
     for key, value in values.items():
         setattr(item, key, value)
+    if first_publish:
+        notify_class_students(
+            db,
+            item.class_id,
+            "assignment_published",
+            "assignment",
+            item.id,
+            f"Bài tập mới: {item.title}",
+            actor_id=user.id,
+        )
     db.commit()
     return summary(db, user, item)
 
@@ -345,5 +357,20 @@ def publish_grade(db: Session, user: User, id: UUID, body: GradePublish) -> dict
     revision.status = "published"
     revision.published_at = datetime.now(UTC)
     revision.published_by = user.id
+    student_id = db.scalar(
+        select(Submission.student_id)
+        .join(SubmissionVersion, SubmissionVersion.submission_id == Submission.id)
+        .where(SubmissionVersion.id == revision.submission_version_id)
+    )
+    if student_id is not None:
+        notify_users(
+            db,
+            [student_id],
+            item.class_id,
+            "grade_published",
+            "assignment",
+            item.id,
+            f"Đã có điểm: {item.title}",
+        )
     db.commit()
     return grade_data(revision)

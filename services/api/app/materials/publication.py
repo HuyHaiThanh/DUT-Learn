@@ -17,6 +17,7 @@ from app.materials.models import Chunk, Material, MaterialVersion
 from app.materials.schemas import LecturerMaterial, MaterialUpdate, VersionDetail
 from app.materials.service import lecturer_material, material_view
 from app.materials.storage import Storage
+from app.notifications.service import notify_class_students
 from app.practice.models import PracticeQuestion
 from app.progress.models import ReadingPosition
 from app.tutor.models import ChatSession, Citation
@@ -168,8 +169,19 @@ def change_publication(
         if changed is None:
             db.rollback()
             raise APIError(409, "invalid_state", "Chỉ công bố học liệu đã sẵn sàng.")
+        replaced = material.active_version_id is not None
         material.active_version_id = version.id
         bump_content(db, material)
+        if material.visibility == "students":
+            notify_class_students(
+                db,
+                material.class_id,
+                "material_published",
+                "material",
+                material.id,
+                f"{'Học liệu đã cập nhật' if replaced else 'Học liệu mới'}: {material.title}",
+                actor_id=user.id,
+            )
     else:
         version.status = "revoked"
         version.revoked_at = now

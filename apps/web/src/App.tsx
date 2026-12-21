@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, NavLink, Navigate, Outlet, Route, Routes, matchPath, useLocation, useNavigate, useNavigationType } from 'react-router-dom';
 import { apiFetch } from '@/api/client';
@@ -25,6 +25,31 @@ import { Members } from '@/pages/admin/Members';
 import { LoginRedirect, RetryError, StaleNotice } from '@/components/feedback';
 import { PasswordDialog } from '@/features/PasswordDialog';
 import { useFocusRescue } from '@/components/focusRescue';
+import { Breadcrumb } from '@/components/shell/Breadcrumb';
+import { CommandPalette } from '@/components/shell/CommandPalette';
+import { HelpMenu, ShortcutsDialog, ThemeToggle } from '@/components/shell/HelpMenu';
+import { NotificationBell } from '@/components/shell/NotificationBell';
+import { ErrorPage } from '@/components/ErrorPage';
+import { useTheme } from '@/lib/theme';
+
+function typing(target: EventTarget | null) {
+  const element = target as HTMLElement | null;
+  return !!element && (['INPUT', 'TEXTAREA', 'SELECT'].includes(element.tagName) || element.isContentEditable);
+}
+
+/** Ctrl+K or "/" opens search, "?" the shortcuts, unless the user is typing. */
+function useShellShortcuts(openSearch: () => void, openHelp: () => void) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openSearch(); return; }
+      if (e.ctrlKey || e.metaKey || e.altKey || typing(e.target) || document.querySelector('[role="dialog"]')) return;
+      if (e.key === '/') { e.preventDefault(); openSearch(); }
+      else if (e.key === '?') { e.preventDefault(); openHelp(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [openSearch, openHelp]);
+}
 
 /**
  * After an in-app navigation to another path, start the new page at the top and move focus to its
@@ -58,6 +83,12 @@ function Shell() {
   const me = useMe();
   const [open, setOpen] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [theme, toggleTheme] = useTheme();
+  const openSearch = useCallback(() => setSearchOpen(true), []);
+  const openHelp = useCallback(() => setHelpOpen(true), []);
+  useShellShortcuts(openSearch, openHelp);
   const userTrigger = useRef<HTMLButtonElement>(null);
   const client = useQueryClient();
   const navigate = useNavigate();
@@ -97,14 +128,23 @@ function Shell() {
         {lecturer && <Link className="nav-link" to="/giang-day" aria-current={current('/giang-day', 'lecturer')} onClick={() => setOpen(false)}>Giảng dạy</Link>}
         {user.system_role === 'admin' && <NavLink className="nav-link" to="/quan-tri" onClick={() => setOpen(false)}>Quản trị</NavLink>}
       </nav>
-      <div className="user-menu">{/* Non-modal like a menu button: a modal menu hides #root with aria-hidden while its links stay focusable. */}<DropdownMenu modal={false}><DropdownMenuTrigger asChild><Button ref={userTrigger} variant="outline" className="user-trigger" aria-haspopup="menu"><span className="user-initials" aria-hidden="true">{initials}</span><span className="user-name">{user.full_name}</span><Chevron down /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" onCloseAutoFocus={e => { if (passwordOpen) e.preventDefault(); }}><p className="break-all px-3 py-2 text-sm text-muted-foreground">{user.email}</p><DropdownMenuItem onSelect={() => setPasswordOpen(true)}>Đổi mật khẩu</DropdownMenuItem><DropdownMenuItem disabled={logout.isPending} onSelect={() => logout.mutate()}>{logout.isPending ? 'Đang đăng xuất…' : 'Đăng xuất'}</DropdownMenuItem></DropdownMenuContent></DropdownMenu></div>
+      <Breadcrumb me={user} />
+      <div className="shell-tools">
+        <button type="button" className="shell-search" onClick={openSearch} aria-label="Tìm nhanh (Ctrl+K)"><Icon name="search" /><span className="shell-search-text">Tìm nhanh…</span><kbd className="shell-search-key">Ctrl K</kbd></button>
+        <NotificationBell userId={user.id} />
+        <span className="shell-wide"><ThemeToggle theme={theme} toggle={toggleTheme} /></span>
+        <span className="shell-wide"><HelpMenu onShortcuts={openHelp} /></span>
+      </div>
+      <div className="user-menu">{/* Non-modal like a menu button: a modal menu hides #root with aria-hidden while its links stay focusable. */}<DropdownMenu modal={false}><DropdownMenuTrigger asChild><Button ref={userTrigger} variant="outline" className="user-trigger" aria-haspopup="menu"><span className="user-initials" aria-hidden="true">{initials}</span><span className="user-name">{user.full_name}</span><Chevron down /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" onCloseAutoFocus={e => { if (passwordOpen) e.preventDefault(); }}><p className="break-all px-3 py-2 text-sm text-muted-foreground">{user.email}</p><DropdownMenuItem onSelect={() => setPasswordOpen(true)}>Đổi mật khẩu</DropdownMenuItem><DropdownMenuItem className="shell-narrow" onSelect={toggleTheme}>{theme === 'dark' ? 'Giao diện sáng' : 'Giao diện tối'}</DropdownMenuItem><DropdownMenuItem className="shell-narrow" onSelect={openHelp}>Phím tắt</DropdownMenuItem><DropdownMenuItem disabled={logout.isPending} onSelect={() => logout.mutate()}>{logout.isPending ? 'Đang đăng xuất…' : 'Đăng xuất'}</DropdownMenuItem></DropdownMenuContent></DropdownMenu></div>
     </header>}
     <main id="main-content" tabIndex={-1} className="page-content">{me.isError && <StaleNotice retry={() => void client.refetchQueries({ type: 'active' })} />}<PasswordDialog open={passwordOpen} onOpenChange={setPasswordOpen} returnFocus={userTrigger} />{logout.isError && !isUnauthorized(logout.error) && <p role="alert" className="form-error">Không thể đăng xuất. Vui lòng thử lại từ menu người dùng.</p>}<Outlet context={user} /></main>
+    <CommandPalette me={user} open={searchOpen} onOpenChange={setSearchOpen} />
+    <ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} />
   </div>;
 }
 function NotFound() {
   const me = useMe();
-  return <main className="standalone-page"><Brand /><div className="state-panel"><p className="metadata">404</p><h1>Không tìm thấy trang</h1><p>Đường dẫn này không tồn tại hoặc đã được thay đổi.</p><Button asChild><Link to={me.data ? homePath(me.data) : '/'}>Về trang chủ</Link></Button></div></main>;
+  return <ErrorPage status={404} homeTo={me.data ? homePath(me.data) : '/'} />;
 }
 /**
  * Names the browser tab after the visible page's h1 ("<h1> — DUTLearn", WCAG 2.4.2), following the
