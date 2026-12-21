@@ -13,6 +13,7 @@ import { Label } from '@/components/ui/label';
 import type { ClassOutletContext } from './class/ClassLayout';
 import { LecturerMaterials, MaterialError, MaterialLinks, useMaterials } from '@/features/materials';
 import { ConfirmAction } from '@/features/crud';
+import { Announcements } from '@/features/announcements/Announcements';
 
 function LessonError({ error, id }: { error: Error | null; id?: string }) {
   if (!error) return null;
@@ -75,6 +76,7 @@ export function ClassPage() {
   const lecturer = data.role === 'lecturer';
   const lessons = data.lessons.filter(l => lecturer || l.is_published);
   return <div className="lesson-page">
+    <Announcements classId={classId} lecturer={lecturer} />
     <section aria-labelledby="lessons-heading" aria-busy={move.isPending}>
       <div className="admin-heading"><h2 id="lessons-heading" className="section-title" data-page-title="">Bài học</h2>{lecturer && <TitleDialog classId={classId} disabled={move.isPending} />}</div>
       <LessonError error={move.error} />
