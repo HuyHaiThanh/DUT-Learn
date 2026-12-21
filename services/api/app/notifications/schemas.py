@@ -28,6 +28,16 @@ class AnnouncementUpdate(BaseModel):
     body: str | None = Field(default=None, max_length=5000)
     pinned: bool | None = None
 
+    @field_validator("title")
+    @classmethod
+    def strip_title(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        if not value:
+            raise ValueError("Tiêu đề không được để trống.")
+        return value
+
 
 class AnnouncementOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)

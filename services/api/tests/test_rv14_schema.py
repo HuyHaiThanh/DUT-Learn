@@ -11,6 +11,7 @@ from uuid import uuid4
 
 import pytest
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 from sqlalchemy import Connection, create_engine, text
 from sqlalchemy.engine import Engine
 
@@ -119,6 +120,5 @@ def test_full_downgrade_and_upgrade_round_trip(scratch_schema: tuple[Engine, str
     with engine.begin() as connection:
         _alembic(connection, "upgrade", "head")
         assert set(connection.scalars(text(TABLES))) == tables
-        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == (
-            "0010_chunk_context"
-        )
+        head = ScriptDirectory.from_config(Config("alembic.ini")).get_current_head()
+        assert connection.scalar(text("SELECT version_num FROM alembic_version")) == head

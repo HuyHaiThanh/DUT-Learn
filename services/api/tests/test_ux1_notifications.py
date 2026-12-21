@@ -193,3 +193,72 @@ def test_assignment_publish_grade_and_due_soon(db_client, material_db):
     assert notes(db_client)["items"][0]["type"] == "grade_published"
     account(db_client, material_db, "sv2")
     assert all(n["type"] != "grade_published" for n in notes(db_client)["items"])
+
+
+def test_notices_of_a_closed_class_do_not_fill_the_page(db_client, material_db):
+    from app.notifications.models import Notification as N
+
+    open_class = class_id(material_db)
+    closed = class_id(material_db, "KTLT-CLOSED")
+    sv1 = material_db.scalars(select(N.user_id)).first()  # none yet
+    assert sv1 is None
+    from app.auth.models import User
+
+    student = material_db.scalars(select(User).where(User.email == "sv1@dutlearn.local")).one()
+    base = datetime.now(UTC)
+    material_db.add(
+        N(
+            user_id=student.id,
+            class_id=open_class,
+            type="announcement",
+            ref_type="announcement",
+            ref_id=student.id,
+            title="cũ",
+            created_at=base - timedelta(days=1),
+        )
+    )
+    for i in range(5):
+        material_db.add(
+            N(
+                user_id=student.id,
+                class_id=closed,
+                type="announcement",
+                ref_type="announcement",
+                ref_id=student.id,
+                title=f"đóng {i}",
+                created_at=base - timedelta(minutes=i),
+            )
+        )
+    material_db.commit()
+    account(db_client, material_db, "sv1")
+    body = db_client.get("/api/me/notifications?limit=3").json()
+    assert [n["title"] for n in body["items"]] == ["cũ"]
+    assert body["unread_count"] == 1
+
+
+def test_blank_title_on_update_is_422(db_client, material_db):
+    account(db_client, material_db)
+    url = f"/api/classes/{class_id(material_db)}/announcements"
+    aid = db_client.post(url, headers=CSRF, json={"title": "A"}).json()["id"]
+    response = db_client.patch(f"/api/announcements/{aid}", headers=CSRF, json={"title": "   "})
+    assert response.status_code == 422
+
+
+def test_removed_student_no_longer_sees_old_notices(db_client, material_db):
+    from app.courses.models import ClassMember
+
+    account(db_client, material_db)
+    publish(db_client, ready_upload(db_client, material_db)["version"]["id"])
+    from app.auth.models import User
+
+    student = material_db.scalars(select(User).where(User.email == "sv1@dutlearn.local")).one()
+    member = material_db.scalars(
+        select(ClassMember).where(
+            ClassMember.user_id == student.id, ClassMember.class_id == class_id(material_db)
+        )
+    ).one()
+    material_db.delete(member)
+    material_db.commit()
+    account(db_client, material_db, "sv1")
+    body = notes(db_client)
+    assert body["items"] == [] and body["unread_count"] == 0

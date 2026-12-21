@@ -1,4 +1,5 @@
 import { useId, useState } from 'react';
+import { Chevron } from '@/components/icons';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useOutletContext, useParams } from 'react-router-dom';
 import { ApiError, apiFetch } from '@/api/client';
@@ -11,7 +12,7 @@ import { Dialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type { ClassOutletContext } from './class/ClassLayout';
-import { LecturerMaterials, MaterialError, MaterialLinks, useMaterials } from '@/features/materials';
+import { LecturerMaterials, MaterialError, MaterialLinks, useMaterials, type Material } from '@/features/materials';
 import { ConfirmAction } from '@/features/crud';
 import { Announcements } from '@/features/announcements/Announcements';
 
@@ -57,6 +58,21 @@ function PublishDialog({ classId, lesson, disabled }: { classId: string; lesson:
   </Dialog>;
 }
 
+/** Collapsed chapters, remembered for the browser session. */
+function useCollapsed(classId: string) {
+  const key = `dutlearn:collapsed:${classId}`;
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => {
+    try { return new Set(JSON.parse(sessionStorage.getItem(key) ?? '[]') as string[]); } catch { return new Set(); }
+  });
+  const save = (next: Set<string>) => { setCollapsed(next); try { sessionStorage.setItem(key, JSON.stringify([...next])); } catch { /* storage full or blocked */ } };
+  return { collapsed, toggle: (id: string) => { const next = new Set(collapsed); if (next.has(id)) next.delete(id); else next.add(id); save(next); }, setAll: (ids: string[]) => save(new Set(ids)) };
+}
+
+export function openedLabel(items: Pick<Material, 'opened'>[]): string | null {
+  if (!items.length) return null;
+  return `${items.filter(m => m.opened).length}/${items.length} mục đã mở`;
+}
+
 export function ClassPage() {
   const { classId = '' } = useParams();
   const { classroom: data } = useOutletContext<ClassOutletContext>();
@@ -75,15 +91,17 @@ export function ClassPage() {
   });
   const lecturer = data.role === 'lecturer';
   const lessons = data.lessons.filter(l => lecturer || l.is_published);
+  const chapters = useCollapsed(classId);
+  const lessonMaterials = (id: string) => (materials.data ?? []).filter(m => m.lesson_id === id && m.active_version_id);
   return <div className="lesson-page">
     <Announcements classId={classId} lecturer={lecturer} />
     <section aria-labelledby="lessons-heading" aria-busy={move.isPending}>
-      <div className="admin-heading"><h2 id="lessons-heading" className="section-title" data-page-title="">Bài học</h2>{lecturer && <TitleDialog classId={classId} disabled={move.isPending} />}</div>
+      <div className="admin-heading"><h2 id="lessons-heading" className="section-title" data-page-title="">Bài học</h2>{lecturer ? <TitleDialog classId={classId} disabled={move.isPending} /> : lessons.length > 1 && <div className="chapter-toggles"><Button variant="outline" onClick={() => chapters.setAll([])}>Mở rộng tất cả</Button><Button variant="outline" onClick={() => chapters.setAll(lessons.map(l => l.id))}>Thu gọn tất cả</Button></div>}</div>
       <LessonError error={move.error} />
       <MaterialError error={materials.error} />
       {materials.isError && <Button variant="outline" onClick={() => void materials.refetch()}>Thử tải lại học liệu</Button>}
       {lessons.length ? <ul className="list-panel lesson-list">{lessons.map((lesson, index) => <li className="lesson-row" key={lesson.id}>
-        <div className="class-copy"><h3 className="row-title">{lesson.title}</h3>{lecturer && <StatusPill tone={lesson.is_published ? 'ok' : 'neutral'} icon={lesson.is_published ? 'check' : 'clipboard'}>{lesson.is_published ? 'Đã công bố' : 'Nháp'}</StatusPill>}{materials.isPending ? <p role="status" className="state-panel loading-state"><span className="spinner" aria-hidden="true" />Đang tải học liệu…</p> : !materials.isError && materials.data && <MaterialLinks materials={materials.data.filter(m => m.lesson_id === lesson.id && m.active_version_id)} />}</div>
+        <div className="class-copy">{lecturer ? <h3 className="row-title">{lesson.title}</h3> : <h3 className="row-title chapter-head"><button type="button" className="chapter-toggle" aria-expanded={!chapters.collapsed.has(lesson.id)} aria-controls={`chapter-${lesson.id}`} onClick={() => chapters.toggle(lesson.id)}><span className="chapter-chevron" aria-hidden="true"><Chevron down={!chapters.collapsed.has(lesson.id)} /></span>{lesson.title}</button>{materials.data && <span className="metadata chapter-count">{openedLabel(lessonMaterials(lesson.id))}</span>}</h3>}{lecturer && <StatusPill tone={lesson.is_published ? 'ok' : 'neutral'} icon={lesson.is_published ? 'check' : 'clipboard'}>{lesson.is_published ? 'Đã công bố' : 'Nháp'}</StatusPill>}{(lecturer || !chapters.collapsed.has(lesson.id)) && <div id={`chapter-${lesson.id}`}>{materials.isPending ? <p role="status" className="state-panel loading-state"><span className="spinner" aria-hidden="true" />Đang tải học liệu…</p> : !materials.isError && materials.data && <MaterialLinks materials={lessonMaterials(lesson.id)} />}</div>}</div>
         {lecturer && <div className="lesson-actions">
           <TitleDialog classId={classId} lesson={lesson} disabled={move.isPending} /><PublishDialog classId={classId} lesson={lesson} disabled={move.isPending} />
           <ConfirmAction label="Xóa bài học" name={lesson.title} description={`Xóa vĩnh viễn bài học “${lesson.title}”? Chỉ xóa được khi không còn học liệu, bài tập, câu luyện tập hoặc phiên trợ giảng gắn với bài học.`} disabled={move.isPending} action={() => apiFetch(`/lessons/${lesson.id}`, { method: 'DELETE' })} queryKeys={[[ 'class', classId ]]} />

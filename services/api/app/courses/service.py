@@ -102,6 +102,14 @@ def class_detail(db: Session, user: User, classroom: Class) -> ClassDetail:
         course_name=course.name,
         role=role,
         lessons=[LessonView.model_validate(lesson) for lesson in lessons],
+        lecturers=list(
+            db.scalars(
+                select(User.full_name)
+                .join(ClassMember, ClassMember.user_id == User.id)
+                .where(ClassMember.class_id == classroom.id, ClassMember.role == "lecturer")
+                .order_by(User.full_name)
+            )
+        ),
     )
 
 

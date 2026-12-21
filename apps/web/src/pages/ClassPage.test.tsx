@@ -246,3 +246,31 @@ it.each([403, 404, 500])('hides old lesson and general materials after refetch e
   expect(screen.queryByRole('link', { name: /Old lesson material/ })).not.toBeInTheDocument();
   expect(screen.queryByRole('link', { name: /Old general material/ })).not.toBeInTheDocument();
 });
+
+it('SV thu/mở chương, thấy số mục đã mở, đọc tiếp và nhãn thời lượng', async () => {
+  sessionStorage.clear();
+  const second: Lesson = { id: 'l3', title: 'Con trỏ', position: 3, is_published: true };
+  setup({ lessons: [published, second], materials: [
+    { id: 'm1', title: 'Slide mảng', lesson_id: 'l1', kind: 'pdf', source_format: 'slides', active_version_id: 'v1', page_count: 44, opened: true, last_page: 11 },
+    { id: 'm2', title: 'Bài đọc mảng', lesson_id: 'l1', kind: 'pdf', source_format: 'document', active_version_id: 'v2', page_count: 3, opened: false, published_at: new Date().toISOString() },
+    { id: 'm3', title: 'Slide con trỏ', lesson_id: 'l3', kind: 'pdf', source_format: 'slides', active_version_id: 'v3', page_count: 5, opened: true, last_page: null },
+  ] });
+  const resume = await screen.findByRole('link', { name: /Slide mảng/ });
+  expect(resume).toHaveAttribute('href', '/doc/v1?page=12');
+  expect(resume).toHaveTextContent('Slide · 44 trang · khoảng 44 phút');
+  expect(resume).toHaveTextContent('Đọc tiếp trang 12');
+  expect(screen.getByRole('link', { name: /Bài đọc mảng/ })).toHaveTextContent('Mới');
+  expect(screen.getByRole('link', { name: /Slide con trỏ/ })).toHaveTextContent('Đã mở');
+  expect(screen.getByText('1/2 mục đã mở')).toBeInTheDocument();
+  const toggle = screen.getByRole('button', { name: published.title });
+  expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByRole('link', { name: /Slide mảng/ })).not.toBeInTheDocument();
+  expect(JSON.parse(sessionStorage.getItem('dutlearn:collapsed:c1') ?? '[]')).toEqual(['l1']);
+  fireEvent.click(screen.getByRole('button', { name: 'Thu gọn tất cả' }));
+  expect(screen.queryByRole('link', { name: /Slide con trỏ/ })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Mở rộng tất cả' }));
+  expect(screen.getByRole('link', { name: /Slide mảng/ })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: /Slide con trỏ/ })).toBeInTheDocument();
+});
