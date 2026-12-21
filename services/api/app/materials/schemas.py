@@ -4,6 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from app.ingest.formats import SourceFormat
 from app.materials.models import MaterialKind, VersionStatus, Visibility
 
 
@@ -16,6 +17,8 @@ class StudentMaterial(BaseModel):
     page_count: int | None
     source_note: str | None
     license_note: str | None
+    # RV88: type of the uploaded file (slides, code...), not the reader's pdf/text kind.
+    source_format: SourceFormat | None = None
 
 
 class VersionSummary(BaseModel):
@@ -53,6 +56,8 @@ class LecturerMaterial(BaseModel):
     page_count: int | None = None
     quality_report: dict[str, Any] | None = None
     has_published_versions: bool = False
+    # RV88: of the published version, else of the latest upload.
+    source_format: SourceFormat | None = None
 
 
 class UploadResult(BaseModel):

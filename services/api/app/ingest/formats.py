@@ -60,6 +60,29 @@ class OfficeConversionError(Exception):
     """The Office file could not be converted (no LibreOffice, timeout, or a broken file)."""
 
 
+SourceFormat = Literal["pdf", "slides", "document", "code", "notebook", "text", "markdown"]
+
+
+def source_format(filename: str | None) -> SourceFormat | None:
+    """RV88: the uploaded file's own type, shown instead of the reader's PDF/text kind."""
+    if not filename or "." not in filename:
+        return None
+    extension = filename.rsplit(".", 1)[1].lower()
+    if extension in {"pptx", "ppt", "odp"}:
+        return "slides"
+    if extension in {"docx", "doc", "odt"}:
+        return "document"
+    if extension in CODE:
+        return "code"
+    if extension in NOTEBOOK:
+        return "notebook"
+    if extension == "md":
+        return "markdown"
+    if extension == "txt":
+        return "text"
+    return "pdf" if extension == "pdf" else None
+
+
 def material_kind(extension: str) -> Literal["pdf", "text"]:
     """How the reader shows a material: rendered pages (PDF, Office) or text pages."""
     return "pdf" if extension == "pdf" or extension in OFFICE else "text"

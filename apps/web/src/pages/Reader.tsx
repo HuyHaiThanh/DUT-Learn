@@ -180,6 +180,9 @@ export function Reader() {
   const returning = useRef<AbortController | null>(null);
   useEffect(() => () => { returning.current?.abort(); returning.current = null; }, [location.key]);
   const backTo = context.data ? `/lop/${context.data.class_id}` : me ? homePath(me) : '/';
+  // RV88: a page that sent the student here (practice) asks for a way straight back.
+  const returnState = location.state as { returnTo?: string; returnLabel?: string } | null;
+  const returnTo = returnState?.returnTo?.startsWith('/lop/') ? returnState.returnTo : null;
   const openedMaterials = useRef(new Set<string>());
   useEffect(() => {
     if (!context.data?.class_id || !context.data.material_id || openedMaterials.current.has(context.data.material_id)) return;
@@ -267,7 +270,7 @@ export function Reader() {
   return <div className="reader-page">
     <header className="reader-topbar">
       <Link className="reader-back" to={backTo} aria-label="Về lớp">D</Link>
-      <div className="reader-title"><p>{context.data?.course_name && <Link className="reader-course" to={backTo}>← {context.data.course_name}</Link>}</p><h1>{context.data?.material_title || 'Trình đọc học liệu'}</h1></div>
+      <div className="reader-title"><p>{context.data?.course_name && <Link className="reader-course" to={backTo}>← {context.data.course_name}</Link>}</p><h1>{context.data?.material_title || 'Trình đọc học liệu'}</h1>{returnTo && <Link className="reader-return" to={returnTo}>← {returnState?.returnLabel ?? 'Quay lại'}</Link>}</div>
       <OutlineMenu versionId={versionId} page={page} go={navigate} />
       <div className="reader-toolbar" aria-label="Điều khiển tài liệu">
         <div className="reader-view-modes" role="group" aria-label="Định dạng tài liệu"><button disabled={!isPdf} aria-pressed={viewMode === 'pdf'} onClick={() => setMode('pdf')}>PDF</button><button aria-pressed={viewMode === 'text'} onClick={() => setMode('text')}>Văn bản</button></div>

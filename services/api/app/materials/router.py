@@ -20,7 +20,7 @@ from app.deps import class_role, require_class_lecturer, require_class_member, r
 from app.errors import APIError
 from app.ingest import queue
 from app.ingest.extract import Document
-from app.ingest.formats import OFFICE, extract_document
+from app.ingest.formats import OFFICE, extract_document, source_format
 from app.materials.models import Chunk, Material, MaterialVersion, Visibility
 from app.materials.policy import can_read_version
 from app.materials.publication import (
@@ -154,6 +154,8 @@ def list_materials(
             active = next((v for v in versions if v.id == material.active_version_id), None)
             item.page_count = active.page_count if active is not None else None
             latest = versions[-1] if versions else None
+            shown = active or latest
+            item.source_format = source_format(shown.original_filename if shown else None)
             if latest is not None and latest.quality_report is not None:
                 report = latest.quality_report
                 item.quality_report = {
@@ -192,6 +194,7 @@ def list_materials(
             page_count=version.page_count,
             source_note=material.source_note,
             license_note=material.license_note,
+            source_format=source_format(version.original_filename),
         )
         for material, version in rows
     ]

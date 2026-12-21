@@ -47,13 +47,14 @@ export function numberByAppearance(text: string, citations: Citation[]): Citatio
 
 /**
  * The model sometimes names a source in prose ("trong nguồn số 2") as well as with a marker.
- * Prose keeps the prompt number, so rewrite it to the label the chips show; a number that is not
- * one of the cited sources stays as written.
+ * "nguồn số 2" exposes the prompt's numbering and reads mechanically (RV88), so a cited one becomes
+ * "học liệu [2]", which renders as the same source chip; a number that is not one of the cited
+ * sources stays as written.
  */
 export function relabelProse(text: string, citations: Citation[]): string {
-  return text.replace(/\b([Nn]guồn)(\s+(?:số\s+)?)(\d+)\b/g, (whole, word: string, gap: string, digits: string) => {
+  return text.replace(/\b([Nn])guồn\s+(?:số\s+)?(\d+)\b(\s*\[\2\])?/g, (whole, initial: string, digits: string) => {
     const citation = citations.find(c => c.ordinal === Number(digits));
-    return citation?.label ? `${word}${gap}${citation.label}` : whole;
+    return citation ? `${initial === 'N' ? 'Học' : 'học'} liệu [${digits}]` : whole;
   });
 }
 

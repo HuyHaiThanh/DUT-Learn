@@ -11,6 +11,7 @@
 .reader-title p { color: var(--on-blue-2); font-size: 12px; margin: 0 0 4px; }
 .reader-course { color: inherit; text-decoration: none; }
 .reader-course:hover { text-decoration: underline; }
+.reader-return { display: inline-block; margin-top: .25rem; font-size: .875rem; color: var(--primary, #1d4ed8); }
 .reader-title h1 { margin: 0; font-size: 17px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .reader-toolbar, .reader-toolbar form, .reader-zoom, .reader-pagination { display: flex; align-items: center; gap: 6px; }
 .reader-toolbar { flex-shrink: 0; flex-wrap: wrap; justify-content: end; }

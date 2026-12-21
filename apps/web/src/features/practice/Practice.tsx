@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { ConfirmAction } from '@/features/crud';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, apiFetch } from '@/api/client';
@@ -15,6 +16,12 @@ import { StatusPill } from '@/components/StatusPill';
 import type { AttemptResult, LecturerQuestion, QuestionBody, StudentQuestion } from './types';
 import { GenerateDialog } from './GenerateDialog';
 import './practice.css';
+
+/** RV88: open the source in the same tab; the reader offers the way back to this page. */
+function SourceLink({ to, children }: { to: string; children: ReactNode }) {
+  const location = useLocation();
+  return <Link to={to} state={{ returnTo: `${location.pathname}${location.search}`, returnLabel: 'Quay lại luyện tập' }}>{children}</Link>;
+}
 
 function PracticeError({ error }: { error: Error | null }) {
   if (!error) return null;
@@ -102,7 +109,7 @@ export function LecturerPractice({ classId, userId, lessons }: { classId: string
       {query.data.filter(q => q.status === status || (status === 'draft' && q.status === 'approved')).map(q => <article className="practice-card" key={q.id}>
         <h3 className="row-title practice-preview"><QuestionStem text={q.stem} /></h3><div className="practice-labels"><span>{q.kind === 'mcq' ? 'Trắc nghiệm' : 'Tự luận ngắn'}</span><StatusPill tone={q.origin === 'ai' ? 'ai' : 'neutral'} icon="clipboard">{q.origin === 'ai' ? 'AI đề xuất' : 'GV soạn'}</StatusPill>{q.status === 'approved' && <StatusPill tone="ok" icon="check">Đã duyệt</StatusPill>}</div>
         {q.origin === 'ai' && <>
-          {q.source && <p className="practice-source"><a href={`/doc/${q.source.version_id}?page=${q.source.page_index + 1}`} target="_blank" rel="noopener noreferrer">Nguồn: {q.source.material_title}, trang {q.source.page_label ?? q.source.page_index + 1}</a></p>}
+          {q.source && <p className="practice-source"><SourceLink to={`/doc/${q.source.version_id}?page=${q.source.page_index + 1}`}>Nguồn: {q.source.material_title}, trang {q.source.page_label ?? q.source.page_index + 1}</SourceLink></p>}
           {q.source?.is_current === false && <p className="form-error">Nguồn đã thay đổi</p>}
           {q.status === 'draft' && <p className="metadata">Kiểm tra đề, đáp án và giải thích trước khi duyệt.</p>}
         </>}
@@ -218,7 +225,7 @@ function StudentCard({ question, classId, userId }: { question: StudentQuestion;
       <p><strong>{question.kind === 'mcq' ? 'Đáp án đúng' : 'Đáp án mẫu'}</strong></p><QuestionStem text={question.kind === 'mcq' ? question.options?.[Number(result.answer_key)] ?? result.answer_key : result.answer_key} />
       <p><strong>Giải thích</strong></p><QuestionStem text={result.explanation} />
       {/* A new tab keeps this result on screen while the student reads the passage. */}
-      {result.source && <p className="practice-source"><a href={`/doc/${result.source.version_id}?page=${result.source.page_index + 1}&hl=${result.source.char_start}-${result.source.char_end}`} target="_blank" rel="noopener noreferrer">Xem đoạn nguồn: {result.source.material_title}, trang {result.source.page_label ?? result.source.page_index + 1}</a></p>}
+      {result.source && <p className="practice-source"><SourceLink to={`/doc/${result.source.version_id}?page=${result.source.page_index + 1}&hl=${result.source.char_start}-${result.source.char_end}`}>Xem đoạn nguồn: {result.source.material_title}, trang {result.source.page_label ?? result.source.page_index + 1}</SourceLink></p>}
       {question.kind === 'short' && <p>Câu tự luận không chấm tự động; hãy tự đối chiếu với đáp án mẫu.</p>}
     </div>}
     {(result || mutation.isError || resumed) && <Button variant="outline" disabled={mutation.isPending} onClick={restart}>Làm lại</Button>}

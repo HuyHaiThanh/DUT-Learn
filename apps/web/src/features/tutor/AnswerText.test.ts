@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readableExcerpt } from './AnswerText';
+import { readableExcerpt, relabelProse } from './AnswerText';
 
 // The server cuts excerpts at 300 characters.
 const cutAt300 = (end: string) => `${'Mảng một chiều. '.repeat(30)}`.slice(0, 300 - end.length) + end;
@@ -35,5 +35,19 @@ describe('readableExcerpt', () => {
     const closing = `***${bold.slice(3)}`;
     expect(readableExcerpt(closing)).toBe(closing);
     expect(readableExcerpt(cutAt300('***s'))).toBe(cutAt300('***s'));
+  });
+});
+
+describe('relabelProse (RV88)', () => {
+  const cited = [{ ordinal: 1, label: 1 }, { ordinal: 3, label: 2 }] as unknown as Parameters<typeof relabelProse>[1];
+  it('turns "nguồn số N" of a cited source into a source marker', () => {
+    expect(relabelProse('Xem ví dụ trong nguồn số 1 chưa?', cited)).toBe('Xem ví dụ trong học liệu [1] chưa?');
+    expect(relabelProse('Nguồn 3 nói rằng', cited)).toBe('Học liệu [3] nói rằng');
+  });
+  it('does not repeat a marker the model already wrote', () => {
+    expect(relabelProse('theo nguồn 1 [1]', cited)).toBe('theo học liệu [1]');
+  });
+  it('keeps a number that is not a cited source', () => {
+    expect(relabelProse('trong nguồn số 2', cited)).toBe('trong nguồn số 2');
   });
 });

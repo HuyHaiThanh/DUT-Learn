@@ -711,6 +711,7 @@ def test_student_visibility_and_policy(db_client, material_db, state):
             "page_count",
             "source_note",
             "license_note",
+            "source_format",
         }
         assert listing.json()[0]["page_count"] == 4
         assert "private" not in listing.text
