@@ -1,33 +1,23 @@
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { useEffect, useId, useRef, useState } from 'react';
 import { ConfirmAction } from '@/features/crud';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError, apiFetch } from '@/api/client';
 import { errorBlocks, useRefusalWatch } from '@/api/stale';
 import type { Lesson } from '@/api/types';
-import { LoginRedirect, RetryError } from '@/components/feedback';
+import { RetryError } from '@/components/feedback';
 import { Button } from '@/components/ui/button';
 import { Dialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { isUnauthorized } from '@/features/auth';
 import { Icon } from '@/components/icons';
 import { StatusPill } from '@/components/StatusPill';
-import type { AttemptResult, LecturerQuestion, QuestionBody, StudentQuestion } from './types';
+import type { AttemptResult, LecturerQuestion, PracticeReport, QuestionBody, StudentQuestion } from './types';
+import { PracticeSession, SESSION_SIZE, type SessionState, newSession, pickQuestions, readSession, saveSession } from './Session';
 import { GenerateDialog } from './GenerateDialog';
+import { OptionText, PracticeError, QuestionStem, SourceLink } from './parts';
 import './practice.css';
 
-/** RV88: open the source in the same tab; the reader offers the way back to this page. */
-function SourceLink({ to, children }: { to: string; children: ReactNode }) {
-  const location = useLocation();
-  return <Link to={to} state={{ returnTo: `${location.pathname}${location.search}`, returnLabel: 'Quay lại luyện tập' }}>{children}</Link>;
-}
 
-function PracticeError({ error }: { error: Error | null }) {
-  if (!error) return null;
-  if (isUnauthorized(error)) return <LoginRedirect />;
-  return <p role="alert" className="form-error">{error instanceof ApiError ? error.message : 'Không thể kết nối máy chủ. Vui lòng thử lại.'}</p>;
-}
 
 function QuestionDialog({ classId, lessons, question }: { classId: string; lessons: Lesson[]; question?: LecturerQuestion }) {
   const [open, setOpen] = useState(false);
@@ -103,6 +93,7 @@ export function LecturerPractice({ classId, userId, lessons }: { classId: string
   useRefusalWatch();
   const blocking = errorBlocks(query);
   return <section className="practice-page"><div className="admin-heading"><h2 className="section-title" data-page-title="">Luyện tập</h2><div className="practice-actions"><QuestionDialog classId={classId} lessons={lessons} /><GenerateDialog classId={classId} /></div></div>
+    <ReportsPanel classId={classId} />
     {query.isError && !blocking && <><PracticeError error={query.error} /><RetryError retry={() => void query.refetch()} /></>}
     {query.isPending ? <p role="status" className="state-panel loading-state"><span className="spinner" aria-hidden="true" />Đang tải câu luyện tập…</p> : blocking ? <><PracticeError error={query.error} /><RetryError retry={() => void query.refetch()} /></> : !query.data?.length ? <p className="state-panel">Chưa có câu luyện tập. Chọn “Thêm câu hỏi”.</p> : (['draft', 'published', 'retired'] as const).map(status => <details key={status} open={status !== 'retired'}>
       <summary>{status === 'draft' ? 'Nháp' : status === 'published' ? 'Đang dùng' : 'Ngừng dùng'}</summary>
@@ -133,14 +124,7 @@ function AnswerReview({ question }: { question: LecturerQuestion }) {
   </div>;
 }
 
-function QuestionStem({ text }: { text: string }) {
-  return <div className="practice-stem">{text.split(/(```[\s\S]*?```|`[^`\n]+`)/g).map((part, i) => part.startsWith('```') ? <pre key={i}><code>{part.slice(3, -3).replace(/^[a-zA-Z0-9+#.-]*\n/, '')}</code></pre> : part.startsWith('`') ? <code key={i}>{part.slice(1, -1)}</code> : <span key={i}>{part}</span>)}</div>;
-}
 
-function OptionText({ text }: { text: string }) {
-  const looksLikeCode = /[;*&]/.test(text) && !/[^\x20-\x7e\s]/.test(text);
-  return looksLikeCode && !text.includes('`') ? <code>{text}</code> : <QuestionStem text={text} />;
-}
 
 type PendingAttempt = { response: string; idempotency_key: string };
 // An attempt whose response never arrived keeps its key across navigation, so a retry after
@@ -232,12 +216,71 @@ function StudentCard({ question, classId, userId }: { question: StudentQuestion;
   </article>;
 }
 
-export function StudentPractice({ classId, userId }: { classId: string; userId: string }) {
+type Filter = 'all' | 'new' | 'wrong' | 'due';
+const FILTERS: { value: Filter; label: string }[] = [
+  { value: 'all', label: 'Tất cả' }, { value: 'new', label: 'Chưa làm' }, { value: 'wrong', label: 'Sai lần gần nhất' }, { value: 'due', label: 'Cần ôn hôm nay' },
+];
+const isDue = (q: StudentQuestion, now: number) => !!q.review_due_at && Date.parse(q.review_due_at) <= now;
+function matches(q: StudentQuestion, filter: Filter, now: number) {
+  return filter === 'all' || (filter === 'new' && q.my_attempts === 0) || (filter === 'wrong' && q.my_last_correct === false) || (filter === 'due' && isDue(q, now));
+}
+
+export function StudentPractice({ classId, userId, lessons = [] }: { classId: string; userId: string; lessons?: Lesson[] }) {
   const query = useQuery({ queryKey: ['practice', classId, userId, 'student'], queryFn: () => apiFetch<StudentQuestion[]>(`/classes/${classId}/practice`), retry: false });
   useRefusalWatch();
   const blocking = errorBlocks(query);
+  const [session, setSessionState] = useState<SessionState | null>(() => readSession(userId, classId));
+  const [lesson, setLesson] = useState('');
+  const [filter, setFilter] = useState<Filter>('all');
+  const id = useId();
+  function setSession(next: SessionState | null) { saveSession(userId, classId, next); setSessionState(next); }
+  const all = Array.isArray(query.data) ? query.data : [];
+  const now = Date.now();
+  const inLesson = all.filter(q => !lesson || q.lesson_id === lesson);
+  const shown = inLesson.filter(q => matches(q, filter, now));
+  const due = all.filter(q => isDue(q, now));
+  const usedLessons = lessons.filter(l => all.some(q => q.lesson_id === l.id));
+  const byId = new Map(all.map(q => [q.id, q]));
+  function start() { const ids = pickQuestions(shown.length ? shown : inLesson); if (ids.length) setSession(newSession(ids, 'Phiên luyện tập')); }
   return <section className="practice-page"><h2 className="section-title" data-page-title="">Luyện tập</h2>
     {query.isError && !blocking && <><PracticeError error={query.error} /><RetryError retry={() => void query.refetch()} /></>}
-    {query.isPending ? <p role="status" className="state-panel loading-state"><span className="spinner" aria-hidden="true" />Đang tải câu luyện tập…</p> : blocking ? <><PracticeError error={query.error} /><RetryError retry={() => void query.refetch()} /></> : query.data?.length ? query.data.map(q => <StudentCard key={q.id} question={q} classId={classId} userId={userId} />) : <p className="state-panel">Giảng viên chưa công bố câu luyện tập nào.</p>}
+    {query.isPending ? <p role="status" className="state-panel loading-state"><span className="spinner" aria-hidden="true" />Đang tải câu luyện tập…</p> : blocking ? <><PracticeError error={query.error} /><RetryError retry={() => void query.refetch()} /></> : session ? <PracticeSession state={session} questions={byId} onChange={setSession} onExit={() => setSession(null)} onNew={() => { const ids = pickQuestions(inLesson); setSession(ids.length ? newSession(ids, 'Phiên luyện tập') : null); }} /> : all.length ? <>
+      <div className="practice-toolbar">
+        <div className="practice-actions">
+          <Button onClick={start} disabled={!inLesson.length}>Bắt đầu phiên ({Math.min(SESSION_SIZE, (shown.length ? shown : inLesson).length)} câu)</Button>
+          <Button variant="outline" disabled={!due.length} onClick={() => setSession(newSession(due.slice(0, 10).map(q => q.id), 'Ôn câu sai'))}>Ôn câu sai ({due.length})</Button>
+        </div>
+        <div className="practice-filters">
+          {usedLessons.length > 0 && <div className="form-field"><Label htmlFor={`${id}-lesson`}>Chương</Label><select id={`${id}-lesson`} value={lesson} onChange={e => setLesson(e.target.value)}><option value="">Tất cả chương</option>{usedLessons.map(l => <option key={l.id} value={l.id}>{l.title}</option>)}</select></div>}
+          <div className="practice-chips" role="group" aria-label="Lọc câu hỏi">{FILTERS.map(f => <button type="button" key={f.value} className="chip" aria-pressed={filter === f.value} onClick={() => setFilter(f.value)}>{f.label} ({inLesson.filter(q => matches(q, f.value, now)).length})</button>)}</div>
+        </div>
+      </div>
+      {shown.length ? shown.map(q => <StudentCard key={q.id} question={q} classId={classId} userId={userId} />) : <p className="state-panel">Không có câu nào khớp bộ lọc.</p>}
+    </> : <p className="state-panel">Giảng viên chưa công bố câu luyện tập nào.</p>}
   </section>;
+}
+
+const REASON_LABEL: Record<PracticeReport['reason'], string> = { wrong_key: 'Đáp án sai', unclear: 'Đề không rõ', off_topic: 'Không đúng nội dung', other: 'Lý do khác' };
+
+function ReportsPanel({ classId }: { classId: string }) {
+  const client = useQueryClient();
+  const query = useQuery({ queryKey: ['practice', classId, 'reports'], queryFn: () => apiFetch<PracticeReport[]>(`/classes/${classId}/practice/reports`), retry: false });
+  const resolve = useMutation({
+    mutationFn: (reportId: string) => apiFetch<PracticeReport>(`/practice-reports/${reportId}/resolve`, { method: 'POST' }),
+    onSuccess: async () => { await client.invalidateQueries({ queryKey: ['practice', classId, 'reports'] }); },
+  });
+  const reports = Array.isArray(query.data) ? query.data : [];
+  return <details className="practice-reports" open={reports.length > 0}>
+    <summary>Báo lỗi từ sinh viên ({reports.length})</summary>
+    {query.isError && <PracticeError error={query.error} />}
+    {!query.isPending && !reports.length && <p className="metadata">Không có báo lỗi chưa xử lý.</p>}
+    <ul>{reports.map(r => <li key={r.id} className="practice-card">
+      <div className="practice-labels"><StatusPill tone="bad" icon="flag">{REASON_LABEL[r.reason]}</StatusPill><span className="metadata">{r.student_name} · {new Date(r.created_at).toLocaleString('vi-VN')}</span></div>
+      <div className="practice-preview"><QuestionStem text={r.stem} /></div>
+      {r.note && <p>“{r.note}”</p>}
+      <p className="metadata">Sửa câu bằng nút “Sửa” trong danh sách bên dưới; câu mới thay câu cũ, các lần làm cũ giữ nguyên.</p>
+      <Button variant="outline" disabled={resolve.isPending} onClick={() => resolve.mutate(r.id)}>Đánh dấu đã xử lý</Button>
+    </li>)}</ul>
+    <PracticeError error={resolve.error} />
+  </details>;
 }

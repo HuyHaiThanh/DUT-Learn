@@ -53,3 +53,32 @@ class PracticeAttempt(Base):
     submitted_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now()
     )
+
+
+class PracticeReport(Record, Base):
+    """UX7: a student flags a question (wrong key, unclear, off topic)."""
+
+    __tablename__ = "practice_reports"
+    __table_args__ = (
+        CheckConstraint(
+            "reason IN ('wrong_key', 'unclear', 'off_topic', 'other')",
+            name="ck_practice_reports_reason",
+        ),
+        CheckConstraint("char_length(note) <= 500", name="ck_practice_reports_note"),
+        Index(
+            "ux_practice_reports_open",
+            "question_id",
+            "student_id",
+            unique=True,
+            postgresql_where=text("resolved_at IS NULL"),
+        ),
+        Index("ix_practice_reports_question", "question_id"),
+    )
+    question_id: Mapped[UUID] = mapped_column(
+        ForeignKey("practice_questions.id", ondelete="CASCADE")
+    )
+    student_id: Mapped[UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"))
+    reason: Mapped[str] = mapped_column(Text)
+    note: Mapped[str | None] = mapped_column(Text)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    resolved_by: Mapped[UUID | None] = mapped_column(ForeignKey("users.id"))

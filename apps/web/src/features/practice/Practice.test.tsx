@@ -10,7 +10,7 @@ const lecturer: LecturerQuestion = { ...student, answer_key: '1', explanation: '
 const result = { attempt_id: 'a1', is_correct: true, answer_key: '1', explanation: 'Một cộng một bằng hai.', submitted_at: '2026-11-24T12:00:00Z' };
 const response = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 function setup(role: 'student' | 'lecturer', items: StudentQuestion[] | LecturerQuestion[], write?: (path: string, init: RequestInit) => Response | Promise<Response>) {
-  const mock = vi.fn(async (path: string, init: RequestInit = {}) => init.method ? write?.(path, init) ?? response(lecturer) : response(items));
+  const mock = vi.fn(async (path: string, init: RequestInit = {}) => init.method ? write?.(path, init) ?? response(lecturer) : response(path.endsWith('/reports') ? [] : items));
   vi.stubGlobal('fetch', mock);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   render(<QueryClientProvider client={client}><MemoryRouter>{role === 'lecturer' ? <LecturerPractice classId="c1" userId="u1" lessons={[{ id: 'l1', title: 'Bài một', position: 0, is_published: true }]} /> : <StudentPractice classId="c1" userId="u1" />}</MemoryRouter></QueryClientProvider>);

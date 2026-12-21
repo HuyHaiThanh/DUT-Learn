@@ -56,3 +56,26 @@
 .practice-review-options li.is-key { border-color: var(--success); background: var(--ok-soft); }
 .practice-review > summary { cursor: pointer; font-weight: 600; margin-block: 8px; }
 @media (max-width: 760px) { .practice-review-options li { gap: 8px; padding: 8px; flex-wrap: wrap; } }
+
+/* UX7: filters, one-question sessions, results, lecturer reports. */
+.practice-toolbar { display: grid; gap: 12px; margin-block: 8px 16px; }
+.practice-toolbar .practice-actions { margin: 0; }
+.practice-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
+.practice-filters select { min-height: 40px; border: 1px solid var(--input); border-radius: var(--radius); padding: 0 .6rem; background: var(--background); color: var(--foreground); max-width: 100%; }
+.practice-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.session-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.session-dots { display: flex; gap: 8px; list-style: none; padding: 0; margin: 12px 0; }
+.session-dots li { width: 14px; height: 14px; border-radius: 50%; background: var(--line); border: 2px solid transparent; }
+.session-dots li.dot-ok { background: var(--success); }
+.session-dots li.dot-bad { background: var(--danger); }
+.session-dots li.dot-neutral { background: var(--brand); }
+.session-dots li.dot-skip { background: transparent; border-color: var(--line); }
+.session-dots li.is-current { outline: 2px solid var(--brand); outline-offset: 2px; }
+.session-step:focus { outline: none; }
+.practice-radio.is-key { border-color: var(--success); background: var(--ok-soft); }
+.practice-radio.is-wrong { border-color: var(--danger); background: var(--bad-soft); }
+.session-score { font-size: 24px; font-weight: 800; margin: 0; }
+.session-score:focus { outline: none; }
+.session-wrong { list-style: none; padding: 0; display: grid; gap: 10px; }
+.session-wrong li { border: 1px solid var(--line); border-radius: var(--r-md); padding: 12px; display: grid; gap: 6px; min-width: 0; }
+.practice-reports > ul { list-style: none; padding: 0; margin: 0; }
