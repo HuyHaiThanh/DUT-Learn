@@ -87,6 +87,12 @@ class Chunk(Record, Base):
         UniqueConstraint("version_id", "ordinal"),
         CheckConstraint("kind IN ('text', 'code')", name="ck_chunks_kind"),
         CheckConstraint("page_index_end >= page_index", name="ck_chunks_page_range"),
+        # UX3 keyword search; the expression must match the query in app/search.
+        Index(
+            "ix_chunks_text_fts",
+            text("to_tsvector('simple'::regconfig, text)"),
+            postgresql_using="gin",
+        ),
     )
     version_id: Mapped[UUID] = mapped_column(
         ForeignKey("material_versions.id", ondelete="CASCADE"), index=True

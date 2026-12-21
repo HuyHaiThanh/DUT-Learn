@@ -14,6 +14,8 @@ import { useReadingPosition } from '@/features/tutor/ReadingProgress';
 import { sendEvent } from '@/features/events';
 import { reflowPageText } from '@/features/tutor/pageText';
 import { OutlineMenu } from '@/features/outline';
+import { BookmarkButton, DocSearch, NotesPanel, SelectionMenu, SidePanel } from '@/features/reader/ReaderTools';
+import { ChapterNav } from '@/features/reader/ChapterNav';
 import './reader.css';
 
 type PageText = { page_index: number; page_label: string; text: string; chunks: { id: string; ordinal: number; kind: string; char_start: number; char_end: number }[] };
@@ -161,6 +163,8 @@ export function Reader() {
   const source = (location.state as { source?: SourceState } | null)?.source;
   const sourceBar = useRef<HTMLDivElement>(null);
   const textPanel = useRef<HTMLElement>(null);
+  const docRoot = useRef<HTMLDivElement>(null);
+  const proseRoot = useRef<HTMLDivElement>(null);
   const [params, setParams] = useSearchParams();
   const requested = Number(params.get('page') ?? 1);
   const page = Number.isSafeInteger(requested) && requested > 0 ? requested : 1;
@@ -279,16 +283,21 @@ export function Reader() {
           <button aria-label="Trang sau" disabled={page >= count} onClick={() => navigate(page + 1)}>›</button>
         </div>
         {viewMode === 'pdf' && !narrow && <div className="reader-zoom"><button aria-label="Thu nhỏ" disabled={zoom <= 0.5} onClick={() => setZoom(z => Math.max(0.5, z - 0.25))}>−</button><output aria-label="Mức phóng to">{Math.round(zoom * 100)}%</output><button aria-label="Phóng to" disabled={zoom >= 2} onClick={() => setZoom(z => Math.min(2, z + 0.25))}>+</button></div>}
+        <div className="reader-tools" role="group" aria-label="Công cụ"><DocSearch classId={context.data?.class_id} materialId={context.data?.material_id} /><BookmarkButton materialId={context.data?.material_id} versionId={versionId} pageIndex={page - 1} /></div>
       </div>
     </header>
+    {count > 0 && <div className="reader-progress" role="progressbar" aria-label="Tiến độ đọc" aria-valuemin={1} aria-valuemax={count} aria-valuenow={page} aria-valuetext={`Trang ${page}/${count}`}><span style={{ width: `${Math.min(100, page / count * 100)}%` }} /></div>}
     {data && context.isError && <p role="alert" className="reader-notice">Không tải được ngữ cảnh trợ giảng. <Button variant="outline" onClick={() => void context.refetch()}>Thử lại trợ giảng</Button></p>}
     {positionError != null && !isUnauthorized(positionError) && <p role="status" className="reader-notice">Chưa lưu được vị trí đọc gần nhất.</p>}
-    <ReaderLayout tab={tab} setTab={setTab} assistant={tutorContext.data && !errorBlocks(tutorContext) ? <TutorPanel key={tutorContext.data.material_id} context={tutorContext.data} pageIndex={tutorPageIndex} readingMode={viewMode} readingMaterialId={context.data?.material_id} userId={me?.id} versionId={tutorVersionId} /> : undefined}>
+    <ReaderLayout tab={tab} setTab={setTab} assistant={tutorContext.data && !errorBlocks(tutorContext) ? <SidePanel tutor={<TutorPanel key={tutorContext.data.material_id} context={tutorContext.data} pageIndex={tutorPageIndex} readingMode={viewMode} readingMaterialId={context.data?.material_id} userId={me?.id} versionId={tutorVersionId} />} notes={context.data?.material_id ? <NotesPanel materialId={context.data.material_id} /> : null} /> : undefined}><div ref={docRoot} className="reader-doc-root">
       {(highlight || source) && <div ref={sourceBar} tabIndex={-1} className="reader-source-bar" role="region" aria-label="Đang xem nguồn"><strong><Icon name="book" />Đang xem nguồn{source?.ordinal ? ` ${source.ordinal}` : ''} · trang {page}</strong><div><button onClick={() => void returnToReading()}><Icon name="history" />Về chỗ đang đọc</button><button className="source-answer-back" onClick={() => { setTab('assistant'); requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.tutor-panel textarea')?.focus({ preventScroll: true })); }}>Về câu trả lời</button><button aria-label="Đóng nguồn" onClick={closeSource}><Icon name="close" /></button></div></div>}
       {notice && !source && <p role="status" className="reader-notice"><Icon name="alert" />{notice}</p>}
       {error && <div className="state-panel"><p role="alert">Không thể tải tài liệu. Vui lòng thử lại.</p><Button onClick={() => { setPdfError(null); void query.refetch(); }}>Thử lại</Button></div>}
       {!error && viewMode === 'pdf' && <PdfPage key={versionId} versionId={versionId} page={page} zoom={zoom} onError={setPdfError} />}
-      {!error && viewMode === 'text' && (!data ? <p className="state-panel loading-state" role="status"><span className="spinner" aria-hidden="true" />Đang tải tài liệu…</p> : <section ref={textPanel} key={`${location.key}-${highlight}`} className={`reader-text-panel${highlight ? ' source-open' : ''}`} aria-label="Văn bản trang"><p className="metadata">Trang {data.page_label}</p>{isCodePage(data) ? <div className="reader-text reader-code"><HighlightedText {...codeView(data.text, highlight)} /></div> : <div className="reader-text"><HighlightedText text={reflowPageText(data.text)} highlight={highlight} /></div>}</section>)}
+      {!error && viewMode === 'text' && (!data ? <p className="state-panel loading-state" role="status"><span className="spinner" aria-hidden="true" />Đang tải tài liệu…</p> : <section ref={textPanel} key={`${location.key}-${highlight}`} className={`reader-text-panel${highlight ? ' source-open' : ''}`} aria-label="Văn bản trang"><p className="metadata">Trang {data.page_label}</p>{isCodePage(data) ? <div className="reader-text reader-code"><HighlightedText {...codeView(data.text, highlight)} /></div> : <div ref={proseRoot} className="reader-text"><HighlightedText text={reflowPageText(data.text)} highlight={highlight} /></div>}</section>)}
+      {data && context.data && <SelectionMenu root={docRoot} offsetsRoot={viewMode === 'text' && !isCodePage(data) ? proseRoot : undefined} versionId={versionId} pageIndex={page - 1} pageLabel={data.page_label} title={context.data.material_title} onAsk={() => setTab('assistant')} />}
+      {context.data && count > 0 && page >= count && <ChapterNav classId={context.data.class_id} materialId={context.data.material_id} />}
+      </div>
     </ReaderLayout>
   </div>;
 }

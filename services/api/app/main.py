@@ -29,10 +29,12 @@ from app.errors import (
 )
 from app.ingest.worker import IngestWorker
 from app.materials.router import router as materials_router
+from app.notes.router import router as notes_router
 from app.notifications.router import router as notifications_router
 from app.practice.router import router as practice_router
 from app.progress.router import router as progress_router
 from app.rag.llm import register_llm_errors
+from app.search.router import router as search_router
 from app.tutor.router import router as tutor_router
 
 
@@ -65,6 +67,8 @@ app.include_router(progress_router)
 app.include_router(practice_router)
 app.include_router(assignments_router)
 app.include_router(notifications_router)
+app.include_router(notes_router)
+app.include_router(search_router)
 logger = logging.getLogger(__name__)
 
 

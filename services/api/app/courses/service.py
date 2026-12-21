@@ -106,7 +106,11 @@ def class_detail(db: Session, user: User, classroom: Class) -> ClassDetail:
             db.scalars(
                 select(User.full_name)
                 .join(ClassMember, ClassMember.user_id == User.id)
-                .where(ClassMember.class_id == classroom.id, ClassMember.role == "lecturer")
+                .where(
+                    ClassMember.class_id == classroom.id,
+                    ClassMember.role == "lecturer",
+                    User.is_active.is_(True),
+                )
                 .order_by(User.full_name)
             )
         ),

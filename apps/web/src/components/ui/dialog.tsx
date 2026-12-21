@@ -9,7 +9,7 @@ export function Dialog({ title, description, trigger, open, onOpenChange, pendin
 }) {
   const cancel = useRef<HTMLButtonElement>(null);
   return <DialogPrimitive.Root open={open} onOpenChange={next => { if (!pending) onOpenChange(next); }}>
-    <DialogPrimitive.Trigger asChild>{trigger}</DialogPrimitive.Trigger>
+    {trigger != null && <DialogPrimitive.Trigger asChild>{trigger}</DialogPrimitive.Trigger>}
     <DialogPrimitive.Portal><DialogPrimitive.Overlay className="admin-dialog-overlay" />
       <DialogPrimitive.Content className="admin-dialog" aria-busy={pending} onOpenAutoFocus={e => { if (focusCancel) { e.preventDefault(); cancel.current?.focus(); } }} onCloseAutoFocus={e => { if (returnFocus?.current) { e.preventDefault(); returnFocus.current.focus(); } }} onEscapeKeyDown={e => { if (pending) e.preventDefault(); }} onInteractOutside={e => { if (pending) e.preventDefault(); }}>
         <DialogPrimitive.Title className="row-title">{title}</DialogPrimitive.Title>

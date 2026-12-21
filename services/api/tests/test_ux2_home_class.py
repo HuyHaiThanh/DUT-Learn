@@ -97,3 +97,44 @@ def test_class_detail_lists_lecturer_names_only(db_client, material_db):
     assert "gv1@dutlearn.local" not in str(body)
     account(db_client, material_db, "sv3")
     assert db_client.get(f"/api/classes/{classroom}").status_code == 404
+
+
+def test_hidden_material_reading_state_does_not_appear(db_client, material_db):
+    classroom = class_id(material_db)
+    account(db_client, material_db)
+    hidden = upload(db_client, material_db, visibility="lecturers")
+    publish(material_db, hidden.json())
+    material_id = UUID(hidden.json()["material"]["id"])
+    version_id = UUID(hidden.json()["version"]["id"])
+    sv1 = user_id(material_db, "sv1")
+    material_db.add(
+        LearningEvent(
+            user_id=sv1,
+            class_id=classroom,
+            type="material_opened",
+            ref_type="material",
+            ref_id=material_id,
+        )
+    )
+    material_db.add(
+        ReadingPosition(user_id=sv1, material_id=material_id, version_id=version_id, page_index=1)
+    )
+    material_db.commit()
+    account(db_client, material_db, "sv1")
+    response = db_client.get(f"/api/classes/{classroom}/materials")
+    assert response.json() == [] and str(material_id) not in response.text
+    # The lecturer view carries no per-student reading state.
+    account(db_client, material_db)
+    [row] = db_client.get(f"/api/classes/{classroom}/materials").json()
+    assert "opened" not in row and "last_page" not in row
+
+
+def test_inactive_lecturer_is_not_listed(db_client, material_db):
+    classroom = class_id(material_db)
+    gv1 = material_db.scalars(select(User).where(User.email == "gv1@dutlearn.local")).one()
+    gv1.is_active = False
+    material_db.commit()
+    account(db_client, material_db, "sv1")
+    assert db_client.get(f"/api/classes/{classroom}").json()["lecturers"] == []
+    account(db_client, material_db, "admin")
+    assert db_client.get(f"/api/classes/{classroom}").status_code == 404

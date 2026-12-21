@@ -38,6 +38,17 @@ export function TutorPanel({ context, pageIndex, readingMode = 'pdf', readingMat
   const draftKey = userId ? `dutlearn:draft:${userId}:tutor:${context.material_id}` : null;
   const [question, setQuestion] = useState(() => (draftKey && sessionStorage.getItem(draftKey)) || '');
   useEffect(() => { if (!draftKey) return; if (question) sessionStorage.setItem(draftKey, question); else sessionStorage.removeItem(draftKey); }, [draftKey, question]);
+  // UX3: "Hỏi trợ giảng" on a selected passage prefills the question.
+  useEffect(() => {
+    function ask(e: Event) {
+      const text = (e as CustomEvent<string>).detail;
+      if (typeof text !== 'string') return;
+      setQuestion(text.slice(0, 2000));
+      requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.tutor-panel textarea')?.focus({ preventScroll: true }));
+    }
+    window.addEventListener('dutlearn:ask', ask);
+    return () => window.removeEventListener('dutlearn:ask', ask);
+  }, []);
   const [mode, setMode] = useState<'answer' | 'hint'>('answer');
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
