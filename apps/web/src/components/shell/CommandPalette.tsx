@@ -1,7 +1,9 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { hitPath } from '@/features/reader/api';
+import { useSearch } from '@/features/reader/ReaderTools';
 import { apiFetch } from '@/api/client';
 import type { ClassSummary, Me } from '@/api/types';
 import { Icon, type IconName } from '@/components/icons';
@@ -54,7 +56,14 @@ export function CommandPalette({ me, open, onOpenChange, extra }: { me: Me; open
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [classes.data, perClass.map(q => q.dataUpdatedAt).join(), theme, me]);
-  const shown = [...(extra?.(query, close) ?? []), ...filterItems(items, query)].slice(0, 40);
+  // UX3: inside a class, also search the text of its materials (debounced, server-side).
+  const location = useLocation();
+  const classId = /^\/lop\/([^/]+)/.exec(location.pathname)?.[1];
+  const [term, setTerm] = useState('');
+  useEffect(() => { const timer = window.setTimeout(() => setTerm(query.trim()), 300); return () => window.clearTimeout(timer); }, [query]);
+  const content = useSearch(open ? classId : undefined, term);
+  const contentItems: PaletteItem[] = term && term === query.trim() ? (content.data ?? []).slice(0, 8).map(hit => ({ id: `hit:${hit.version_id}:${hit.page_index}:${hit.char_start}`, label: hit.snippet, hint: `Trong học liệu · ${hit.material_title} · tr. ${hit.page_label ?? hit.page_index + 1}`, icon: 'search' as const, run: () => { close(); navigate(hitPath(hit)); } })) : [];
+  const shown = [...(extra?.(query, close) ?? []), ...filterItems(items, query), ...contentItems].slice(0, 48);
   useEffect(() => { setActive(0); }, [query]);
   useEffect(() => { if (!open) setQuery(''); }, [open]);
   const loading = classes.isPending || perClass.some(q => q.isPending);

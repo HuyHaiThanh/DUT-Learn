@@ -523,3 +523,11 @@ kbd { font-family: var(--font-sans); font-size: 12px; padding: 1px 6px; border: 
   .class-row .class-copy { flex-basis: calc(100% - 64px); }
   .class-row .class-enter { margin-left: auto; }
 }
+.notes-filter { display: flex; flex-wrap: wrap; gap: 12px; margin: 12px 0 16px; }
+.notes-filter .form-field { flex: 1 1 220px; }
+.notes-select { width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); font: inherit; }
+@media (max-width: 520px) {
+  .class-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; border-radius: 999px; }
+  .class-tabs::-webkit-scrollbar { display: none; }
+  .class-tabs .nav-link { flex: 0 0 auto; padding: 10px 12px; }
+}
