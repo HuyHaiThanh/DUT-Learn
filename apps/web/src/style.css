@@ -596,3 +596,11 @@ kbd { font-family: var(--font-sans); font-size: 12px; padding: 1px 6px; border: 
   .question-detail { padding: 14px; }
 }
 .tab-count { display: inline-flex; min-width: 20px; height: 20px; margin-left: 6px; padding: 0 6px; align-items: center; justify-content: center; border-radius: 999px; background: var(--warn); color: #fff; font-size: 12px; font-weight: 700; }
+
+/* UX9: first-run tour. */
+.tour-overlay { position: fixed; inset: 0; z-index: 49; background: color-mix(in srgb, var(--ink) 25%, transparent); }
+.tour-card { width: min(360px, calc(100vw - 24px)); display: grid; gap: 8px; }
+.tour-card.is-anchored { transform: none; }
+.tour-card .practice-actions { margin-bottom: 0; }
+.tour-target { position: relative; z-index: 50; outline: 3px solid var(--hl); outline-offset: 4px; border-radius: 8px; background: var(--surface); }
+.tour-card.is-docked { top: auto; bottom: 12px; left: 12px; right: 12px; width: auto; }

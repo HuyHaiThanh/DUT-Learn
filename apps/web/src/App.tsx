@@ -34,6 +34,7 @@ import { NotificationBell } from '@/components/shell/NotificationBell';
 import { ErrorPage } from '@/components/ErrorPage';
 import { useTheme } from '@/lib/theme';
 import { GradebookPage } from '@/pages/class/Gradebook';
+import { Tour, autoTour, markTourSeen, tourRole, tourSeen } from '@/components/shell/Tour';
 
 function typing(target: EventTarget | null) {
   const element = target as HTMLElement | null;
@@ -88,6 +89,7 @@ function Shell() {
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [tourOpen, setTourOpen] = useState(false);
   const [theme, toggleTheme] = useTheme();
   const openSearch = useCallback(() => setSearchOpen(true), []);
   const openHelp = useCallback(() => setHelpOpen(true), []);
@@ -105,6 +107,10 @@ function Shell() {
   useRefusalWatch();
   useRouteFocus();
   useFocusRescue();
+  // UX9: the first visit to a home page (after login) opens the tour once per account.
+  const userId = me.data?.id;
+  const onHome = ['/hoc', '/giang-day', '/quan-tri'].some(p => pathname === p || pathname.startsWith(`${p}/`));
+  useEffect(() => { if (userId && onHome && autoTour.enabled && !tourSeen(userId)) setTourOpen(true); }, [userId, onHome]);
   // After a 401 the cached account (and the pages it unlocks) stays hidden until a load succeeds.
   const meBlocked = errorBlocks(me);
   if (isUnauthorized(me.error)) return <LoginRedirect />;
@@ -136,13 +142,14 @@ function Shell() {
         <button type="button" className="shell-search" onClick={openSearch} aria-label="Tìm nhanh (Ctrl+K)"><Icon name="search" /><span className="shell-search-text">Tìm nhanh…</span><kbd className="shell-search-key">Ctrl K</kbd></button>
         <NotificationBell userId={user.id} />
         <span className="shell-wide"><ThemeToggle theme={theme} toggle={toggleTheme} /></span>
-        <span className="shell-wide"><HelpMenu onShortcuts={openHelp} /></span>
+        <span className="shell-wide"><HelpMenu onShortcuts={openHelp} onTour={() => setTourOpen(true)} /></span>
       </div>
-      <div className="user-menu">{/* Non-modal like a menu button: a modal menu hides #root with aria-hidden while its links stay focusable. */}<DropdownMenu modal={false}><DropdownMenuTrigger asChild><Button ref={userTrigger} variant="outline" className="user-trigger" aria-haspopup="menu"><span className="user-initials" aria-hidden="true">{initials}</span><span className="user-name">{user.full_name}</span><Chevron down /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" onCloseAutoFocus={e => { if (passwordOpen) e.preventDefault(); }}><p className="break-all px-3 py-2 text-sm text-muted-foreground">{user.email}</p><DropdownMenuItem onSelect={() => setPasswordOpen(true)}>Đổi mật khẩu</DropdownMenuItem><DropdownMenuItem className="shell-narrow" onSelect={toggleTheme}>{theme === 'dark' ? 'Giao diện sáng' : 'Giao diện tối'}</DropdownMenuItem><DropdownMenuItem className="shell-narrow" onSelect={openHelp}>Phím tắt</DropdownMenuItem><DropdownMenuItem disabled={logout.isPending} onSelect={() => logout.mutate()}>{logout.isPending ? 'Đang đăng xuất…' : 'Đăng xuất'}</DropdownMenuItem></DropdownMenuContent></DropdownMenu></div>
+      <div className="user-menu">{/* Non-modal like a menu button: a modal menu hides #root with aria-hidden while its links stay focusable. */}<DropdownMenu modal={false}><DropdownMenuTrigger asChild><Button ref={userTrigger} variant="outline" className="user-trigger" aria-haspopup="menu"><span className="user-initials" aria-hidden="true">{initials}</span><span className="user-name">{user.full_name}</span><Chevron down /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" onCloseAutoFocus={e => { if (passwordOpen) e.preventDefault(); }}><p className="break-all px-3 py-2 text-sm text-muted-foreground">{user.email}</p><DropdownMenuItem onSelect={() => setPasswordOpen(true)}>Đổi mật khẩu</DropdownMenuItem><DropdownMenuItem className="shell-narrow" onSelect={toggleTheme}>{theme === 'dark' ? 'Giao diện sáng' : 'Giao diện tối'}</DropdownMenuItem><DropdownMenuItem className="shell-narrow" onSelect={openHelp}>Phím tắt</DropdownMenuItem><DropdownMenuItem className="shell-narrow" onSelect={() => setTourOpen(true)}>Xem hướng dẫn</DropdownMenuItem><DropdownMenuItem disabled={logout.isPending} onSelect={() => logout.mutate()}>{logout.isPending ? 'Đang đăng xuất…' : 'Đăng xuất'}</DropdownMenuItem></DropdownMenuContent></DropdownMenu></div>
     </header>}
     <main id="main-content" tabIndex={-1} className="page-content">{me.isError && <StaleNotice retry={() => void client.refetchQueries({ type: 'active' })} />}<PasswordDialog open={passwordOpen} onOpenChange={setPasswordOpen} returnFocus={userTrigger} />{logout.isError && !isUnauthorized(logout.error) && <p role="alert" className="form-error">Không thể đăng xuất. Vui lòng thử lại từ menu người dùng.</p>}<Outlet context={user} /></main>
     <CommandPalette me={user} open={searchOpen} onOpenChange={setSearchOpen} />
     <ShortcutsDialog open={helpOpen} onOpenChange={setHelpOpen} />
+    {user && <Tour role={tourRole(user, pathname)} open={tourOpen} onClose={() => { markTourSeen(user.id); setTourOpen(false); }} />}
   </div>;
 }
 function NotFound() {

@@ -1,8 +1,12 @@
 import { test as base, expect, type Page } from '@playwright/test';
 import { mode, password } from './helpers';
 
+// The first-run tour (UX9) would cover the pages these flows drive; it has its own unit tests.
+const noTour = () => { try { localStorage.setItem('dutlearn:tour:off', '1'); } catch { /* storage off */ } };
+
 function watchPage(page: Page, expectedHttpErrors: number[]) {
   const errors: string[] = [];
+  void page.addInitScript(noTour);
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => {
     if (message.type() !== 'error') return;
