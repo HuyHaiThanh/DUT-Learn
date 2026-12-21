@@ -218,6 +218,7 @@ def delete_member(
 
 @router.post("/classes/{class_id}/members/import")
 def import_members(
+    response: Response,
     class_id: UUID,
     dry_run: bool = True,
     actor: User = Depends(require_admin),
@@ -225,4 +226,6 @@ def import_members(
     db: Session = Depends(get_db),
 ) -> roster.ImportResult:
     """UX8: CSV roster import; ``dry_run`` (default) only returns the plan."""
+    # The real import carries one-time temporary passwords: never cache it.
+    response.headers["Cache-Control"] = "private, no-store"
     return roster.import_roster(db, actor, class_id, data, dry_run)

@@ -34,3 +34,4 @@
 .roster-preview .action-enroll { background: var(--sky-2); }
 .roster-preview .action-error { background: var(--bad-soft); }
 .roster-warning { padding: 12px 16px; border-radius: var(--r-md); background: var(--bad-soft); font-weight: 600; }
+@media (max-width: 480px) { .gradebook-table .sticky-col { min-width: 128px; max-width: 150px; } .gradebook-table th, .gradebook-table td { min-width: 104px; padding: 8px; } }

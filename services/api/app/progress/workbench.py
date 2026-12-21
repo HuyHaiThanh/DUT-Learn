@@ -18,6 +18,7 @@ from app.materials.models import Material, MaterialVersion
 from app.practice.models import PracticeQuestion, PracticeReport
 from app.progress.models import LearningEvent
 from app.questions.models import ClassQuestion
+from app.tutor.feedback import MIN_RATERS
 from app.tutor.models import AnswerFeedback, ChatMessage, ChatSession
 
 WEEK = timedelta(days=7)
@@ -47,7 +48,7 @@ class Week(BaseModel):
     tutor_questions: int
     insufficient: int
     answered: int
-    wrong_feedback: int
+    wrong_feedback: int | None  # None below MIN_RATERS distinct raters (UX4)
 
 
 class Workbench(BaseModel):
@@ -178,16 +179,21 @@ def build(db: Session, class_id: UUID) -> Workbench:
     )
     rows = db.execute(answers).all()
     insufficient = [r for r in rows if r.status == "insufficient_evidence"]
-    wrong = db.scalar(
-        select(func.count(AnswerFeedback.id))
+    # Same rule as UX4 tutor-feedback: below MIN_RATERS distinct raters the count is
+    # withheld, so a lecturer cannot tell how one student rated.
+    wrong, raters = db.execute(
+        select(
+            func.count(AnswerFeedback.id).filter(AnswerFeedback.rating == "wrong"),
+            func.count(func.distinct(AnswerFeedback.user_id)),
+        )
         .join(ChatMessage, ChatMessage.id == AnswerFeedback.message_id)
         .join(ChatSession, ChatSession.id == ChatMessage.session_id)
         .where(
             ChatSession.class_id == class_id,
-            AnswerFeedback.rating == "wrong",
+            ChatMessage.asker_role == "student",
             AnswerFeedback.created_at >= since,
         )
-    )
+    ).one()
     counts: dict[UUID | None, int] = {}
     for r in insufficient:
         counts[r.material_id] = counts.get(r.material_id, 0) + 1
@@ -222,7 +228,7 @@ def build(db: Session, class_id: UUID) -> Workbench:
             tutor_questions=len(rows),
             insufficient=len(insufficient),
             answered=len(rows) - len(insufficient),
-            wrong_feedback=wrong or 0,
+            wrong_feedback=(wrong or 0) if (raters or 0) >= MIN_RATERS else None,
         ),
         gaps=gaps,
     )

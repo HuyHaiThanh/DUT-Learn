@@ -45,6 +45,9 @@ class UploadGate:
             await response(scope, receive, send)
             return
         limit = UploadSettings().max_upload_bytes + 1024 * 1024
+        if "/members/import" in get_route_path(scope):
+            # UX8 roster CSV: 1 MB file plus multipart overhead, refused before buffering.
+            limit = 1024 * 1024 + 64 * 1024
 
         async def too_large() -> None:
             response = error_response(

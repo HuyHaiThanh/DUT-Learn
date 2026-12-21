@@ -63,6 +63,7 @@ def test_import_creates_enrolls_and_returns_passwords_once(db_client, auth_db):
     body = response.json()
     assert (body["created"], body["enrolled"], body["already_member"]) == (2, 1, 1)
     assert "password_hash" not in response.text
+    assert response.headers["cache-control"] == "private, no-store"
     creds = {c["email"]: c["temp_password"] for c in body["credentials"]}
     assert set(creds) == {"new1@dutlearn.local", "gvmoi@dutlearn.local"}
     auth_db.expire_all()
@@ -139,3 +140,33 @@ def test_file_checks(db_client, auth_db, body, code):
 def test_unknown_class_404(db_client, auth_db):
     login(db_client, "admin")
     assert send(db_client, uuid4(), GOOD).status_code == 404
+
+
+def test_existing_member_role_unchanged(db_client, auth_db):
+    login(db_client, "admin")
+    cid = class_id(auth_db)
+    body = send(
+        db_client, cid, "email,full_name,role\nsv1@dutlearn.local,x,lecturer\n", dry_run=False
+    )
+    assert body.status_code == 200 and body.json()["rows"][0]["action"] == "already_member"
+    sv1 = auth_db.scalar(select(User.id).where(User.email == "sv1@dutlearn.local"))
+    auth_db.expire_all()
+    role = auth_db.scalar(
+        select(ClassMember.role).where(ClassMember.class_id == cid, ClassMember.user_id == sv1)
+    )
+    assert role == "student"
+
+
+def test_gate_refuses_oversized_body(db_client, auth_db):
+    login(db_client, "admin")
+    big = b"email,full_name\n" + b"x" * (1024 * 1024 + 70 * 1024)
+    response = send(db_client, class_id(auth_db), big)
+    assert response.status_code == 413 and response.json()["error"]["code"] == "file_too_large"
+
+
+def test_password_not_logged(db_client, auth_db, caplog):
+    login(db_client, "admin")
+    with caplog.at_level("DEBUG"):
+        body = send(db_client, class_id(auth_db), GOOD, dry_run=False).json()
+    for cred in body["credentials"]:
+        assert cred["temp_password"] not in caplog.text

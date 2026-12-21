@@ -4,12 +4,13 @@ from uuid import uuid4
 
 import pytest
 
-from app.courses.models import Class
+from app.courses.models import Class, ClassMember
 from app.practice.models import PracticeQuestion
 from app.progress.models import LearningEvent
 from app.questions.models import ClassQuestion
 from tests.test_assignments import auth, create, submit, write
 from tests.test_assignments import data as data
+from tests.test_materials import material_db as material_db
 
 
 def add_items(db, class_id, author):
@@ -84,3 +85,49 @@ def test_workbench_counts(db_client, data):
     auth(db_client, data, "lecturer")
     assert db_client.get(path).json()["ungraded"][0]["count"] == 2
     assert "Thầy ơi" not in db_client.get(path).text  # counts only, no titles of questions
+
+
+def test_wrong_feedback_hidden_below_three_raters(db_client, material_db):
+    from test_materials import account, class_id
+    from test_ux4_feedback import enrol, exchange, user_id
+
+    from app.tutor.models import AnswerFeedback
+
+    enrol(material_db, "sv3")
+    path = f"/api/classes/{class_id(material_db, 'KTLT-01')}/workbench"
+
+    def rate(name, rating, asker_role="student"):
+        _, answer = exchange(material_db, name, asker_role=asker_role)
+        material_db.add(
+            AnswerFeedback(message_id=answer.id, user_id=user_id(material_db, name), rating=rating)
+        )
+        material_db.commit()
+
+    rate("sv1", "wrong")
+    rate("gv1", "wrong", asker_role="lecturer")  # a lecturer's own question is not counted
+    account(db_client, material_db, "gv1")
+    week = db_client.get(path).json()["week"]
+    assert week["wrong_feedback"] is None  # one student rater: withheld
+    rate("sv2", "helpful")
+    assert db_client.get(path).json()["week"]["wrong_feedback"] is None
+    rate("sv3", "wrong")
+    week = db_client.get(path).json()["week"]
+    assert week["wrong_feedback"] == 2 and week["tutor_questions"] == 3
+
+
+def test_removed_student_not_pending(db_client, data):
+    db, classroom, users = data["db"], data["class"], data["users"]
+    item = create(db_client, data)
+    auth(db_client, data, "student")
+    submit(db_client, item)
+    db.query(ClassMember).filter(
+        ClassMember.class_id == classroom.id, ClassMember.user_id == users["student"]
+    ).delete()
+    db.commit()
+    auth(db_client, data, "lecturer")
+    assert db_client.get(f"/api/classes/{classroom.id}/workbench").json()["ungraded"] == []
+    names = [
+        r["full_name"]
+        for r in db_client.get(f"/api/classes/{classroom.id}/gradebook").json()["rows"]
+    ]
+    assert "student" not in names

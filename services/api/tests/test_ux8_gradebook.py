@@ -127,3 +127,14 @@ def test_csv_neutralises_formulas(db_client, data):
 def test_student_code():
     assert student_code("102220108@sv1.dut.udn.vn") == "102220108"
     assert student_code("sv.thao@demo.dutlearn.local") == ""
+
+
+def test_csv_neutralises_formula_names(db_client, data):
+    from app.auth.models import User
+
+    db = data["db"]
+    db.get(User, data["users"]["student_b"]).full_name = "=cmd|' /C calc'!A0"
+    db.commit()
+    auth(db_client, data, "lecturer")
+    text = db_client.get(f"/api/classes/{data['class'].id}/gradebook.csv").content.decode()
+    assert "'=cmd" in text and ",=cmd" not in text

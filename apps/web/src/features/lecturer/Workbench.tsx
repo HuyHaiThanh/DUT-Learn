@@ -9,7 +9,7 @@ export interface WorkbenchData {
   ungraded: { assignment_id: string; title: string; count: number }[];
   open_questions: number; ai_drafts: number; open_reports: number;
   materials: { material_id: string; title: string; status: 'ready' | 'failed' }[];
-  week: { active_students: number; students: number; tutor_questions: number; insufficient: number; answered: number; wrong_feedback: number };
+  week: { active_students: number; students: number; tutor_questions: number; insufficient: number; answered: number; wrong_feedback: number | null };
   gaps: { material_id: string | null; title: string; count: number }[];
 }
 
@@ -46,7 +46,7 @@ export function Workbench({ classId }: { classId: string }) {
       <div><strong>{week.active_students}/{week.students}</strong><span>sinh viên hoạt động (7 ngày)</span></div>
       <div><strong>{week.tutor_questions}</strong><span>câu hỏi trợ giảng</span></div>
       <div><strong>{percent(week.insufficient, week.tutor_questions)}</strong><span>thiếu căn cứ</span></div>
-      <div><strong>{week.wrong_feedback}</strong><span>phản hồi “chưa đúng”</span></div>
+      <div><strong>{week.wrong_feedback ?? '—'}</strong><span>{week.wrong_feedback === null ? 'phản hồi “chưa đúng” (ẩn khi dưới 3 người đánh giá)' : 'phản hồi “chưa đúng”'}</span></div>
     </div>
     <div className="workbench-tools">
       <article className="info-card"><h3 className="row-title"><Icon name="clipboard" /> Đề xuất câu luyện tập từ học liệu</h3><p className="metadata">AI soạn câu nháp từ khoảng trang bạn chọn; bạn duyệt từng câu trước khi công bố.</p><Link to={`/lop/${classId}/luyen-tap`}>Mở Luyện tập</Link></article>
