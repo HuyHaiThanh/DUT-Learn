@@ -30,6 +30,14 @@ uv run uvicorn app.main:app --host 127.0.0.1 --port 8000
 
 Cấu hình mặc định đủ để chạy local. Có thể chép `.env.example` thành `.env` trong `services/api/` rồi chỉnh khi cần; biến môi trường của tiến trình ưu tiên hơn `.env`. Không commit `.env`. `HF_HOME` chỉ dành cho module embedding về sau, T04 không tải model.
 
+Tải lên PowerPoint/Word (RV87) cần LibreOffice trên máy chạy API; không có thì máy chủ trả 503 `office_converter_unavailable`, các định dạng khác vẫn chạy. Cài (≈ 350 MB) vào ổ D: rồi khởi động lại API:
+
+```powershell
+winget install --id TheDocumentFoundation.LibreOffice --location "D:\Program Files\LibreOffice" --accept-package-agreements
+```
+
+API tự tìm `soffice` trên PATH rồi `Program Files\LibreOffice` ở ổ C: và D:; đặt `DUT_SOFFICE_PATH` nếu cài chỗ khác. Image Docker đã cài sẵn.
+
 Trong cửa sổ PowerShell khác, tại gốc repo:
 
 ```powershell
@@ -323,6 +331,19 @@ uv run python -m app.rag.retriever --class-id <UUID> --user-email <EMAIL> --ques
 - Review quyền phát hiện bản đầu tính đường dẫn khóa lúc nạp mô-đun (`parents[4]`), làm image API (`/app/app/rag/retriever.py`) không khởi động được. Sửa: tính lười, trả `None` khi không có bản checkout; kiểm bằng `docker run ... python -c "import app.main"` trên image dựng lại.
 - `evals/er/analyze.py compare` thêm kiểm định McNemar chính xác cho Hit@5 ghép cặp (dùng chung `evals/eg/eg_stats.py`).
 - Test: `tests/test_retrieval_cli.py` 12 passed; `check.ps1` trên nhánh: pytest 1398 passed, 3 skipped; evals 123; Vitest 462; build đạt.
+
+### Nghiệm thu RV86 — ký tự phông Symbol/Wingdings trong PDF (21/12/2026)
+
+- Thử trích 68 PDF học liệu lớp thật (chỉ thử cục bộ, không commit): trước RV86 có 1229 ký tự lỗi `Ƣ/ƣ` và 4143 ký tự riêng U+F0xx trong 34 tệp; sau RV86 còn 0 và 97 (4 tệp, phông CIDFont/MT-Extra không có bảng, giữ nguyên). Giáo trình VOER trích ra giống hệt trước (mã băm văn bản không đổi).
+- Test: `tests/test_rv86_symbol_fonts.py`.
+
+### Nghiệm thu RV87 — tải lên PowerPoint/Word, mã nguồn, notebook, nhiều tệp (21/12/2026)
+
+- Thử thật 29 tệp không phải PDF từ học liệu lớp (pptx 7, ppt 1, docx 3, ipynb 3, cpp/h 14, md 1): tất cả qua kiểm tra, chuyển và trích được; LibreOffice 4–6 s/tệp trên Windows, 0,9–2,8 s trong image; slide → một trang PDF, tiêu đề slide thành mục lục (44 mục cho bài 44 slide).
+- Image Docker: cài LibreOffice Impress/Writer + phông Liberation/DejaVu (image 2,52 GB). Không có Wingdings/Symbol nên LibreOffice vẽ bằng OpenSymbol; quy tắc OpenSymbol cho kết quả trích giống hệt bản Windows (190 `•`, 22 `≠`, 16 `→`, 2 `≥`, 1 `∈` trên bài quay lui).
+- Đi hết luồng trên giao diện thật (DB tạm, worker thật, hybrid + rerank, qwen2.5): GV chọn 5 tệp một lần (pptx, docx, ipynb, cpp, h) → 5 học liệu `ready` (pptx/docx thành PDF 44 và 2 trang) → công bố → SV đọc slide trong trình đọc PDF, hỏi trợ giảng "quay lui dùng cho bài toán dạng nào" → trả lời trích slide 2; hỏi về hàm khởi tạo sao chép của `Stack` → trích `Stack.cpp`, "Mở đoạn này" mở đúng tệp mã, tô sáng đúng đoạn. Trang mã hiển thị chữ đơn cách, không nối chữ (`<=`, `->` giữ nguyên), ẩn dòng rào. Hộp thoại kiểm ở 1280 px và 360 px.
+- Review quyền: không có lỗ hổng quyền; sửa 2 lỗi toàn vẹn tệp (xóa tệp gốc lỗi sau commit làm xóa PDF đang dùng; tên PDF cố định để claim cũ xóa PDF của lần chạy mới) và cô lập LibreOffice (môi trường tối thiểu, giết cả cây tiến trình khi quá giờ). Hai test tương ứng đỏ trên mã cũ.
+- `check.ps1`: pytest 1462 passed, 3 skipped; evals 123; Vitest 467; build đạt. Chưa kiểm: E2E Playwright đầy đủ (T26) trên nhánh này; chuyển `.odp/.odt/.doc` thật (chỉ có test magic); PowerPoint có ảnh là chữ (không OCR, ngoài phạm vi).
 
 ### Phân tích E-R và định nghĩa chỉ số (RV13)
 

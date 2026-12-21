@@ -16,6 +16,7 @@ import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from io import TextIOWrapper
+from pathlib import PurePosixPath
 from uuid import UUID
 
 from sqlalchemy import select, update
@@ -25,7 +26,7 @@ from app.courses.models import Class
 from app.db import SessionLocal
 from app.ingest.chunk import chunk_document
 from app.ingest.context import context_passage, join_path, section_paths
-from app.ingest.extract import extract_pdf, extract_text
+from app.ingest.formats import extract_document
 from app.ingest.worker import embed_all
 from app.materials.models import Chunk, Material, MaterialVersion
 from app.materials.publication import bump_content
@@ -63,10 +64,11 @@ def backfill_version(
             data = stream.read()
         if hashlib.sha256(data).hexdigest() != version.checksum_sha256:
             return Outcome(version_id, "checksum_mismatch")
-        kind, title, material_id = material.kind, material.title, material.id
+        title, material_id = material.title, material.id
+        extension = PurePosixPath(version.storage_key).suffix.lower()[1:]
         class_id = material.class_id
         snapshot = [(c.id, c.ordinal, tuple(getattr(c, f) for f in FIELDS)) for c in stored]
-    document = extract_pdf(data) if kind == "pdf" else extract_text(data)
+    document = extract_document(data, extension)
     drafts = chunk_document(document, embedder)
     if len(drafts) != len(snapshot) or any(
         ordinal != i or fields != tuple(getattr(draft, f) for f in FIELDS)

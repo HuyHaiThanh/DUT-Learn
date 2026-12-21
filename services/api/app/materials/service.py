@@ -14,6 +14,7 @@ from app.courses.locking import recheck_class_role
 from app.deps import require_class_lecturer, require_class_member
 from app.errors import APIError
 from app.ingest import queue
+from app.ingest.formats import EXTENSIONS, OFFICE, check_upload, material_kind, soffice_path
 from app.materials.models import Material, MaterialKind, MaterialVersion
 from app.materials.schemas import LecturerMaterial, UploadResult, VersionDetail
 from app.materials.storage import Storage
@@ -42,28 +43,30 @@ def validate_file(upload: UploadFile) -> ValidatedFile:
     ):
         raise APIError(422, "invalid_filename", "Tên tệp không hợp lệ.")
     extension = PurePosixPath(filename).suffix.lower().lstrip(".")
-    if extension not in {"pdf", "txt", "md"}:
-        raise APIError(415, "unsupported_media_type", "Chỉ hỗ trợ PDF, TXT hoặc MD.")
+    if extension not in EXTENSIONS:
+        raise APIError(
+            415,
+            "unsupported_media_type",
+            "Chỉ hỗ trợ PDF, PowerPoint, Word, TXT, MD, notebook và tệp mã nguồn.",
+        )
+    if extension in OFFICE and soffice_path() is None:
+        raise APIError(
+            503,
+            "office_converter_unavailable",
+            "Máy chủ chưa cài bộ chuyển đổi PowerPoint/Word. Hãy lưu tệp thành PDF rồi tải lên.",
+        )
     limit = UploadSettings().max_upload_bytes
     data = bytearray()
     while block := upload.file.read(min(64 * 1024, limit + 1 - len(data))):
         data.extend(block)
         if len(data) > limit:
             raise APIError(413, "file_too_large", "Tệp vượt quá dung lượng cho phép.")
-    if extension == "pdf":
-        if not data.startswith(b"%PDF-"):
-            raise APIError(415, "unsupported_media_type", "Tệp PDF không hợp lệ.")
-    else:
-        try:
-            data.decode("utf-8", errors="strict")
-        except UnicodeDecodeError:
-            raise APIError(
-                415, "unsupported_media_type", "Tệp văn bản phải có mã hóa UTF-8."
-            ) from None
+    if problem := check_upload(extension, bytes(data)):
+        raise APIError(415, "unsupported_media_type", problem)
     return ValidatedFile(
         filename,
         extension,
-        "pdf" if extension == "pdf" else "text",
+        material_kind(extension),
         bytes(data),
         hashlib.sha256(data).hexdigest(),
     )

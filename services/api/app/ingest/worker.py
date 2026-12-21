@@ -3,9 +3,10 @@ import logging
 import math
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
+from pathlib import PurePosixPath
 from threading import Event, Thread
 from time import perf_counter
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
@@ -13,7 +14,7 @@ from sqlalchemy.orm import Session
 from app.db import SessionLocal
 from app.ingest.chunk import chunk_document
 from app.ingest.context import context_passage, join_path, section_paths
-from app.ingest.extract import extract_pdf, extract_text
+from app.ingest.formats import OFFICE, OfficeConversionError, convert_office, extract_document
 from app.ingest.quality import quality_report
 from app.ingest.queue import wakeup
 from app.materials.models import Chunk, Material, MaterialVersion
@@ -54,6 +55,13 @@ class IngestWorker:
         self.poll_seconds = poll_seconds
         self._stop = Event()
         self._thread: Thread | None = None
+
+    def _discard(self, key: str) -> None:
+        """Delete a file no version points at; a failure only leaves an orphan behind."""
+        try:
+            self.storage.delete(key)
+        except OSError:
+            logger.warning("Could not delete unreferenced file %s", key)
 
     def recover_stale(self) -> int:
         with self.session_factory() as db, db.begin():
@@ -98,6 +106,7 @@ class IngestWorker:
         if claimed_at is None:
             return False
         started = perf_counter()
+        converted_key: str | None = None
         try:
             with self.session_factory() as db:
                 version = db.get(MaterialVersion, version_id)
@@ -110,8 +119,19 @@ class IngestWorker:
                     data = stream.read()
                 if hashlib.sha256(data).hexdigest() != version.checksum_sha256:
                     raise ValueError("Mã kiểm tra tệp không khớp.")
-                document = extract_pdf(data) if material.kind == "pdf" else extract_text(data)
+                upload_key = version.storage_key
                 title = material.title
+            extension = PurePosixPath(upload_key).suffix.lower().lstrip(".")
+            if extension in OFFICE:
+                # RV87: the PDF becomes the version's file once the chunks are committed.
+                data = convert_office(data, extension)
+                # A name of its own per run: a stale claim cleaning up its PDF must never
+                # delete the PDF a newer run of the same version committed.
+                stem = PurePosixPath(upload_key).with_suffix("")
+                converted_key = f"{stem}.{uuid4().hex[:12]}.pdf"
+                self.storage.put(converted_key, data)
+                extension = "pdf"
+            document = extract_document(data, extension)
             drafts = chunk_document(document, self.embedder)
             if not drafts:
                 raise ValueError("Tệp không có văn bản để xử lý.")
@@ -142,6 +162,8 @@ class IngestWorker:
                     .with_for_update()
                 )
                 if version is None:
+                    if converted_key is not None:
+                        self._discard(converted_key)
                     return False  # A recovery/revocation superseded this claim.
                 db.execute(delete(Chunk).where(Chunk.version_id == version_id))
                 for ordinal, (draft, vector, path, context_vector) in enumerate(
@@ -159,8 +181,14 @@ class IngestWorker:
                     )
                 version.page_count = len(document.pages)
                 version.quality_report = report
+                if converted_key is not None:
+                    version.storage_key = converted_key
+                    version.checksum_sha256 = hashlib.sha256(data).hexdigest()
                 version.status = "ready"
                 version.error = None
+            if converted_key is not None:
+                converted_key = None  # Committed: the PDF is the version's file from here on.
+                self._discard(upload_key)
             logger.info(
                 "Ingest ready version=%s pages=%d duration_ms=%d",
                 version_id,
@@ -168,7 +196,9 @@ class IngestWorker:
                 report["duration_ms"],
             )
             return True
-        except Exception:
+        except Exception as error:
+            if converted_key is not None:
+                self._discard(converted_key)
             # Never persist exception strings: parsers/providers may include source content.
             with self.session_factory() as db, db.begin():
                 changed = db.scalar(
@@ -180,7 +210,12 @@ class IngestWorker:
                     )
                     .values(
                         status="failed",
-                        error="Không thể xử lý học liệu, hãy kiểm tra tệp và thử lại.",
+                        error=(
+                            "Không chuyển được tệp PowerPoint/Word sang PDF. Hãy lưu tệp "
+                            "thành PDF rồi tải lên."
+                            if isinstance(error, OfficeConversionError)
+                            else "Không thể xử lý học liệu, hãy kiểm tra tệp và thử lại."
+                        ),
                     )
                     .returning(MaterialVersion.id)
                 )
