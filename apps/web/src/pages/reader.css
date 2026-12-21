@@ -34,6 +34,7 @@
 .reader-mobile-tabs { display: none; }
 .reader-text-panel { background: var(--surface); border-radius: var(--r-xl); padding: 40px 48px; border: 1px solid var(--line); box-shadow: var(--shadow); min-height: 100%; }
 .reader-text { font-family: var(--font-serif); font-size: 18px; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 20px; }
+.reader-text.reader-code { font-family: var(--font-mono); font-size: 14px; line-height: 1.6; tab-size: 4; font-variant-ligatures: none; font-feature-settings: "liga" 0, "calt" 0; }
 .reader-text mark { background: var(--hl-soft); color: var(--ink); text-decoration: underline var(--hl) 3px; text-underline-offset: 4px; scroll-margin-block: 140px; }
 .reader-source-bar { position: sticky; top: 0; z-index: 2; background: var(--hl-soft); color: var(--hl-ink); border: 2px solid var(--hl); border-radius: var(--r-md); padding: 8px 12px; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; margin-bottom: 12px; box-shadow: var(--shadow); }
 .reader-notice { display: flex; align-items: flex-start; gap: 8px; color: var(--warn); background: var(--warn-soft); border-radius: var(--r-md); padding: 8px 12px; font-size: 14px; margin-bottom: 12px; }

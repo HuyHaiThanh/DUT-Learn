@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
-import { HighlightedText, Reader } from './Reader';
+import { HighlightedText, Reader, codeView, isCodePage } from './Reader';
 
 function Location() { return <output data-testid="location">{useLocation().search}</output>; }
 const outline = [{ level: 1, title: 'Chương 1', page_index: 0, page_end: 1 }, { level: 2, title: 'Mục 1.2', page_index: 1, page_end: 1 }, { level: 1, title: 'Chương 2', page_index: 2, page_end: 2 }];
@@ -219,4 +219,19 @@ it('keeps the tutor draft after a page failure and retries that page', async () 
   await waitFor(() => expect(pageCalls).toBe(2));
   await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
   expect(input).toHaveValue('Câu hỏi đang soạn');
+});
+
+it('trang chỉ gồm đoạn mã (tệp mã nguồn, notebook) là trang mã; trang có văn bản thì không', () => {
+  const page = (kinds: string[]) => ({ page_index: 0, page_label: '1', text: 'x', chunks: kinds.map((kind, i) => ({ id: `${i}`, ordinal: i, kind, char_start: 0, char_end: 1 })) });
+  expect(isCodePage(page(['code', 'code']))).toBe(true);
+  expect(isCodePage(page(['text', 'code']))).toBe(false);
+  expect(isCodePage(page([]))).toBe(false);
+});
+
+it('trang mã ẩn dòng rào ``` và giữ tô sáng đúng ký tự', () => {
+  const text = '```cpp\nint a;\nint b;\n```\n';
+  const start = text.indexOf('int b');
+  expect(codeView(text, `${start}-${start + 6}`)).toEqual({ text: 'int a;\nint b;', highlight: '7-13' });
+  expect(codeView(text, '0-3')).toEqual({ text: 'int a;\nint b;', highlight: null });
+  expect(codeView('int x;', '0-3')).toEqual({ text: 'int x;', highlight: '0-3' });
 });

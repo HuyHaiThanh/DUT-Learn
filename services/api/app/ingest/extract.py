@@ -230,7 +230,14 @@ _DINGBAT = {0xE0: "→", 0xE8: "→", 0xFC: "✓"}
 _VIETNAMESE_FIX = {"Ƣ": "Ư", "ƣ": "ư"}
 
 
-def _decode_glyph(value: str, font: str) -> str:
+# RV87: LibreOffice without the Symbol/Wingdings fonts (the Linux image) draws both with
+# OpenSymbol and keeps the private code, so the font no longer says which table applies.
+# Wingdings codes used as list bullets, read as bullets only where a bullet stands: first
+# on the line. Everything else is read with the Symbol table (≠, ≥, ∈, Greek…).
+_BULLET_CODES = frozenset({0x6C, 0x6E, 0x70, 0x71, 0x75, 0x76, 0x9F, 0xA7, 0xA8, 0xD8})
+
+
+def _decode_glyph(value: str, font: str, line_start: bool = False) -> str:
     if value in _VIETNAMESE_FIX:
         return _VIETNAMESE_FIX[value]
     code = ord(value) - 0xF000 if len(value) == 1 else -1
@@ -242,6 +249,10 @@ def _decode_glyph(value: str, font: str) -> str:
         return _SYMBOL.get(code, chr(code) if code < 0x7F else value)
     if family.startswith(("wingdings", "webdings")):
         return _DINGBAT.get(code, "•")
+    if family.startswith("opensymbol"):
+        if line_start and (code in _BULLET_CODES or code in _DINGBAT):
+            return _DINGBAT.get(code, "•")
+        return _SYMBOL.get(code, chr(code) if code < 0x7F else value)
     return value  # An unknown font's private glyph: keep it rather than guess.
 
 
@@ -256,7 +267,7 @@ def _pdf_line(raw: dict[str, Any], ratio: float) -> tuple[Line, str]:
         )
         for char in span["chars"]:
             original.append(char["c"])
-            value = _decode_glyph(char["c"], span["font"])
+            value = _decode_glyph(char["c"], span["font"], line_start=total == 0)
             if (
                 previous is not None
                 and restored

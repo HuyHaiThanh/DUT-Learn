@@ -22,6 +22,9 @@ class ChunkDraft:
     part_no: int | None = None
 
 
+_FENCE_LINE = re.compile(r"^[ \t]*```[\w+#.-]*[ \t]*$", re.MULTILINE)
+
+
 def passage_tokens(embedder: Embedder, text: str) -> int:
     """Include prefix and model special tokens in every budget."""
     return embedder.count_tokens("passage: " + text)
@@ -164,7 +167,11 @@ def chunk_document(document: Document, embedder: Embedder) -> list[ChunkDraft]:
         else:
             while j < len(items) and items[j][0].index == page.index and not items[j][1].is_code:
                 j += 1
-            result.extend(_text_chunks(page, [item[1] for item in items[i:j]], embedder))
+            lines = [item[1] for item in items[i:j]]
+            # RV87: the fence lines around a code block (all a source file or notebook
+            # has outside its code) are not content and are not indexed.
+            if any(_FENCE_LINE.sub("", line.text).strip() for line in lines):
+                result.extend(_text_chunks(page, lines, embedder))
         i = j
     return _merge_small_text(result, embedder)
 

@@ -56,3 +56,22 @@ def test_pdf_line_decodes_per_span_font_and_keeps_one_char_per_glyph() -> None:
     # The raw text keeps the PDF's glyphs (used for the glued-token statistic only).
     assert original == "\uf075 T(n) = \uf051(n), chƣơng"
     assert len(line.text) == len(original)
+
+
+@pytest.mark.parametrize(
+    "code,line_start,expected",
+    [
+        (0x70, True, "•"),  # Wingdings ◆ bullet drawn with OpenSymbol
+        (0x6E, True, "•"),
+        (0xE8, True, "→"),
+        (0x70, False, "π"),  # mid-line: Symbol π
+        (0xB9, True, "≠"),
+        (0xB3, False, "≥"),
+        (0xCE, False, "∈"),
+        (0x3D, False, "="),
+    ],
+)
+def test_opensymbol_fallback_from_libreoffice(code, line_start, expected):
+    # RV87: LibreOffice in the Linux image has no Symbol/Wingdings and draws both with
+    # OpenSymbol, keeping the private code.
+    assert _decode_glyph(chr(0xF000 + code), "ABCDEF+OpenSymbol", line_start) == expected

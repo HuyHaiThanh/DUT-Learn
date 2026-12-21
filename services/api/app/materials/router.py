@@ -19,7 +19,8 @@ from app.db import get_db
 from app.deps import class_role, require_class_lecturer, require_class_member, require_user
 from app.errors import APIError
 from app.ingest import queue
-from app.ingest.extract import Document, extract_pdf, extract_text
+from app.ingest.extract import Document
+from app.ingest.formats import OFFICE, extract_document
 from app.materials.models import Chunk, Material, MaterialVersion, Visibility
 from app.materials.policy import can_read_version
 from app.materials.publication import (
@@ -68,7 +69,7 @@ def canonical_document(version: MaterialVersion, kind: str, storage: Storage) ->
         data = stream.read()
     # Reuse T09 canonical extraction, including NFC, restored spaces and footer removal.
     # Joining chunks loses gaps/overlaps and cannot reproduce offsets reliably.
-    document = extract_pdf(data) if kind == "pdf" else extract_text(data)
+    document = extract_document(data, PurePosixPath(version.storage_key).suffix.lower()[1:])
     with _DOCUMENT_CACHE_LOCK:
         _DOCUMENT_CACHE[key] = document
         _DOCUMENT_CACHE.move_to_end(key)
@@ -372,11 +373,16 @@ def read_file(
     except FileNotFoundError:
         raise HTTPException(404) from None
     extension = PurePosixPath(version.storage_key).suffix
-    media_type = {".pdf": "application/pdf", ".txt": "text/plain", ".md": "text/markdown"}[
-        extension
-    ]
+    # RV87: code and notebooks are served as plain text; an Office upload not yet
+    # converted is served as a download, never rendered.
+    media_type = {".pdf": "application/pdf", ".md": "text/markdown"}.get(
+        extension,
+        "application/octet-stream" if extension[1:] in OFFICE else "text/plain; charset=utf-8",
+    )
     filename = (version.original_filename or f"material{extension}").replace("\\", "/")
     filename = filename.rsplit("/", 1)[-1]
+    if PurePosixPath(filename).suffix.lower() != extension:
+        filename = str(PurePosixPath(filename).with_suffix(extension))  # e.g. OOP3.pptx → .pdf
     filename = "".join(char for char in filename if ord(char) >= 32 and ord(char) != 127)
     return StreamingResponse(
         stream_file(stream),

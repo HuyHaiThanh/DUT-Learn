@@ -25,6 +25,33 @@ async function loadPage(versionId: string, page: number, signal: AbortSignal): P
   return { ...await response.json() as PageText, count: Number(response.headers.get('X-Page-Count')), kind: response.headers.get('X-Material-Kind') ?? 'text' };
 }
 
+// RV87: a source file or notebook page (only code chunks) is shown as code, lines kept.
+export function isCodePage(page: PageText) {
+  return page.chunks.length > 0 && page.chunks.every(chunk => chunk.kind === 'code');
+}
+
+// The stored text wraps the code in a Markdown fence; show the code only, keeping the
+// highlight (code point offsets into the stored text) on the same characters.
+export function codeView(text: string, highlight: string | null) {
+  const chars = Array.from(text);
+  const lines = text.split('\n');
+  const fence = /^\s*```[\w+#.-]*\s*$/;
+  const skip = lines.length > 1 && fence.test(lines[0]) ? Array.from(lines[0]).length + 1 : 0;
+  let end = chars.length;
+  let tail = text.replace(/\s+$/, '');
+  if (skip && tail.endsWith('```') && fence.test(tail.split('\n').pop() ?? '')) {
+    tail = tail.slice(0, tail.lastIndexOf('```'));
+    end = Array.from(tail.replace(/\n$/, '')).length;
+  }
+  const shown = chars.slice(skip, Math.max(skip, end)).join('');
+  const match = /^(\d+)-(\d+)$/.exec(highlight ?? '');
+  if (!match) return { text: shown, highlight };
+  const length = Array.from(shown).length;
+  const start = Math.min(length, Math.max(0, Number(match[1]) - skip));
+  const stop = Math.min(length, Math.max(0, Number(match[2]) - skip));
+  return { text: shown, highlight: stop > start ? `${start}-${stop}` : null };
+}
+
 export function HighlightedText({ text, highlight }: { text: string; highlight: string | null }) {
   const match = /^(\d+)-(\d+)$/.exec(highlight ?? '');
   const chars = Array.from(text); // Python offsets count Unicode code points, not UTF-16 units.
@@ -258,7 +285,7 @@ export function Reader() {
       {notice && !source && <p role="status" className="reader-notice"><Icon name="alert" />{notice}</p>}
       {error && <div className="state-panel"><p role="alert">Không thể tải tài liệu. Vui lòng thử lại.</p><Button onClick={() => { setPdfError(null); void query.refetch(); }}>Thử lại</Button></div>}
       {!error && viewMode === 'pdf' && <PdfPage key={versionId} versionId={versionId} page={page} zoom={zoom} onError={setPdfError} />}
-      {!error && viewMode === 'text' && (!data ? <p className="state-panel loading-state" role="status"><span className="spinner" aria-hidden="true" />Đang tải tài liệu…</p> : <section ref={textPanel} key={`${location.key}-${highlight}`} className={`reader-text-panel${highlight ? ' source-open' : ''}`} aria-label="Văn bản trang"><p className="metadata">Trang {data.page_label}</p><div className="reader-text"><HighlightedText text={reflowPageText(data.text)} highlight={highlight} /></div></section>)}
+      {!error && viewMode === 'text' && (!data ? <p className="state-panel loading-state" role="status"><span className="spinner" aria-hidden="true" />Đang tải tài liệu…</p> : <section ref={textPanel} key={`${location.key}-${highlight}`} className={`reader-text-panel${highlight ? ' source-open' : ''}`} aria-label="Văn bản trang"><p className="metadata">Trang {data.page_label}</p>{isCodePage(data) ? <div className="reader-text reader-code"><HighlightedText {...codeView(data.text, highlight)} /></div> : <div className="reader-text"><HighlightedText text={reflowPageText(data.text)} highlight={highlight} /></div>}</section>)}
     </ReaderLayout>
   </div>;
 }

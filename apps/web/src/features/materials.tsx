@@ -19,12 +19,24 @@ export type Quality = { page_count: number; chunk_count: { text: number; code: n
 export type Material = { id: string; title: string; lesson_id: string | null; kind: 'pdf' | 'text'; visibility?: 'students' | 'lecturers'; active_version_id: string | null; has_published_versions?: boolean; page_count?: number | null; versions?: Version[]; quality_report?: Quality | null; source_note?: string | null; license_note?: string | null };
 
 const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+// RV87: Office files become PDF pages on the server; code and notebooks are read as text.
+export const PAGE_EXTENSIONS = ['.pdf', '.pptx', '.ppt', '.docx', '.doc', '.odp', '.odt'];
+export const TEXT_EXTENSIONS = ['.txt', '.md', '.ipynb', '.c', '.h', '.cpp', '.cc', '.cxx', '.hpp', '.java', '.py', '.js', '.ts', '.cs', '.sql', '.go', '.kt', '.php'];
+const FORMAT_HINT = 'PDF, PowerPoint, Word, TXT/MD, notebook hoặc tệp mã nguồn (UTF-8), tối đa 50 MB mỗi tệp.';
+
+export function titleFromFile(name: string) {
+  const ext = name.includes('.') ? name.slice(name.lastIndexOf('.')).toLowerCase() : '';
+  // Source files keep their name: Stack.cpp and Stack.h are different materials.
+  if (TEXT_EXTENSIONS.includes(ext) && !['.txt', '.md', '.ipynb'].includes(ext)) return name.slice(0, 200);
+  const stem = name.includes('.') ? name.slice(0, name.lastIndexOf('.')) : name;
+  return stem.replace(/[_]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 200) || name.slice(0, 200);
+}
 
 export function uploadFileError(file: File | null, allowed: string[]) {
   if (!file || !file.name) return 'Chọn tệp học liệu.';
   const ext = file.name.includes('.') ? file.name.slice(file.name.lastIndexOf('.')).toLowerCase() : '';
-  if (!allowed.includes(ext)) return `Chỉ nhận tệp ${allowed.map(e => e.slice(1).toUpperCase()).join(', ')}.`;
-  if (file.size > MAX_UPLOAD_BYTES) return 'Tệp vượt quá 50 MB.';
+  if (!allowed.includes(ext)) return `${file.name}: chỉ nhận ${allowed.length > 8 ? FORMAT_HINT.replace(/, tối đa.*$/, '') : allowed.map(e => e.slice(1).toUpperCase()).join(', ')}.`;
+  if (file.size > MAX_UPLOAD_BYTES) return `${file.name}: tệp vượt quá 50 MB.`;
   return null;
 }
 
@@ -60,18 +72,46 @@ function MaterialEditor({ classId, lessons, material, replace = false }: { class
   const [lesson, setLesson] = useState('');
   const [visibility, setVisibility] = useState('students');
   const [fileError, setFileError] = useState<string | null>(null);
+  const [fileCount, setFileCount] = useState(0);
+  const [progress, setProgress] = useState<string | null>(null);
+  const [failures, setFailures] = useState<string[]>([]);
   const id = useId();
   const client = useQueryClient();
   const edit = !!material && !replace;
   const label = replace ? 'Tải phiên bản mới' : edit ? 'Sửa học liệu' : 'Tải học liệu';
-  const allowed = replace ? material?.kind === 'pdf' ? ['.pdf'] : ['.txt', '.md'] : ['.pdf', '.txt', '.md'];
+  const allowed = replace ? material?.kind === 'pdf' ? PAGE_EXTENSIONS : TEXT_EXTENSIONS : [...PAGE_EXTENSIONS, ...TEXT_EXTENSIONS];
+  const batch = !edit && !replace && fileCount > 1;
   const mutation = useMutation({
-    mutationFn: (form: FormData) => edit ? apiFetch(`/materials/${material.id}`, { method: 'PATCH', body: JSON.stringify({ title: title.trim(), lesson_id: lesson || null, visibility }) })
-      : apiFetch(replace ? `/materials/${material!.id}/versions` : `/classes/${classId}/materials`, { method: 'POST', body: form }),
-    onSuccess: async () => { await client.invalidateQueries({ queryKey: ['materials', classId] }); setOpen(false); },
+    mutationFn: async (form: FormData) => {
+      if (edit) return apiFetch(`/materials/${material.id}`, { method: 'PATCH', body: JSON.stringify({ title: title.trim(), lesson_id: lesson || null, visibility }) });
+      if (replace) return apiFetch(`/materials/${material!.id}/versions`, { method: 'POST', body: form });
+      const files = form.getAll('file').filter((f): f is File => f instanceof File);
+      if (files.length <= 1) return apiFetch(`/classes/${classId}/materials`, { method: 'POST', body: form });
+      // One material per file, sent one at a time so the server's ingest queue stays ordered.
+      const failed: string[] = [];
+      for (const [index, file] of files.entries()) {
+        setProgress(`Đang tải ${index + 1}/${files.length}: ${file.name}`);
+        const one = new FormData();
+        for (const [key, value] of form.entries()) if (key !== 'file' && key !== 'title') one.append(key, value);
+        one.append('file', file);
+        one.append('title', titleFromFile(file.name));
+        try { await apiFetch(`/classes/${classId}/materials`, { method: 'POST', body: one }); }
+        catch (error) { if (isUnauthorized(error)) throw error; failed.push(`${file.name}: ${error instanceof ApiError ? error.message : 'không kết nối được máy chủ.'}`); }
+      }
+      setProgress(null);
+      if (failed.length === files.length) { setFailures(failed); throw new Error(`Không tải được tệp nào trong ${files.length} tệp.`); }
+      return { failed };
+    },
+    onSuccess: async result => {
+      await client.invalidateQueries({ queryKey: ['materials', classId] });
+      const failed = result && typeof result === 'object' && 'failed' in result ? (result as { failed: string[] }).failed : [];
+      setFailures(failed);
+      if (!failed.length) setOpen(false);
+    },
+    onError: () => { setProgress(null); void client.invalidateQueries({ queryKey: ['materials', classId] }); },
   });
-  return <Dialog title={label} description={material ? material.title : 'PDF, TXT hoặc MD mã hóa UTF-8, tối đa 50 MB.'} open={open} pending={mutation.isPending}
-    onOpenChange={next => { setOpen(next); if (next) { mutation.reset(); setFileError(null); setTitle(material?.title ?? ''); setLesson(material?.lesson_id ?? ''); setVisibility(material?.visibility ?? 'students'); } }}
+  return <Dialog title={label} description={material ? material.title : `${FORMAT_HINT} Chọn nhiều tệp để tải cả thư mục bài giảng: mỗi tệp thành một học liệu.`} open={open} pending={mutation.isPending}
+    onOpenChange={next => { setOpen(next); if (next) { mutation.reset(); setFileError(null); setFileCount(0); setProgress(null); setFailures([]); setTitle(material?.title ?? ''); setLesson(material?.lesson_id ?? ''); setVisibility(material?.visibility ?? 'students'); } }}
     trigger={<Button variant={material ? 'outline' : 'default'} aria-label={material ? `${label}: ${material.title}` : undefined}>{label}</Button>}>
     <form className="admin-form" aria-label={label} onSubmit={e => {
       e.preventDefault();
@@ -79,23 +119,34 @@ function MaterialEditor({ classId, lessons, material, replace = false }: { class
       const form = new FormData(e.currentTarget);
       if (!edit) {
         const input = e.currentTarget.elements.namedItem('file');
-        const problem = uploadFileError(input instanceof HTMLInputElement ? input.files?.[0] ?? null : null, allowed);
+        const files = input instanceof HTMLInputElement && input.files ? [...input.files] : [];
+        const problem = files.length ? files.map(file => uploadFileError(file, allowed)).find(Boolean) ?? null : uploadFileError(null, allowed);
         setFileError(problem);
         if (problem) return;
+        form.delete('file');
+        for (const file of files) form.append('file', file);
       }
       mutation.mutate(form);
     }}>
       <fieldset disabled={mutation.isPending} className="material-fields">
-        {!edit && <div className="form-field"><Label htmlFor={`${id}-file`}>Tệp học liệu</Label><Input id={`${id}-file`} name="file" type="file" accept={allowed.join(',')} required aria-invalid={fileError ? true : undefined} aria-describedby={fileError ? `${id}-file-error` : undefined} onChange={() => setFileError(null)} />{fileError && <p id={`${id}-file-error`} role="alert" className="form-error">{fileError}</p>}</div>}
+        {!edit && <div className="form-field"><Label htmlFor={`${id}-file`}>Tệp học liệu</Label><Input id={`${id}-file`} name="file" type="file" accept={allowed.join(',')} multiple={!replace} required aria-invalid={fileError ? true : undefined} aria-describedby={fileError ? `${id}-file-error` : undefined} onChange={e => {
+          setFileError(null); setFailures([]);
+          const files = e.currentTarget.files ? [...e.currentTarget.files] : [];
+          setFileCount(files.length);
+          if (files.length === 1 && !title.trim()) setTitle(titleFromFile(files[0].name));
+        }} />{fileError && <p id={`${id}-file-error`} role="alert" className="form-error">{fileError}</p>}</div>}
         {!replace && <>
-          <div className="form-field"><Label htmlFor={`${id}-title`}>Tiêu đề</Label><Input id={`${id}-title`} name="title" value={title} onChange={e => setTitle(e.target.value)} maxLength={200} required /></div>
+          {batch ? <p className="metadata">{fileCount} tệp: tiêu đề lấy theo tên tệp, có thể sửa sau. Bài học, phạm vi hiển thị, nguồn và giấy phép dưới đây áp dụng cho cả {fileCount} tệp.</p>
+            : <div className="form-field"><Label htmlFor={`${id}-title`}>Tiêu đề</Label><Input id={`${id}-title`} name="title" value={title} onChange={e => setTitle(e.target.value)} maxLength={200} required /></div>}
           <div className="form-field"><Label htmlFor={`${id}-lesson`}>Bài học</Label><select id={`${id}-lesson`} name="lesson_id" value={lesson} onChange={e => setLesson(e.target.value)}><option value="">Học liệu chung của lớp</option>{lessons.map(l => <option key={l.id} value={l.id}>{l.title}</option>)}</select></div>
           <div className="form-field"><Label htmlFor={`${id}-visibility`}>Hiển thị cho</Label><select id={`${id}-visibility`} name="visibility" value={visibility} onChange={e => setVisibility(e.target.value)}><option value="students">Sinh viên</option><option value="lecturers">Chỉ giảng viên</option></select></div>
           {!edit && <><div className="form-field"><Label htmlFor={`${id}-source`}>Ghi nguồn</Label><Input id={`${id}-source`} name="source_note" /></div><div className="form-field"><Label htmlFor={`${id}-license`}>Giấy phép</Label><Input id={`${id}-license`} name="license_note" /></div></>}
         </>}
       </fieldset>
+      {progress && <p role="status" className="metadata">{progress}</p>}
+      {failures.length > 0 && <div role="alert" className="form-error"><p>Không tải được {failures.length} tệp; các tệp khác đã tải lên:</p><ul>{failures.map(f => <li key={f}>{f}</li>)}</ul></div>}
       <MaterialError error={mutation.error} />
-      <Button type="submit" disabled={mutation.isPending || (!replace && !title.trim())}>{mutation.isPending ? 'Đang lưu…' : edit ? 'Lưu thay đổi' : 'Tải lên'}</Button>
+      <Button type="submit" disabled={mutation.isPending || (!replace && !batch && !title.trim())}>{mutation.isPending ? 'Đang lưu…' : edit ? 'Lưu thay đổi' : batch ? `Tải lên ${fileCount} tệp` : 'Tải lên'}</Button>
     </form>
   </Dialog>;
 }

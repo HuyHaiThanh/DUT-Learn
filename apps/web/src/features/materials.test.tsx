@@ -180,8 +180,8 @@ it.each([403, 404])('mất quyền (%s) khi tải lại thì ẩn danh sách', a
 });
 
 it.each([
-  ['notes.docx', 10, 'Chỉ nhận tệp PDF, TXT, MD.'],
-  ['big.pdf', 50 * 1024 * 1024 + 1, 'Tệp vượt quá 50 MB.'],
+  ['notes.xlsx', 10, 'notes.xlsx: chỉ nhận PDF, PowerPoint, Word, TXT/MD, notebook hoặc tệp mã nguồn (UTF-8).'],
+  ['big.pdf', 50 * 1024 * 1024 + 1, 'big.pdf: tệp vượt quá 50 MB.'],
 ])('chặn tệp %s trước khi gửi', async (name, size, message) => {
   const { mock } = setup([]);
   fireEvent.click(screen.getByRole('button', { name: 'Tải học liệu' }));
@@ -200,8 +200,51 @@ it('tải phiên bản mới của PDF không nhận tệp văn bản', async ()
   fireEvent.click(await screen.findByRole('button', { name: 'Tải phiên bản mới: Tài liệu published' }));
   fireEvent.change(screen.getByLabelText('Tệp học liệu'), { target: { files: [new File(['x'], 'a.TXT')] } });
   fireEvent.submit(screen.getByRole('form', { name: 'Tải phiên bản mới' }));
-  expect(await screen.findByRole('alert')).toHaveTextContent('Chỉ nhận tệp PDF.');
+  expect(await screen.findByRole('alert')).toHaveTextContent('a.TXT: chỉ nhận PDF, PPTX, PPT, DOCX, DOC, ODP, ODT.');
   expect(mock.mock.calls.some(([, init]) => init?.method === 'POST')).toBe(false);
+});
+
+it('nhận PowerPoint/Word/mã nguồn/notebook và tự điền tiêu đề từ tên tệp', async () => {
+  const { mock } = setup([]);
+  fireEvent.click(screen.getByRole('button', { name: 'Tải học liệu' }));
+  const input = screen.getByLabelText('Tệp học liệu');
+  for (const ext of ['.pptx', '.docx', '.cpp', '.ipynb', '.pdf']) expect(input.getAttribute('accept')).toContain(ext);
+  fireEvent.change(input, { target: { files: [new File(['PK'], 'OOP3_Ke_thua.pptx')] } });
+  expect(screen.getByLabelText('Tiêu đề')).toHaveValue('OOP3 Ke thua');
+  fireEvent.submit(screen.getByRole('form', { name: 'Tải học liệu' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  const form = mock.mock.calls.find(([, init]) => init?.method === 'POST')![1]!.body as FormData;
+  expect(form.get('title')).toBe('OOP3 Ke thua');
+  expect((form.get('file') as File).name).toBe('OOP3_Ke_thua.pptx');
+});
+
+it('chọn nhiều tệp: mỗi tệp một học liệu, báo riêng tệp lỗi và giữ hộp thoại', async () => {
+  const { mock } = setup([], (_path, init) => {
+    const file = (init.body as FormData).get('file') as File;
+    return file.name === 'b.docx' ? response({ error: { code: 'unsupported_file', message: 'Tệp không đúng định dạng Word.' } }, 415) : response({});
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Tải học liệu' }));
+  fireEvent.change(screen.getByLabelText('Bài học'), { target: { value: 'l1' } });
+  fireEvent.change(screen.getByLabelText('Tệp học liệu'), { target: { files: [new File(['%PDF'], 'a.pdf'), new File(['x'], 'b.docx'), new File(['int main(){}'], 'c_main.cpp')] } });
+  expect(screen.queryByLabelText('Tiêu đề')).not.toBeInTheDocument();
+  fireEvent.submit(screen.getByRole('form', { name: 'Tải học liệu' }));
+  expect(await screen.findByText(/Không tải được 1 tệp/)).toBeInTheDocument();
+  expect(screen.getByText('b.docx: Tệp không đúng định dạng Word.')).toBeInTheDocument();
+  expect(screen.getByRole('dialog')).toBeInTheDocument();
+  const posts = mock.mock.calls.filter(([, init]) => init?.method === 'POST').map(([path, init]) => [path, (init!.body as FormData).get('title'), (init!.body as FormData).get('lesson_id'), (init!.body as FormData).getAll('file').length]);
+  expect(posts).toEqual([['/api/classes/c1/materials', 'a', 'l1', 1], ['/api/classes/c1/materials', 'b', 'l1', 1], ['/api/classes/c1/materials', 'c_main.cpp', 'l1', 1]]);
+});
+
+it('chọn nhiều tệp đều thành công thì đóng hộp thoại; tải phiên bản mới chỉ nhận một tệp', async () => {
+  const { mock } = setup([material('published')]);
+  fireEvent.click(await screen.findByRole('button', { name: 'Tải học liệu' }));
+  fireEvent.change(screen.getByLabelText('Tệp học liệu'), { target: { files: [new File(['%PDF'], 'a.pdf'), new File(['# x'], 'b.md')] } });
+  expect(screen.getByRole('button', { name: 'Tải lên 2 tệp' })).toBeInTheDocument();
+  fireEvent.submit(screen.getByRole('form', { name: 'Tải học liệu' }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  expect(mock.mock.calls.filter(([, init]) => init?.method === 'POST')).toHaveLength(2);
+  fireEvent.click(screen.getByRole('button', { name: 'Tải phiên bản mới: Tài liệu published' }));
+  expect(screen.getByLabelText('Tệp học liệu')).not.toHaveAttribute('multiple');
 });
 
 it.each([403, 404])('sau khi mất quyền (%s), lỗi 500 tiếp theo vẫn ẩn danh sách đến khi tải lại thành công', async status => {

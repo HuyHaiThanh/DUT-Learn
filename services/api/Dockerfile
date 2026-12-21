@@ -1,6 +1,13 @@
 FROM python:3.11-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 HF_HOME=/hf-cache
 COPY --from=ghcr.io/astral-sh/uv:0.11.7 /uv /usr/local/bin/uv
+# RV87: headless LibreOffice converts PowerPoint/Word uploads to PDF in the ingest worker.
+# Liberation fonts are metric-compatible with Arial/Times New Roman/Courier New (most
+# lecture slides); DejaVu covers the Vietnamese and math glyphs they lack.
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends libreoffice-impress libreoffice-writer \
+      fonts-liberation fonts-dejavu-core \
+ && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
 COPY docker/torch-cpu.txt ./docker/torch-cpu.txt
