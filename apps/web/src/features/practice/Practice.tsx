@@ -1,3 +1,4 @@
+import { formatDateTime } from '@/lib/datetime';
 import { useEffect, useId, useRef, useState } from 'react';
 import { ConfirmAction } from '@/features/crud';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -276,7 +277,7 @@ function ReportsPanel({ classId }: { classId: string }) {
     {query.isError && <PracticeError error={query.error} />}
     {!query.isPending && !reports.length && <p className="metadata">Không có báo lỗi chưa xử lý.</p>}
     <ul>{reports.map(r => <li key={r.id} className="practice-card">
-      <div className="practice-labels"><StatusPill tone="bad" icon="flag">{REASON_LABEL[r.reason]}</StatusPill><span className="metadata">{r.student_name} · {new Date(r.created_at).toLocaleString('vi-VN')}</span></div>
+      <div className="practice-labels"><StatusPill tone="bad" icon="flag">{REASON_LABEL[r.reason]}</StatusPill><span className="metadata">{r.student_name} · {formatDateTime(r.created_at)}</span></div>
       <div className="practice-preview"><QuestionStem text={r.stem} /></div>
       {r.note && <p>“{r.note}”</p>}
       <p className="metadata">Sửa câu bằng nút “Sửa” trong danh sách bên dưới; câu mới thay câu cũ, các lần làm cũ giữ nguyên.</p>

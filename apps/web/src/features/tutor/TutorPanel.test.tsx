@@ -49,6 +49,26 @@ it('sends quick questions about the open page only, and typed questions without 
   expect(typed).not.toHaveProperty('focus');
 });
 
+it('answers a greeting locally and keeps the quick questions', async () => {
+  const { fetchMock } = setup(); await ready();
+  type('chào bạn'); submit();
+  expect(await screen.findByText(/Chào bạn! Mình trả lời/)).toBeInTheDocument();
+  expect(fetchMock.mock.calls.filter(([path]) => path === '/api/tutor/ask')).toHaveLength(0);
+  expect(screen.getByRole('button', { name: 'Giải thích trang này' })).toBeInTheDocument();
+});
+
+it('offers the open page after a refusal, once, and shows how an unaccented question was read', async () => {
+  const { fetchMock } = setup({ ask: async () => response({ ...answer, status: 'insufficient_evidence', citations: [], understood_as: 'Ngăn xếp là gì' }) }); await ready();
+  type('ngan xep la gi'); submit();
+  expect(await screen.findByText('Đã hiểu là: “Ngăn xếp là gì”')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Hỏi theo trang đang đọc' }));
+  await waitFor(() => expect(fetchMock.mock.calls.filter(([path]) => path === '/api/tutor/ask')).toHaveLength(2));
+  const second = JSON.parse(fetchMock.mock.calls.filter(([path]) => path === '/api/tutor/ask')[1][1]!.body as string) as Record<string, unknown>;
+  expect(second).toMatchObject({ question: 'ngan xep la gi', focus: 'page', page_index: 2 });
+  await waitFor(() => expect(screen.getAllByText('Học liệu chưa đủ căn cứ')).toHaveLength(2));
+  expect(screen.queryByRole('button', { name: 'Hỏi theo trang đang đọc' })).not.toBeInTheDocument();
+});
+
 it('labels saved hints and defaults the local mode to answer', async () => {
   setup({ sessions: [{ id: 's1', material_id: 'm1', created_at: '2026-12-01' }], messages: [{ id: 'a0', role: 'assistant', mode: 'hint', content: 'Gợi ý cũ', status: 'ok', citations: [] }] });
   expect(await screen.findByText('Trợ giảng · Gợi ý')).toBeInTheDocument();

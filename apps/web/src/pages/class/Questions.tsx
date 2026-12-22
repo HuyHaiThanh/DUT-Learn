@@ -1,3 +1,4 @@
+import { formatDateTime } from '@/lib/datetime';
 import { useId, useState } from 'react';
 import { Link, useOutletContext, useParams } from 'react-router-dom';
 import { ApiError } from '@/api/client';
@@ -12,7 +13,6 @@ import { STATUS_LABEL, questionPath, useQuestion, useQuestionMutations, useQuest
 import type { ClassOutletContext } from './ClassLayout';
 
 const FILTERS: [QuestionFilter, string][] = [['all', 'Tất cả'], ['open', 'Chưa trả lời'], ['answered', 'Đã trả lời'], ['mine', 'Của tôi']];
-const when = (iso: string) => new Date(iso).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
 /** Pinned first, then newest. */
 export function sortQuestions(items: QuestionSummary[]) {
@@ -63,7 +63,7 @@ export function Questions() {
           <Link to={questionPath(classroom.id, q.id)} className="question-item" aria-current={q.id === questionId ? 'page' : undefined}>
             <span className="row-title">{q.title}</span>
             <Badges q={q} />
-            <span className="metadata">{q.author_name} · {when(q.created_at)}{q.material_title ? ` · ${q.material_title}${q.page_index != null ? `, tr. ${q.page_index + 1}` : ''}` : ''}{q.reply_count ? ` · ${q.reply_count} trả lời` : ''}{q.votes ? ` · ${q.votes} cũng thắc mắc` : ''}</span>
+            <span className="metadata">{q.author_name} · {formatDateTime(q.created_at)}{q.material_title ? ` · ${q.material_title}${q.page_index != null ? `, tr. ${q.page_index + 1}` : ''}` : ''}{q.reply_count ? ` · ${q.reply_count} trả lời` : ''}{q.votes ? ` · ${q.votes} cũng thắc mắc` : ''}</span>
           </Link></li>)}</ul>}
     </div>
     <div className="questions-detail">{questionId ? <QuestionView key={questionId} id={questionId} classId={classroom.id} /> : <p className="state-panel questions-empty">Chọn một câu hỏi để xem.</p>}</div>
@@ -90,7 +90,7 @@ function Detail({ q }: { q: QuestionDetail }) {
   return <>
     <h3 id="question-title" className="question-title">{q.title}</h3>
     <Badges q={q} />
-    <p className="metadata">{q.author_name}{q.anonymous && q.viewer !== 'student' ? ' (ẩn tên với các bạn khác)' : ''} · {when(q.created_at)}</p>
+    <p className="metadata">{q.author_name}{q.anonymous && q.viewer !== 'student' ? ' (ẩn tên với các bạn khác)' : ''} · {formatDateTime(q.created_at)}</p>
     {q.body && <p className="question-body">{q.body}</p>}
     {(q.quote || q.material_title || q.version_id) && <div className="question-source">
       {q.quote && <blockquote className="note-quote">{q.quote}</blockquote>}
@@ -112,7 +112,7 @@ function Detail({ q }: { q: QuestionDetail }) {
     {failed && <p role="alert" className="form-error">{failed instanceof ApiError ? failed.message : 'Không thực hiện được. Hãy thử lại.'}</p>}
     <h4 className="question-replies-head">{q.replies.length ? `${q.replies.length} trả lời` : 'Chưa có trả lời'}</h4>
     <ol className="question-replies">{q.replies.map(r => <li key={r.id} className={r.by_lecturer ? 'by-lecturer' : undefined}>
-      <p className="metadata"><strong>{r.author_name}</strong>{r.by_lecturer && <span className="question-tag">Giảng viên</span>}{r.is_endorsed && <span className="question-tag question-endorsed"><Icon name="check" />Đã xác nhận</span>} · {when(r.created_at)}</p>
+      <p className="metadata"><strong>{r.author_name}</strong>{r.by_lecturer && <span className="question-tag">Giảng viên</span>}{r.is_endorsed && <span className="question-tag question-endorsed"><Icon name="check" />Đã xác nhận</span>} · {formatDateTime(r.created_at)}</p>
       <p className="question-body">{r.body}</p>
       {lecturer && <button type="button" className="link-button" disabled={actions.endorse.isPending} onClick={() => actions.endorse.mutate(r.id)}>{r.is_endorsed ? 'Bỏ xác nhận' : 'Xác nhận câu trả lời'}</button>}
     </li>)}</ol>

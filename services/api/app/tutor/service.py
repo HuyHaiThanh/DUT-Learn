@@ -24,6 +24,7 @@ from app.rag.scope import versions_still_valid
 from app.rag.threshold import gate_score, gate_threshold, passes_evidence_gate
 from app.tutor.budget import fit_prompt
 from app.tutor.citations import LIMITATION, parse_citations
+from app.tutor.diacritics import restore_diacritics
 from app.tutor.hint_guard import SENTINEL, enforce_hint
 from app.tutor.models import AnswerFeedback, ChatMessage, ChatSession, Citation
 from app.tutor.prompt import PROMPT_VERSION_ANSWER, PROMPT_VERSION_HINT
@@ -152,6 +153,7 @@ def ask(
             material_id=data.material_id,
         )
     user_created = datetime.now(UTC)
+    question = restore_diacritics(data.question, llm)
     retrieved_at = perf_counter()
     try:
         if data.focus == "page" and data.material_id is not None and data.page_index is not None:
@@ -168,7 +170,7 @@ def ask(
                 db,
                 user=user,
                 class_id=data.class_id,
-                query=data.question,
+                query=question,
                 k=settings.top_k,
                 asker_role=asker_role,
                 prefer_material_id=data.material_id,
@@ -197,7 +199,7 @@ def ask(
     threshold = gate_threshold(retrieval, settings)
     if passes_evidence_gate(retrieval, threshold):
         try:
-            retrieval, messages, tokens = fit_prompt(retrieval, data.question, data.mode, settings)
+            retrieval, messages, tokens = fit_prompt(retrieval, question, data.mode, settings)
             # RV8: re-check the gate on the chunks kept after the budget cut, with the
             # same kind of score the gate used.
             used_scores = [
@@ -320,6 +322,7 @@ def ask(
             answer=answer,
             citations=citations,
             limitation=limitation,
+            understood_as=question if question != data.question else None,
             retriever=config_label(retrieval),
             model=model,
             latency_ms=total,

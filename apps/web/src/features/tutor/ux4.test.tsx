@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CodeBlock, fenceLanguage, languageFor } from '@/components/CodeBlock';
 import { HighlightedText } from '@/pages/Reader';
 import { AnswerActions, answerCopy, quickQuestions } from './AnswerActions';
-import { searchTerms } from './TutorPanel';
+import { asksAboutPage, searchTerms, smallTalk } from './TutorPanel';
 import type { Citation, Message } from './api';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -22,6 +22,12 @@ describe('UX4 tutor helpers', () => {
     expect(answerCopy(' Đệ quy là… ', [citation])).toBe('Đệ quy là…\n\nNguồn:\n[1] Giáo trình, tr. 5');
     expect(answerCopy('Không có nguồn', [])).toBe('Không có nguồn');
     expect(searchTerms('Con trỏ hàm là gì?')).toBe('con trỏ hàm');
+  });
+  it('recognises questions about the open page and small talk, and nothing else', () => {
+    for (const q of ['Đoạn code này làm gì?', 'trang này nói gì', 'Giải thích hàm này', 'đoạn mã trên này chạy sao']) expect(asksAboutPage(q)).toBe(true);
+    for (const q of ['Hàm đệ quy là gì?', 'lớp này học gì', 'Trang bìa có gì']) expect(asksAboutPage(q)).toBe(false);
+    for (const q of ['chào bạn', 'Xin chào!', 'hello', 'Em cảm ơn ạ', 'thanks']) expect(smallTalk(q)).not.toBeNull();
+    for (const q of ['Chào bạn, con trỏ là gì?', 'hi vọng là gì', 'Hàm in lời chào viết sao?']) expect(smallTalk(q)).toBeNull();
   });
   it('maps file and fence names to the loaded languages', () => {
     expect(languageFor('.cpp')).toBe('cpp');

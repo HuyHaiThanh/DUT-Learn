@@ -51,7 +51,7 @@ function place(target: string | undefined): { top: number; left: number } | null
   const width = Math.min(360, window.innerWidth - 24);
   const left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12));
   const below = rect.bottom + 12;
-  const top = below + 240 > window.innerHeight ? Math.max(12, rect.top - 252) : below;
+  const top = below + 240 > window.innerHeight ? Math.max(12, rect.top - 268) : below;
   return { top, left };
 }
 
@@ -65,8 +65,11 @@ export function Tour({ role, open, onClose }: { role: TourRole; open: boolean; o
     if (!open) return;
     const element = step.target ? document.querySelector(`[data-tour="${step.target}"]`) : null;
     element?.classList.add('tour-target');
-    setPosition(place(step.target));
-    return () => element?.classList.remove('tour-target');
+    const update = () => setPosition(old => { const next = place(step.target); return old?.top === next?.top && old?.left === next?.left ? old : next; });
+    update();
+    // Content above the block may still be loading and push it down without resizing it.
+    const timer = window.setInterval(update, 200);
+    return () => { window.clearInterval(timer); element?.classList.remove('tour-target'); };
   }, [open, step]);
   const last = index >= steps.length - 1;
   return <DialogPrimitive.Root open={open} onOpenChange={next => { if (!next) onClose(); }}>

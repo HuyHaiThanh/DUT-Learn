@@ -12,10 +12,12 @@ export interface Message {
   mode?: 'answer' | 'hint'; model?: string | null; citations: Citation[]; notice?: string | null; limitation?: string | null;
   /** UX4: my rating of an assistant answer. */
   my_rating?: 'helpful' | 'wrong' | null;
+  /** RV91, this visit only: asked about the open page; the question as the tutor read it. */
+  focus?: 'page'; understood_as?: string | null;
 }
 export interface Answer {
   session_id: string; message_id: string; status: string; answer: string;
-  model: string; citations: Citation[]; limitation: string | null;
+  model: string; citations: Citation[]; limitation: string | null; understood_as?: string | null;
 }
 export interface Context { class_id: string; material_id: string; class_code?: string; course_name?: string; material_title?: string }
 export interface Position extends Context {
