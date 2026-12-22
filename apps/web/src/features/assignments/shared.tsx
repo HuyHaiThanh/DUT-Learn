@@ -13,7 +13,7 @@ import { formatDateTime } from '@/lib/datetime';
 import { StatusPill } from '@/components/StatusPill';
 
 export type FileInfo = { id: string; filename: string; size_bytes: number; content_type: string };
-export type Assignment = { id: string; title: string; instructions: string; criteria: string; due_at: string | null; lesson_id: string | null; status: 'draft' | 'published' | 'closed'; submission_count: number; my_versions: number; my_grade_published: boolean; my_is_late?: boolean; files?: FileInfo[] };
+export type Assignment = { id: string; title: string; instructions: string; criteria: string; due_at: string | null; lesson_id: string | null; status: 'draft' | 'published' | 'closed'; submission_count: number; my_versions: number; my_grade_published: boolean; my_is_late?: boolean; my_last_submitted_at?: string | null; files?: FileInfo[] };
 export type Grade = { revision_id: string; revision_no: number; status: 'draft' | 'published'; grade: number | null; comment: string; criteria_snapshot: string; published_at: string | null };
 export type Version = { id: string; version_id: string; version_no: number; content: string; submitted_at: string; is_late: boolean; files?: FileInfo[]; grade: Pick<Grade, 'revision_id' | 'grade' | 'comment' | 'published_at'> | null };
 export type Student = { student: { id: string; full_name: string; email: string }; versions: Pick<Version, 'id' | 'version_no' | 'submitted_at' | 'is_late'>[]; latest_grade: Grade | null };
@@ -28,12 +28,17 @@ export function deadlineLabel(due: string, now = Date.now()): string {
   const hours = Math.floor((remaining % 86400000) / 3600000);
   return hours ? `Còn ${days} ngày ${hours} giờ` : `Còn ${days} ngày`;
 }
-// What the deadline means for this student: a warning only while there is still something to hand in.
+const URGENT_MS = 3 * 86400000;
+/** Three days or less left (or already past): the only deadlines that get the warning colour. */
+export function isUrgent(due: string | null, now = Date.now()): boolean {
+  return !!due && new Date(due).getTime() - now <= URGENT_MS;
+}
+// What the deadline means for this student: a warning only while there is still something to hand in, and soon.
 export function DeadlinePill({ item }: { item: Pick<Assignment, 'due_at' | 'status' | 'my_versions'> }) {
   if (!item.due_at || item.status === 'closed') return null;
   const overdue = new Date(item.due_at).getTime() < Date.now();
   if (item.my_versions) return <StatusPill tone="neutral" icon="clock">{overdue ? 'Đã hết hạn' : deadlineLabel(item.due_at)}</StatusPill>;
-  return <StatusPill tone={overdue ? 'bad' : 'warn'} icon="clock">{deadlineLabel(item.due_at)}</StatusPill>;
+  return <StatusPill tone={overdue ? 'bad' : isUrgent(item.due_at) ? 'warn' : 'neutral'} icon="clock">{deadlineLabel(item.due_at)}</StatusPill>;
 }
 export function AssignmentStatus({ item }: { item: Assignment }) {
   return <StatusPill tone={item.status === 'published' ? 'ok' : 'neutral'} icon={item.status === 'closed' ? 'lock' : item.status === 'published' ? 'check' : 'clipboard'}>{labels[item.status]}</StatusPill>;
