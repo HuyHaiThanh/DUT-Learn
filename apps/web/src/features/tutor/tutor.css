@@ -83,3 +83,17 @@
   .tutor-panel.has-messages .tutor-caution { margin: 0 0 4px; }
   .tutor-message { padding: 12px 14px; line-height: 1.6; }
 }
+
+/* RV92: Full HD screens. */
+@media (min-width: 1600px) {
+  .tutor-heading h2 { font-size: 20px; }
+  .tutor-heading button, .tutor-scope, .tutor-mode-note { font-size: 14px; }
+  .tutor-modes button { font-size: 15px; }
+  .tutor-messages { padding-inline: 22px; }
+  .tutor-message { font-size: 17px; padding: 18px 20px; }
+  .tutor-citation, .tutor-sources, .tutor-model, .tutor-composer-hint, .tutor-caution { font-size: 14px; }
+  .tutor-sources p { font-size: 17px; }
+  .tutor-quick button, .tutor-next button, .answer-action-row button { font-size: 14px; }
+  .tutor-panel textarea { font-size: 16px; }
+  .tutor-submit button { min-height: 42px; padding-inline: 20px; }
+}

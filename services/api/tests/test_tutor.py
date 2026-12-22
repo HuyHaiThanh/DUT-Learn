@@ -299,6 +299,9 @@ def test_page_focus_uses_only_that_page_and_skips_the_score_gate(tutor, mode):
     data = page_ask(tutor, mode=mode).json()
     assert data["status"] == "ok" and data["retriever"] == "page"
     assert {c["material_id"] for c in data["citations"]} == {str(tutor.materials[0].id)}
+    assert "bằng tiếng Việt" in tutor.fake.messages[-1][0]["content"]
+    stored = tutor.db.get(ChatMessage, UUID(data["message_id"]))
+    assert stored.prompt_version.endswith("+page")
     prompt = tutor.fake.messages[-1][-1]["content"]
     assert prompt.index("Synthetic source 0") < prompt.index("SPANS PAGES")
     assert "NEXT PAGE" not in prompt and "Synthetic source 1" not in prompt

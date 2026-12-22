@@ -142,3 +142,12 @@
   .reader-toolbar form { font-size: 13px; gap: 2px; }
   .reader-tool svg { width: 16px; height: 16px; }
 }
+
+/* RV92: Full HD screens give the tutor a readable column; the page still fits its pane. */
+@media (min-width: 1600px) {
+  .reader-layout.has-assistant { grid-template-columns: minmax(0, 1fr) clamp(520px, 32vw, 640px); gap: 20px; }
+  .reader-title h1 { font-size: 19px; }
+  .reader-title p { font-size: 14px; }
+  .reader-text { font-size: 20px; }
+  .reader-text.reader-code { font-size: 16px; }
+}

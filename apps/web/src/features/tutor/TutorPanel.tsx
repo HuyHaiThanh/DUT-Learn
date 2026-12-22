@@ -215,6 +215,8 @@ export function TutorPanel({ context, pageIndex, readingMode = 'pdf', readingMat
   function newSession() {
     generation.current++; historyRequest.current?.abort(); sourceRequest.current?.abort();
     historyLoading.current = false; setHistory('ready'); setSessionId(null); setMessages([]); setFailure(null); setNotice('Đã bắt đầu cuộc hỏi đáp mới.');
+    // A refused question stays in the box for rewording; a new conversation starts clean, unsent drafts stay.
+    setQuestion(current => messages.some(m => m.role === 'user' && m.content === current) ? '' : current);
   }
   if (unauthorized) return <LoginRedirect />;
   const quick = <div className="tutor-quick" role="group" aria-label="Hỏi nhanh về trang đang đọc">{quickQuestions(context.material_title, String(pageIndex + 1)).map(item => <button key={item.label} type="button" disabled={pending} onClick={() => void send({ question: item.question, mode, page_index: pageIndex, focus: 'page' })}>{item.label}</button>)}</div>;

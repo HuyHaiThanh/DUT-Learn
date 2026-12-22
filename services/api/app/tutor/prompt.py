@@ -31,6 +31,12 @@ HINT = (
     "hoàn chỉnh, rồi vẫn đưa gợi ý."
 )
 
+# RV92: only for focus="page" (not part of the evaluated prompts), where summaries
+# sometimes slipped into English.
+PAGE_RULE = (
+    " Viết toàn bộ câu trả lời bằng tiếng Việt; chỉ giữ tiếng Anh cho từ khóa, tên hàm và mã."
+)
+
 
 def neutralize_delimiters(text: str) -> str:
     """Disable only prompt delimiters, preserving programming syntax verbatim."""
@@ -46,7 +52,9 @@ def clean_attribute(value: str) -> str:
     return value.translate(str.maketrans("", "", '"<>'))
 
 
-def build_prompt(hits: list[Hit], question: str, mode: str) -> list[ChatMessage]:
+def build_prompt(
+    hits: list[Hit], question: str, mode: str, page: bool = False
+) -> list[ChatMessage]:
     sources = [
         f'<nguon so="{n}" tai_lieu="{clean_attribute(hit.material_title)}" '
         f'trang="{clean_attribute(hit.page_label or str(hit.page_index + 1))}">'
@@ -54,7 +62,10 @@ def build_prompt(hits: list[Hit], question: str, mode: str) -> list[ChatMessage]
         for n, hit in enumerate(hits, 1)
     ]
     return [
-        {"role": "system", "content": HINT if mode == "hint" else SYSTEM},
+        {
+            "role": "system",
+            "content": (HINT if mode == "hint" else SYSTEM) + (PAGE_RULE if page else ""),
+        },
         {
             "role": "user",
             "content": "\n".join(

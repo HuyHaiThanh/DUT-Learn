@@ -187,6 +187,8 @@ def ask(
 
     timings = {"retrieve": (perf_counter() - retrieved_at) * 1000, "llm": 0.0, "total": 0.0}
     prompt_version = PROMPT_VERSION_HINT if data.mode == "hint" else PROMPT_VERSION_ANSWER
+    if data.focus == "page":
+        prompt_version += "+page"
     answer = INSUFFICIENT
     status = "insufficient_evidence"
     error: APIError | LLMError | None = None
