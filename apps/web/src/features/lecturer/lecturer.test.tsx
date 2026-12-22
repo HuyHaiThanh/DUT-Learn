@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, expect, it, vi } from 'vitest';
-import { Workbench } from './Workbench';
+import { waitingOf, Workbench } from './Workbench';
 import { Gradebook } from './Gradebook';
 import { RosterImport } from '@/pages/admin/RosterImport';
 
@@ -32,6 +32,13 @@ it('bàn làm việc liệt kê việc cần xử lý kèm đường dẫn và t
   expect(screen.getByText('Học liệu xử lý lỗi · Giáo trình')).toBeInTheDocument();
   expect(screen.getByText('20%')).toBeInTheDocument();
   expect(screen.getByText('Giáo trình: 2 câu')).toBeInTheDocument();
+});
+
+it('số việc đang chờ đếm từng bài, từng câu hỏi chứ không đếm loại việc', () => {
+  const data = { ...bench, materials: [], ungraded: [...bench.ungraded, { assignment_id: 'a2', title: 'Bài 2', count: 7 }] };
+  expect(waitingOf(data)).toEqual({ total: 17, label: '10 bài chưa chấm · 2 câu hỏi chưa trả lời · 1 báo lỗi câu luyện tập · 4 câu AI chờ duyệt' });
+  expect(waitingOf({ ...data, ungraded: [], open_questions: 0, open_reports: 0, ai_drafts: 0 })).toEqual({ total: 0, label: '' });
+  expect(waitingOf(undefined).total).toBe(0);
 });
 
 it('bàn làm việc trống thì báo không có việc tồn đọng', async () => {

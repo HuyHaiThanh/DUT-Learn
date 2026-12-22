@@ -6,7 +6,7 @@ import { Assignments } from '@/pages/class/Assignments';
 import type { ClassOutletContext } from '@/pages/class/ClassLayout';
 import { apiFetch } from '@/api/client';
 import { reconcileAssignmentRole } from './cache';
-import { date, deadlineLabel, localDate, type Assignment, type Grade, type Version } from './shared';
+import { date, deadlineLabel, isUrgent, localDate, type Assignment, type Grade, type Version } from './shared';
 
 const item: Assignment = { id: 'a1', title: 'Con trỏ', instructions: 'Viết chương trình', criteria: 'Đúng kết quả', due_at: null, lesson_id: null, status: 'published', submission_count: 1, my_versions: 0, my_grade_published: false };
 const version: Version = { id: 'v1', version_id: 'v1', version_no: 1, content: 'int main() {\n  return 0;\n}', submitted_at: '2026-11-12T16:59:00Z', is_late: false, grade: null };
@@ -565,4 +565,9 @@ it('the score column says "Chưa chấm" only for a submission waiting for a gra
   const row = async (name: string) => (await screen.findByRole('button', { name })).closest('tr')!;
   expect((await row('Có bài')).cells[3]).toHaveTextContent(/^Chưa chấm$/);
   expect((await row('Không có bài')).cells[3]).toHaveTextContent(/^—Không có bài để chấm$/);
+});
+
+it('chỉ hạn còn từ 3 ngày trở xuống mới coi là gấp', () => {
+  const now = Date.parse('2026-12-22T10:00:00Z'); const at = (days: number) => new Date(now + days * 86400000).toISOString();
+  expect([isUrgent(at(-1), now), isUrgent(at(0.5), now), isUrgent(at(3), now), isUrgent(at(3.1), now), isUrgent(at(13), now), isUrgent(null, now)]).toEqual([true, true, true, false, false, false]);
 });

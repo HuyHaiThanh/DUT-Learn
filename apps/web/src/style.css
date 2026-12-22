@@ -327,6 +327,10 @@ input[aria-invalid="true"] { border: 2px solid var(--danger); }
 .tutor-principles svg { margin-top: 3px; color: var(--brand); }
 .task-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 16px; align-items: center; background: var(--surface); border: 1px solid var(--line); border-radius: var(--r-lg); padding: 20px; text-decoration: none; color: var(--ink); transition: transform .2s, box-shadow .2s; }
 .task-row:hover { color: var(--ink); transform: translateY(-2px); box-shadow: var(--shadow); }
+.result-link .metadata { display: block; }
+.new-dot.waiting-count { margin-left: 0; white-space: normal; border-radius: 10px; }
+.admin-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 12px; margin-top: 16px; }
+.admin-pager button[aria-disabled='true'] { opacity: .5; cursor: not-allowed; }
 .result-link { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 12px; font-size: 14px; }
 .continue-reading { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; border: 0; border-radius: var(--r-xl); padding: 20px; color: var(--ink); box-shadow: var(--shadow); }
 .continue-reading:hover { color: var(--ink); }

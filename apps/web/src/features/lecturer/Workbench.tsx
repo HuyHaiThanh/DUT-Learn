@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { queryOptions, useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { apiFetch } from '@/api/client';
 import { Icon } from '@/components/icons';
@@ -13,8 +13,9 @@ export interface WorkbenchData {
   gaps: { material_id: string | null; title: string; count: number }[];
 }
 
+export const workbenchQuery = (classId: string) => queryOptions({ queryKey: ['workbench', classId], queryFn: () => apiFetch<WorkbenchData>(`/classes/${classId}/workbench`), retry: false });
 export function useWorkbench(classId: string) {
-  return useQuery({ queryKey: ['workbench', classId], queryFn: () => apiFetch<WorkbenchData>(`/classes/${classId}/workbench`), retry: false });
+  return useQuery(workbenchQuery(classId));
 }
 
 interface Task { key: string; text: string; to: string; tone: 'bad' | 'warn' | 'info' }
@@ -27,6 +28,17 @@ export function tasksOf(classId: string, data: WorkbenchData | undefined): Task[
   if (data.ai_drafts) tasks.push({ key: 'a', text: `${data.ai_drafts} câu luyện tập AI đề xuất chờ duyệt`, to: `/lop/${classId}/luyen-tap`, tone: 'info' });
   for (const m of data.materials) tasks.push({ key: `m-${m.material_id}`, text: m.status === 'failed' ? `Học liệu xử lý lỗi · ${m.title}` : `Học liệu sẵn sàng, chưa công bố · ${m.title}`, to: `/lop/${classId}`, tone: m.status === 'failed' ? 'bad' : 'info' });
   return tasks;
+}
+
+/** What is waiting in a class, counted in items (bài, câu hỏi…) rather than in kinds of task. */
+export function waitingOf(data: WorkbenchData | undefined): { total: number; label: string } {
+  if (!data || !Array.isArray(data.ungraded)) return { total: 0, label: '' };
+  const parts: [number, string][] = [
+    [data.ungraded.reduce((sum, u) => sum + u.count, 0), 'bài chưa chấm'], [data.open_questions, 'câu hỏi chưa trả lời'],
+    [data.open_reports, 'báo lỗi câu luyện tập'], [data.ai_drafts, 'câu AI chờ duyệt'], [data.materials.length, 'học liệu cần xem'],
+  ];
+  const waiting = parts.filter(([count]) => count > 0);
+  return { total: waiting.reduce((sum, [count]) => sum + count, 0), label: waiting.map(([count, text]) => `${count} ${text}`).join(' · ') };
 }
 
 const percent = (part: number, whole: number) => whole ? `${Math.round((part / whole) * 100)}%` : '—';
@@ -61,7 +73,7 @@ export function Workbench({ classId }: { classId: string }) {
 /** Compact line for the lecturer home page. */
 export function WorkbenchCount({ classId }: { classId: string }) {
   const query = useWorkbench(classId);
-  const tasks = tasksOf(classId, query.data);
   if (!query.data) return null;
-  return <span className={tasks.length ? 'new-dot' : 'metadata'}>{tasks.length ? `${tasks.length} việc cần xử lý` : 'Không có việc tồn đọng'}</span>;
+  const { total, label } = waitingOf(query.data);
+  return <span className={total ? 'new-dot waiting-count' : 'metadata'}>{total ? label : 'Không có việc tồn đọng'}</span>;
 }

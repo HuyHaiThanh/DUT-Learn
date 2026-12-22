@@ -36,16 +36,24 @@ function fillUser() {
 function writes(mock: ReturnType<typeof setup>['mock'], method: string): [string, RequestInit][] {
   return mock.mock.calls.flatMap(([path, init]) => init?.method === method ? [[path, init] as [string, RequestInit]] : []);
 }
+/** Row actions live in a menu: open it for this user, then choose. */
+async function rowAction(name: string, item: string) {
+  fireEvent.keyDown(await screen.findByRole('button', { name: `Thao tác: ${name}` }), { key: 'Enter' });
+  fireEvent.click(await screen.findByRole('menuitem', { name: item }));
+  await screen.findByRole('dialog');
+}
 afterEach(() => vi.unstubAllGlobals());
 
 it('sửa tên và vai trò người khác, không cho tự khóa hoặc tự hạ vai trò', async () => {
   const { mock } = setup({ write: () => response(duc) });
   await screen.findByText(duc.email);
-  expect(screen.queryByRole('button', { name: `Khóa tài khoản: ${thao.full_name}` })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: `Sửa người dùng: ${thao.full_name}` }));
+  fireEvent.keyDown(screen.getByRole('button', { name: `Thao tác: ${thao.full_name}` }), { key: 'Enter' });
+  expect((await screen.findAllByRole('menuitem')).map(i => i.textContent)).toEqual(['Sửa', 'Đặt lại mật khẩu']);
+  fireEvent.keyDown(screen.getByRole('menu'), { key: 'Escape' });
+  await rowAction(thao.full_name, 'Sửa');
   expect(screen.queryByLabelText('Vai trò hệ thống')).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole('button', { name: 'Hủy' }));
-  fireEvent.click(screen.getByRole('button', { name: `Sửa người dùng: ${duc.full_name}` }));
+  await rowAction(duc.full_name, 'Sửa');
   change('Họ tên', 'Tên mới'); change('Vai trò hệ thống', 'admin');
   fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
@@ -55,7 +63,7 @@ it('sửa tên và vai trò người khác, không cho tự khóa hoặc tự h�
 
 it('chỉ sửa tên thì không gửi lại vai trò hệ thống (giữ thay đổi vai trò của quản trị viên khác)', async () => {
   const { mock } = setup({ users: [thao, { ...duc, system_role: 'admin' }], write: () => response(duc) });
-  fireEvent.click(await screen.findByRole('button', { name: `Sửa người dùng: ${duc.full_name}` }));
+  await rowAction(duc.full_name, 'Sửa');
   change('Họ tên', 'Tên mới');
   fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
   await waitFor(() => expect(writes(mock, 'PATCH')).toHaveLength(1));
@@ -65,7 +73,7 @@ it('chỉ sửa tên thì không gửi lại vai trò hệ thống (giữ thay �
 it('danh sách tải lại trong lúc đang sửa: so vai trò với lúc mở form và gửi kèm vai trò đã thấy', async () => {
   let users = [thao, duc];
   const { mock, client } = setup({ read: path => path === '/api/admin/users' ? response(users) : undefined, write: () => response(duc) });
-  fireEvent.click(await screen.findByRole('button', { name: `Sửa người dùng: ${duc.full_name}` }));
+  await rowAction(duc.full_name, 'Sửa');
   users = [thao, { ...duc, system_role: 'admin' }];
   await act(() => client.invalidateQueries({ queryKey: adminKeys.users }));
   await waitFor(() => expect(mock.mock.calls.filter(([path]) => path === '/api/admin/users')).toHaveLength(2));
@@ -77,7 +85,7 @@ it('danh sách tải lại trong lúc đang sửa: so vai trò với lúc mở f
 
 it.each(['self_lockout', 'last_admin', 'stale_role'])('hiển thị nguyên văn lỗi sửa người dùng %s', async code => {
   setup({ write: () => response({ error: { code, message: `Máy chủ: ${code}` } }, 409) });
-  fireEvent.click(await screen.findByRole('button', { name: `Sửa người dùng: ${duc.full_name}` }));
+  await rowAction(duc.full_name, 'Sửa');
   fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
   expect(await screen.findByRole('alert')).toHaveTextContent(`Máy chủ: ${code}`);
   expect(screen.getByRole('dialog')).toBeInTheDocument();
@@ -85,12 +93,12 @@ it.each(['self_lockout', 'last_admin', 'stale_role'])('hiển thị nguyên văn
 
 it('mở khóa có xác nhận và đặt lại mật khẩu', async () => {
   const { mock } = setup({ write: path => path.endsWith('/password') ? response(null, 204) : response(duc) });
-  fireEvent.click(await screen.findByRole('button', { name: `Mở khóa tài khoản: ${duc.full_name}` }));
+  await rowAction(duc.full_name, 'Mở khóa tài khoản');
   expect(writes(mock, 'PATCH')).toHaveLength(0);
   fireEvent.click(screen.getByRole('button', { name: 'Xác nhận' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   expect(JSON.parse(String(writes(mock, 'PATCH')[0][1].body))).toEqual({ is_active: true });
-  fireEvent.click(screen.getByRole('button', { name: `Đặt lại mật khẩu: ${duc.full_name}` }));
+  await rowAction(duc.full_name, 'Đặt lại mật khẩu');
   expect(screen.getByRole('dialog')).toHaveTextContent('Mọi phiên đăng nhập');
   change('Mật khẩu mới', 'replacement');
   fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
@@ -410,7 +418,7 @@ it.each(['short', '          '])('blocks invalid temporary passwords: %s', async
 
 it.each(['short', '          '])('blocks invalid reset passwords: %s', async password => {
   const { mock } = setup();
-  fireEvent.click(await screen.findByRole('button', { name: `Đặt lại mật khẩu: ${duc.full_name}` }));
+  await rowAction(duc.full_name, 'Đặt lại mật khẩu');
   change('Mật khẩu mới', password);
   expect(screen.getByLabelText('Mật khẩu mới')).toHaveAttribute('minlength', '10');
   expect(screen.getByPlaceholderText('Ít nhất 10 ký tự')).toBeInTheDocument();
@@ -423,4 +431,25 @@ it('email dài trong bảng người dùng xuống dòng trước "@", không ng
   expect(cell).toHaveClass('admin-email');
   const wbr = cell.querySelector('wbr');
   expect(wbr?.nextSibling?.textContent).toBe(thao.email.slice(thao.email.indexOf('@')));
+});
+
+it('danh sách dài chia trang 10 người, tìm kiếm quay về trang đầu; đóng hộp thoại trả focus về nút Thao tác', async () => {
+  const many = Array.from({ length: 23 }, (_, i) => ({ ...thao, id: `p${i}`, full_name: `Sinh viên ${i + 1}`, email: `p${i + 1}@example.test` }));
+  setup({ users: many });
+  const rows = () => within(screen.getByRole('table')).getAllByRole('row').length - 1;
+  expect(await screen.findByText('1–10 trong 23 người dùng')).toBeInTheDocument();
+  expect(rows()).toBe(10);
+  fireEvent.click(screen.getByRole('button', { name: 'Trang trước' }));
+  expect(screen.getByText('1–10 trong 23 người dùng')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', { name: 'Trang sau' })); fireEvent.click(screen.getByRole('button', { name: 'Trang sau' }));
+  expect(screen.getByText('21–23 trong 23 người dùng')).toBeInTheDocument();
+  expect(rows()).toBe(3);
+  await rowAction('Sinh viên 22', 'Sửa');
+  fireEvent.click(screen.getByRole('button', { name: 'Hủy' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Thao tác: Sinh viên 22' })).toHaveFocus());
+  change('Tìm theo tên hoặc email', 'Sinh viên 1');
+  expect(screen.getByText('1–10 trong 11 người dùng')).toBeInTheDocument();
+  change('Tìm theo tên hoặc email', 'p23@');
+  expect(rows()).toBe(1);
+  expect(screen.queryByRole('navigation', { name: 'Phân trang người dùng' })).not.toBeInTheDocument();
 });

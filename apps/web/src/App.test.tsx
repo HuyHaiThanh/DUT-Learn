@@ -77,6 +77,31 @@ it('dashboard uses real assignment flags, hides null continuation and never fetc
   expect(mock.mock.calls.some(([path]) => path.includes('/submissions/me'))).toBe(false);
 });
 
+it('kết quả mới: bốn bài nộp gần nhất kèm tên môn, phần còn lại sau nút Xem tất cả', async () => {
+  const base = mockApi(student, [classSummary]);
+  const graded = Array.from({ length: 6 }, (_, i) => ({ id: `g${i}`, title: `Bài ${i}`, status: 'closed', my_versions: 1, due_at: null, my_grade_published: true, my_last_submitted_at: `2026-12-0${i + 1}T10:00:00Z` }));
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => path === '/api/classes/c1/assignments' ? response(graded) : base(path))); mount();
+  await screen.findByRole('heading', { name: 'Vừa có kết quả' });
+  const titles = () => screen.getAllByRole('link', { name: /Đã có điểm/ }).map(l => l.textContent);
+  expect(titles()).toHaveLength(4);
+  expect(titles()[0]).toBe('Bài 5 — Đã có điểmKỹ thuật lập trình');
+  fireEvent.click(screen.getByRole('button', { name: 'Xem tất cả (6)' }));
+  expect(titles()).toHaveLength(6);
+});
+
+it('giảng viên: lớp nhiều việc đứng đầu, nhãn ghi số bài và số câu hỏi', async () => {
+  const mine = ['c1', 'c2', 'c3'].map(id => ({ ...classSummary, id, code: id.toUpperCase(), role: 'lecturer' as const }));
+  const base = mockApi(lecturer, mine);
+  const counts: Record<string, number> = { c1: 1, c2: 0, c3: 10 };
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => {
+    const id = /classes\/(\w+)\/workbench/.exec(path)?.[1];
+    return id ? response({ ungraded: counts[id] ? [{ assignment_id: 'a', title: 'Bài', count: counts[id] }] : [], open_questions: id === 'c3' ? 1 : 0, open_reports: 0, ai_drafts: 0, materials: [], gaps: [], week: {} }) : base(path);
+  })); mount('/giang-day');
+  expect(await screen.findByText('10 bài chưa chấm · 1 câu hỏi chưa trả lời')).toBeInTheDocument();
+  await waitFor(() => expect(screen.getAllByRole('navigation', { name: /Liên kết nhanh/ }).map(n => n.getAttribute('aria-label'))).toEqual(['Liên kết nhanh C3', 'Liên kết nhanh C1', 'Liên kết nhanh C2']));
+  expect(screen.getByText('Không có việc tồn đọng')).toBeInTheDocument();
+});
+
 it('dashboard shows the empty task message and hides results without published grades', async () => {
   vi.stubGlobal('fetch', mockApi(student, [classSummary])); mount();
   expect(await screen.findByText('Không có bài tập nào đang chờ nộp.')).toBeInTheDocument();
