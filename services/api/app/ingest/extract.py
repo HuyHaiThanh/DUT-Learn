@@ -325,6 +325,10 @@ def _mark_pdf_code(pages: list[Page]) -> None:
         in_code = line.is_code
 
 
+class UnreadableMaterial(ValueError):
+    """A known reason a file cannot be used; the text is fixed and safe to show the lecturer."""
+
+
 def extract_pdf(data: bytes, *, gap_ratio: float | None = None) -> Document:
     if not data.startswith(b"%PDF"):
         raise ValueError("Tệp PDF không hợp lệ.")
@@ -334,7 +338,9 @@ def extract_pdf(data: bytes, *, gap_ratio: float | None = None) -> Document:
     warnings: list[int] = []
     with pymupdf.open(stream=data, filetype="pdf") as pdf:  # type: ignore[no-untyped-call]
         if pdf.needs_pass:
-            raise ValueError("Không hỗ trợ PDF được bảo vệ bằng mật khẩu.")
+            raise UnreadableMaterial(
+                "PDF được đặt mật khẩu. Hãy bỏ mật khẩu (hoặc in lại thành PDF) rồi tải lên."
+            )
         for index, page in enumerate(pdf):
             # Disable MuPDF's synthetic spaces: measure gaps ourselves, retaining real spaces.
             raw = page.get_text(

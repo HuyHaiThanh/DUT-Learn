@@ -397,3 +397,29 @@ def test_lifespan_starts_stops_and_can_disable_worker(monkeypatch):
     with TestClient(app):
         pass
     factory.assert_not_called()
+
+
+@pytest.mark.parametrize(("locked", "expected"), [(False, "lớp chữ"), (True, "mật khẩu")])
+def test_scanned_or_locked_pdf_says_why(job, material_db, monkeypatch, locked, expected):
+    import pymupdf
+
+    worker, version_id = job
+    pdf = pymupdf.open()
+    pdf.new_page()
+    options = (
+        {"encryption": pymupdf.PDF_ENCRYPT_AES_256, "user_pw": "x", "owner_pw": "y"}
+        if locked
+        else {}
+    )
+    data = pdf.tobytes(**options)
+    version = material_db.get(MaterialVersion, version_id)
+    key = f"{version_id}.pdf"
+    worker.storage.put(key, data)
+    version.storage_key = key
+    version.checksum_sha256 = hashlib.sha256(data).hexdigest()
+    material_db.commit()
+    assert not worker.process(version_id)
+    material_db.expire_all()
+    version = material_db.get(MaterialVersion, version_id)
+    assert version.status == "failed"
+    assert expected in version.error

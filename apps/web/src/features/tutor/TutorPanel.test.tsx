@@ -94,7 +94,7 @@ it('keeps the composer accessible, on two initial rows, and grows only up to six
   expect(input).toHaveAttribute('rows', '2');
   expect(document.querySelector(`label[for="${input.id}"]`)).toHaveClass('sr-only');
   expect(screen.getByText('0/2000')).toHaveTextContent('0/2000');
-  expect(screen.getByRole('button', { name: 'Hỏi' }).parentElement).toHaveTextContent('0/2000 · Mỗi câu được trả lời độc lập · Ctrl+Enter để gửi');
+  expect(screen.getByRole('button', { name: 'Hỏi' }).parentElement).toHaveTextContent('0/2000 · Enter để gửi, Shift+Enter để xuống dòng · Mỗi câu được trả lời độc lập');
   input.style.lineHeight = '20px'; input.style.padding = '0px'; input.style.borderWidth = '0px';
   let height = 80;
   Object.defineProperty(input, 'scrollHeight', { configurable: true, get: () => height });
@@ -132,18 +132,21 @@ it.each([100, 700])('scrolls to the question/waiting card, then to the top of a 
   expect(screen.getByLabelText('Câu hỏi cho trợ giảng')).toHaveValue('');
 });
 
-it('nút và Ctrl+Enter gửi đúng dữ liệu, Enter xuống dòng, giữ session và mode', async () => {
+it('nút và Enter gửi đúng dữ liệu, Shift+Enter xuống dòng, giữ session và mode', async () => {
   const { fetchMock } = setup(); await ready(); type();
-  fireEvent.keyDown(screen.getByLabelText('Câu hỏi cho trợ giảng'), { key: 'Enter' });
+  fireEvent.keyDown(screen.getByLabelText('Câu hỏi cho trợ giảng'), { key: 'Enter', shiftKey: true });
+  // Composing a word with an input method: Enter only confirms the word.
+  fireEvent.keyDown(screen.getByLabelText('Câu hỏi cho trợ giảng'), { key: 'Enter', isComposing: true });
   expect(fetchMock.mock.calls.filter(([path]) => path === '/api/tutor/ask')).toHaveLength(0);
   submit();
+  expect(screen.getByLabelText('Câu hỏi cho trợ giảng')).toHaveValue('');
   await screen.findByText('Trợ giảng đã trả lời.');
   let requests = fetchMock.mock.calls.filter(([path]) => path === '/api/tutor/ask');
   expect(JSON.parse(requests[0][1]!.body as string)).toEqual({ class_id: 'c1', material_id: 'm1', page_index: 2, question: 'Giải thích vòng lặp?', mode: 'answer', session_id: null });
   expect(new Headers(requests[0][1]!.headers).get('X-DUT-CSRF')).toBe('1');
   type('Hướng dẫn vòng lặp');
   fireEvent.click(screen.getByRole('button', { name: 'Dẫn dắt từng bước' }));
-  fireEvent.keyDown(screen.getByLabelText('Câu hỏi cho trợ giảng'), { key: 'Enter', ctrlKey: true });
+  fireEvent.keyDown(screen.getByLabelText('Câu hỏi cho trợ giảng'), { key: 'Enter' });
   await waitFor(() => expect(fetchMock.mock.calls.filter(([path]) => path === '/api/tutor/ask')).toHaveLength(2));
   requests = fetchMock.mock.calls.filter(([path]) => path === '/api/tutor/ask');
   expect(JSON.parse(requests[1][1]!.body as string)).toMatchObject({ mode: 'hint', session_id: 's1' });
@@ -194,6 +197,8 @@ it('thiếu căn cứ là thông báo trung tính, limitation hiển thị và f
   // The server text already says what to do next; the panel does not repeat it (RV57).
   expect(screen.getByText('Chưa đủ căn cứ.').closest('.tutor-neutral')?.querySelectorAll('p')).toHaveLength(0);
   expect(screen.getByLabelText('Câu hỏi cho trợ giảng')).toHaveFocus();
+  // Refused is still an answer: the question stays in the thread, the box is free for the next one.
+  expect(screen.getByLabelText('Câu hỏi cho trợ giảng')).toHaveValue('');
 });
 
 it.each([
@@ -235,12 +240,10 @@ it('lịch sử chọn session mới nhất đúng material, source_withdrawn �
   expect(JSON.parse(call[1]!.body as string).session_id).toBeNull();
 });
 
-it('cuộc hỏi đáp mới xóa câu vừa bị từ chối nhưng giữ bản nháp chưa gửi', async () => {
+it('ô hỏi trống sau câu bị từ chối và cuộc hỏi đáp mới giữ bản nháp chưa gửi', async () => {
   setup({ ask: async () => response({ ...answer, status: 'insufficient_evidence', answer: 'Chưa đủ căn cứ.', citations: [] }) }); await ready(); type(); submit();
   await screen.findByText('Chưa đủ căn cứ.');
   const box = screen.getByLabelText('Câu hỏi cho trợ giảng');
-  expect(box).not.toHaveValue('');
-  fireEvent.click(screen.getByRole('button', { name: 'Cuộc hỏi đáp mới' }));
   expect(box).toHaveValue('');
   fireEvent.change(box, { target: { value: 'Bản nháp chưa gửi' } });
   fireEvent.click(screen.getByRole('button', { name: 'Cuộc hỏi đáp mới' }));
@@ -448,5 +451,7 @@ it('UX4: nút hỏi nhanh gửi câu mẫu theo trang đang đọc, rồi hiện
   const ask = fetchMock.mock.calls.find(([path]) => path === '/api/tutor/ask');
   expect(JSON.parse(String(ask?.[1]?.body))).toMatchObject({ question: 'Trang 3 nói về những ý chính nào?', page_index: 2, mode: 'answer', material_id: 'm1' });
   expect(screen.getByRole('group', { name: 'Thao tác với câu trả lời' })).toBeInTheDocument();
-  expect(screen.queryByRole('group', { name: 'Hỏi nhanh về trang đang đọc' })).not.toBeInTheDocument();
+  // The quick questions stay within reach for the whole conversation.
+  expect(within(screen.getByRole('group', { name: 'Hỏi nhanh về trang đang đọc' })).getAllByRole('button')).toHaveLength(3);
+  expect(screen.getAllByRole('group', { name: 'Hỏi nhanh về trang đang đọc' })).toHaveLength(1);
 });

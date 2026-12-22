@@ -164,3 +164,33 @@ it('a PDF access error wins over a later transient page-text error', async () =>
   expect(screen.getByText(/Không mở được học liệu này/)).toBeInTheDocument();
   expect(screen.queryByText('Không thể tải học liệu. Vui lòng thử lại.')).not.toBeInTheDocument();
 });
+
+it('lăn chuột quá cuối trang thì sang trang sau, quá đầu trang thì về trang trước', async () => {
+  vi.stubGlobal('innerWidth', 1280);
+  vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+  let now = 1_000_000; vi.spyOn(Date, 'now').mockImplementation(() => now);
+  vi.stubGlobal('fetch', vi.fn(async (path: string) => {
+    if (path === '/api/auth/me') return new Response(JSON.stringify({ id: 'u1', system_role: 'user', classes: [] }));
+    if (path === '/api/classes') return new Response('[]');
+    if (path.endsWith('/file')) return new Response(new Uint8Array([1, 2]));
+    return new Response(JSON.stringify({ page_index: 0, page_label: '1', text: 'Nội dung', chunks: [] }), { headers: { 'X-Page-Count': '3', 'X-Material-Kind': 'pdf' } });
+  }));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(<QueryClientProvider client={client}><MemoryRouter initialEntries={['/doc/v1']}><Routes><Route path="/doc/:versionId" element={<Reader />} /></Routes></MemoryRouter></QueryClientProvider>);
+  await screen.findByRole('img', { name: 'Trang PDF 1' });
+  const pane = document.querySelector<HTMLElement>('.reader-document')!;
+  Object.defineProperties(pane, { scrollHeight: { configurable: true, value: 1000 }, clientHeight: { configurable: true, value: 600 } });
+  const shown = (n: number) => expect(screen.getByRole('img', { name: `Trang PDF ${n}` })).toBeInTheDocument();
+  fireEvent.wheel(pane, { deltaY: 100 }); shown(1); // Still inside the page: plain scrolling.
+  pane.scrollTop = 400;
+  fireEvent.wheel(pane, { deltaY: 100, ctrlKey: true }); shown(1); // Browser zoom.
+  fireEvent.wheel(pane, { deltaY: 100 }); shown(2);
+  expect(pane.scrollTop).toBe(0);
+  pane.scrollTop = 400;
+  fireEvent.wheel(pane, { deltaY: 100 }); shown(2); // The same flick does not skip a page.
+  now += 500; fireEvent.wheel(pane, { deltaY: 100 }); shown(3);
+  now += 500; pane.scrollTop = 400; fireEvent.wheel(pane, { deltaY: 100 }); shown(3); // Last page.
+  now += 500; pane.scrollTop = 0; fireEvent.wheel(pane, { deltaY: -100 }); shown(2);
+  expect(pane.scrollTop).toBe(1000); // Scrolled back up: continue from the bottom.
+  vi.restoreAllMocks();
+});

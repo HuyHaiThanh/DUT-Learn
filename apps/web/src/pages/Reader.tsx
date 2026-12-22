@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type WheelEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ApiError, apiFetch, noteRefusal } from '@/api/client';
@@ -136,16 +136,19 @@ function PdfPage({ versionId, page, zoom, onError }: { versionId: string; page: 
 }
 
 /** Keep reading and conversation in independent, keyboard accessible panes. */
-export function ReaderLayout({ children, assistant, tab, setTab }: { children: ReactNode; assistant?: ReactNode; tab: 'document' | 'assistant'; setTab: (tab: 'document' | 'assistant') => void }) {
+export function ReaderLayout({ children, assistant, tab, setTab, onWheel }: { onWheel?: (e: WheelEvent<HTMLDivElement>) => void; children: ReactNode; assistant?: ReactNode; tab: 'document' | 'assistant'; setTab: (tab: 'document' | 'assistant') => void }) {
   function select(next: 'document' | 'assistant') { setTab(next); document.getElementById(`reader-tab-${next}`)?.focus(); }
   return <div className={`reader-layout${assistant ? ' has-assistant' : ''}`}>
     {assistant && <div className="reader-mobile-tabs" role="tablist" aria-label="Chế độ xem" onKeyDown={e => { if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); select(tab === 'document' ? 'assistant' : 'document'); } }}>
       {(['document', 'assistant'] as const).map(value => <button key={value} id={`reader-tab-${value}`} role="tab" aria-controls={`reader-pane-${value}`} tabIndex={tab === value ? 0 : -1} aria-selected={tab === value} onClick={() => setTab(value)}>{value === 'document' ? 'Học liệu' : 'Trợ giảng'}</button>)}
     </div>}
-    <div id="reader-pane-document" role={assistant ? 'tabpanel' : 'region'} aria-labelledby={assistant ? 'reader-tab-document' : undefined} aria-label={assistant ? undefined : 'Nội dung học liệu'} tabIndex={0} className="reader-document" data-mobile-hidden={tab !== 'document'}>{children}</div>
+    <div id="reader-pane-document" role={assistant ? 'tabpanel' : 'region'} aria-labelledby={assistant ? 'reader-tab-document' : undefined} aria-label={assistant ? undefined : 'Nội dung học liệu'} tabIndex={0} className="reader-document" onWheel={onWheel} data-mobile-hidden={tab !== 'document'}>{children}</div>
     {assistant && <section id="reader-pane-assistant" role="tabpanel" aria-labelledby="reader-tab-assistant" className="reader-assistant" data-mobile-hidden={tab !== 'assistant'}>{assistant}</section>}
   </div>;
 }
+
+/** After a turn, ignore the wheel briefly so one flick does not skip pages. */
+const WHEEL_PAUSE = 400;
 
 type SourceState = { tutorPageIndex?: number; tutorVersionId?: string; ordinal?: number; returnTo: string; returnMode: 'pdf' | 'text'; returnMaterialId?: string };
 const REPLACED = 'Giáo trình bạn đang đọc vừa có bản mới. Đã mở bản hiện hành từ trang 1; số trang có thể khác bản cũ.';
@@ -224,6 +227,38 @@ export function Reader() {
     return () => window.removeEventListener('keydown', keydown);
   }, [count, page, params, setParams, error, location.state]);
   const highlight = params.get('hl');
+  // Scrolling past the end of a page turns it, as in a slide or PDF viewer.
+  const wheel = useRef({ sum: 0, last: 0, turned: 0 });
+  const enterAtBottom = useRef(false);
+  function turnByWheel(e: WheelEvent<HTMLDivElement>) {
+    if (narrow || error || e.ctrlKey || e.shiftKey || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+    const pane = e.currentTarget;
+    const down = e.deltaY > 0;
+    const atEdge = down ? pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 2 : pane.scrollTop <= 1;
+    const state = wheel.current;
+    const now = Date.now();
+    if (!atEdge || now - state.turned < WHEEL_PAUSE) { state.sum = 0; return; }
+    if (now - state.last > 300 || (state.sum > 0) !== down) state.sum = 0;
+    state.last = now;
+    state.sum += e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;
+    if (Math.abs(state.sum) < 60) return;
+    state.sum = 0;
+    const next = page + (down ? 1 : -1);
+    if (next < 1 || next > count) return;
+    state.turned = now;
+    enterAtBottom.current = !down;
+    navigate(next);
+  }
+  // A new page starts at its top, or at its bottom when the student scrolled back up to it.
+  const shownPage = useRef(`${versionId}:${page}`);
+  useEffect(() => {
+    const pane = docRoot.current?.closest('.reader-document');
+    if (!pane || highlight) return;
+    const place = `${versionId}:${page}`;
+    if (enterAtBottom.current) { pane.scrollTop = pane.scrollHeight; if (query.data) enterAtBottom.current = false; }
+    else if (shownPage.current !== place) pane.scrollTop = 0;
+    shownPage.current = place;
+  }, [versionId, page, highlight, query.data]);
   useEffect(() => {
     if (highlight) { setMode('text'); setTab('document'); }
     else {
@@ -293,7 +328,7 @@ export function Reader() {
     {count > 0 && <div className="reader-progress" role="progressbar" aria-label="Tiến độ đọc" aria-valuemin={1} aria-valuemax={count} aria-valuenow={page} aria-valuetext={`Trang ${page}/${count}`}><span style={{ width: `${Math.min(100, page / count * 100)}%` }} /></div>}
     {data && context.isError && <p role="alert" className="reader-notice">Không tải được ngữ cảnh trợ giảng. <Button variant="outline" onClick={() => void context.refetch()}>Thử lại trợ giảng</Button></p>}
     {positionError != null && !isUnauthorized(positionError) && <p role="status" className="reader-notice">Chưa lưu được vị trí đọc gần nhất.</p>}
-    <ReaderLayout tab={tab} setTab={setTab} assistant={tutorContext.data && !errorBlocks(tutorContext) ? <SidePanel tutor={<TutorPanel key={tutorContext.data.material_id} context={tutorContext.data} pageIndex={tutorPageIndex} readingMode={viewMode} readingMaterialId={context.data?.material_id} userId={me?.id} versionId={tutorVersionId} canAskLecturer={isStudent} />} notes={context.data?.material_id ? <NotesPanel materialId={context.data.material_id} /> : null} /> : undefined}><div ref={docRoot} className="reader-doc-root">
+    <ReaderLayout tab={tab} setTab={setTab} onWheel={turnByWheel} assistant={tutorContext.data && !errorBlocks(tutorContext) ? <SidePanel tutor={<TutorPanel key={tutorContext.data.material_id} context={tutorContext.data} pageIndex={tutorPageIndex} readingMode={viewMode} readingMaterialId={context.data?.material_id} userId={me?.id} versionId={tutorVersionId} canAskLecturer={isStudent} />} notes={context.data?.material_id ? <NotesPanel materialId={context.data.material_id} /> : null} /> : undefined}><div ref={docRoot} className="reader-doc-root">
       {(highlight || source) && <div ref={sourceBar} tabIndex={-1} className="reader-source-bar" role="region" aria-label="Đang xem nguồn"><strong><Icon name="book" />Đang xem nguồn{source?.ordinal ? ` ${source.ordinal}` : ''} · trang {page}</strong><div><button onClick={() => void returnToReading()}><Icon name="history" />Về chỗ đang đọc</button><button className="source-answer-back" onClick={() => { setTab('assistant'); requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.tutor-panel textarea')?.focus({ preventScroll: true })); }}>Về câu trả lời</button><button aria-label="Đóng nguồn" onClick={closeSource}><Icon name="close" /></button></div></div>}
       {notice && !source && <p role="status" className="reader-notice"><Icon name="alert" />{notice}</p>}
       {error && <div className="state-panel"><p role="alert">Không thể tải học liệu. Vui lòng thử lại.</p><Button onClick={() => { setPdfError(null); void query.refetch(); }}>Thử lại</Button></div>}
