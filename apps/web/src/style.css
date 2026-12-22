@@ -633,4 +633,8 @@ kbd { font-family: var(--font-sans); font-size: 12px; padding: 1px 6px; border: 
   .section-title { font-size: 24px; }
   .row-title { font-size: 18px; }
   .metadata { font-size: 15px; }
+  /* RV93: students in many classes should not scroll past one long column. */
+  .class-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .class-card:only-child { grid-column: 1 / -1; }
+  .class-enter { white-space: nowrap; }
 }

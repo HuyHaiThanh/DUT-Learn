@@ -304,3 +304,11 @@ def test_long_line_after_split_drops_declaration_instead_of_failing(embedder):
     holder = next(c for c in chunks if long_line in c.text.splitlines())
     assert holder.text.splitlines()[0] == long_line
     assert "\n".join(c.text for c in chunks).count(long_line) == 1
+
+
+def test_nul_characters_are_dropped_before_offsets():
+    # RV93: PostgreSQL rejects NUL in text, so one such glyph failed the whole upload.
+    page = Page(0, "1", [Line("a\x00b"), Line("\x00"), Line("cd")])
+    assert page.text == "ab\n\ncd"
+    assert [(line.start, line.end) for line in page.lines] == [(0, 2), (3, 3), (4, 6)]
+    assert "\x00" not in extract_text("mã\x00 nguồn".encode()).pages[0].text

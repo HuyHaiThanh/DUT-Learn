@@ -35,7 +35,8 @@ class Page:
     def __post_init__(self) -> None:
         offset = 0
         for line in self.lines:
-            line.text = unicodedata.normalize("NFC", line.text)
+            # RV93: some PDFs map a glyph to NUL, which PostgreSQL text cannot store.
+            line.text = unicodedata.normalize("NFC", line.text.replace("\x00", ""))
             line.start = offset
             line.end = offset + len(line.text)
             offset = line.end + 1
@@ -71,7 +72,7 @@ _HEADING_NUMBER = re.compile(
 
 
 def _outline_title(value: str) -> str:
-    title = unicodedata.normalize("NFC", " ".join(value.split()))
+    title = unicodedata.normalize("NFC", " ".join(value.replace("\x00", "").split()))
     return _HEADING_NUMBER.sub(r"\1 ", title)[:200]
 
 
