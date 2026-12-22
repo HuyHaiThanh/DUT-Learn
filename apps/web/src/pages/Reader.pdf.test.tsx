@@ -94,7 +94,7 @@ it('giữ PDF qua hai lần chuyển trang, zoom, resize; đổi version và unm
 
 function Path() { const location = useLocation(); return <output data-testid="path">{location.pathname + location.search}</output>; }
 
-it.each(['PDF', 'Văn bản'])('citation switches to text, focuses and scrolls the source, then restores %s and the prior page', async previousMode => {
+it.each(['PDF', 'Văn bản'])('citation opens the PDF page, offers the highlighted passage, then restores %s and the prior page', async previousMode => {
   vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
   const scrollIntoView = vi.fn();
   const originalScroll = Element.prototype.scrollIntoView;
@@ -120,15 +120,18 @@ it.each(['PDF', 'Văn bản'])('citation switches to text, focuses and scrolls t
     fireEvent.click(screen.getByRole('tab', { name: 'Trợ giảng' }));
     fireEvent.click(chip);
     await waitFor(() => expect(screen.getByTestId('path')).toHaveTextContent('/doc/v1?page=3&hl=0-5'));
-    // The switch to text mode runs in an effect after the URL changes.
+    // The switch to the PDF page runs in an effect after the URL changes.
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'Văn bản' })).toHaveAttribute('aria-pressed', 'true');
+      expect(screen.getByRole('button', { name: 'PDF' })).toHaveAttribute('aria-pressed', 'true');
       expect(screen.getByRole('tab', { name: 'Học liệu' })).toHaveAttribute('aria-selected', 'true');
       expect(screen.getByRole('region', { name: 'Đang xem nguồn' })).toHaveTextContent('Đang xem nguồn 1 · trang 3');
     });
     await waitFor(() => expect(screen.getByRole('region', { name: 'Đang xem nguồn' })).toHaveFocus());
+    expect(await screen.findByRole('img', { name: 'Trang PDF 3' })).toBeInTheDocument();
+    expect(document.querySelector('mark')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Xem đoạn được trích' }));
     expect(document.querySelector('mark')).toHaveTextContent('Nguồn');
-    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center', behavior: 'auto' });
+    await waitFor(() => expect(scrollIntoView).toHaveBeenCalledWith({ block: 'center', behavior: 'auto' }));
     expect(screen.queryByRole('button', { name: 'Phóng to' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Về câu trả lời' }));
     expect(screen.getByRole('tab', { name: 'Trợ giảng' })).toHaveAttribute('aria-selected', 'true');
