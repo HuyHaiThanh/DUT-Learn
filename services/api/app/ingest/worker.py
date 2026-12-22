@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.db import SessionLocal
 from app.ingest.chunk import chunk_document
 from app.ingest.context import context_passage, join_path, section_paths
+from app.ingest.extract import UnreadableMaterial
 from app.ingest.formats import OFFICE, OfficeConversionError, convert_office, extract_document
 from app.ingest.quality import quality_report
 from app.ingest.queue import wakeup
@@ -22,6 +23,11 @@ from app.materials.storage import LocalStorage, Storage
 from app.rag.embedder import E5Embedder, Embedder
 
 logger = logging.getLogger(__name__)
+
+NO_TEXT = (
+    "Tệp không có lớp chữ (thường là bản scan hoặc ảnh chụp). Hãy dùng bản PDF/Word/PowerPoint "
+    "gốc có thể bôi đen được chữ."
+)
 INTERRUPTED = "Xử lý quá 30 phút hoặc bị gián đoạn, hãy xử lý lại."
 
 
@@ -134,7 +140,7 @@ class IngestWorker:
             document = extract_document(data, extension)
             drafts = chunk_document(document, self.embedder)
             if not drafts:
-                raise ValueError("Tệp không có văn bản để xử lý.")
+                raise UnreadableMaterial(NO_TEXT)
             paths = section_paths(document, drafts)
             vectors = embed_all(self.embedder, [draft.text for draft in drafts])
             # RG1: a second, retrieval-only embedding with the outline header.
@@ -200,6 +206,7 @@ class IngestWorker:
             if converted_key is not None:
                 self._discard(converted_key)
             # Never persist exception strings: parsers/providers may include source content.
+            # UnreadableMaterial is ours and carries only fixed sentences.
             with self.session_factory() as db, db.begin():
                 changed = db.scalar(
                     update(MaterialVersion)
@@ -214,6 +221,8 @@ class IngestWorker:
                             "Không chuyển được tệp PowerPoint/Word sang PDF. Hãy lưu tệp "
                             "thành PDF rồi tải lên."
                             if isinstance(error, OfficeConversionError)
+                            else str(error)
+                            if isinstance(error, UnreadableMaterial)
                             else "Không thể xử lý học liệu, hãy kiểm tra tệp và thử lại."
                         ),
                     )

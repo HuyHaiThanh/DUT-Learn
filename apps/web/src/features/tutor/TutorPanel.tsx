@@ -106,7 +106,7 @@ export function TutorPanel({ context, pageIndex, readingMode = 'pdf', readingMat
         const bottom = parseFloat(style.paddingBottom) || 0;
         space.style.height = `${Math.max(0, list.clientHeight - top - bottom - answer.getBoundingClientRect().height)}px`;
         list.scrollTop += answer.getBoundingClientRect().top - list.getBoundingClientRect().top - top;
-      } else list.scrollTop = list.scrollHeight;
+      } else if (messages.length) list.scrollTop = list.scrollHeight;
     }
     scroll();
     if (typeof ResizeObserver === 'undefined') return;
@@ -174,6 +174,9 @@ export function TutorPanel({ context, pageIndex, readingMode = 'pdf', readingMat
     if (!payload.focus && asksAboutPage(payload.question)) payload = { ...payload, focus: 'page' };
     const controller = new AbortController();
     request.current = controller;
+    // Like any chat box: the text leaves the box when sent, and comes back only if sending failed.
+    setQuestion(current => current === payload.question ? '' : current);
+    const giveBack = () => { if (!retry && !payload.focus) setQuestion(current => current || payload.question); };
     setPending(true); setSeconds(0); setFailure(null); setNotice('');
     if (!retry) setMessages(rows => [...rows, { id: crypto.randomUUID(), role: 'user', mode: payload.mode, content: payload.question, status: 'ok', citations: [], focus: payload.focus }]);
     try {
@@ -181,10 +184,10 @@ export function TutorPanel({ context, pageIndex, readingMode = 'pdf', readingMat
       if (controller.signal.aborted) return;
       setSessionId(result.session_id);
       setMessages(rows => [...rows, { id: result.message_id, role: 'assistant', mode: payload.mode, content: result.answer, status: result.status, citations: result.citations, limitation: result.limitation, model: result.model, understood_as: result.understood_as }]);
-      if (result.status === 'ok') setQuestion(current => current === payload.question ? '' : current);
       setNotice('Trợ giảng đã trả lời.');
     } catch (error) {
       if (!controller.signal.aborted) {
+        giveBack();
         setUnauthorized(isUnauthorized(error)); setFailure({ text: errorText(error), request: payload });
         if (error instanceof ApiError && [404, 409].includes(error.status)) refreshWithdrawn();
       }
@@ -241,16 +244,16 @@ export function TutorPanel({ context, pageIndex, readingMode = 'pdf', readingMat
           {message.role === 'assistant' && ['ok', 'insufficient_evidence'].includes(message.status) && !message.id.startsWith('local-') && <AnswerActions message={message} cited={cited} versionId={versionId} pageIndex={pageIndex} question={canAskLecturer && messages[index - 1]?.role === 'user' ? messages[index - 1].content ?? '' : undefined} />}
         </>}
       </article>; })}
-      {!pending && messages.at(-1)?.id.startsWith('local-') && messages.at(-1)?.role === 'assistant' && quick}
-      {pending && <div className="tutor-waiting"><span className="spinner" aria-hidden="true" /><strong>Đang tìm trong học liệu và soạn câu trả lời…</strong><p className="tutor-step">{seconds < 4 ? 'Bước 1/2: đang tìm đoạn liên quan trong học liệu' : 'Bước 2/2: đang soạn câu trả lời'}</p><p>Đã chờ {seconds} giây</p><Button variant="outline" onClick={() => { request.current?.abort(); request.current = null; setPending(false); setNotice('Đã hủy chờ kết quả.'); }}>Hủy chờ</Button></div>}
+      {pending && <div className="tutor-waiting"><span className="spinner" aria-hidden="true" /><strong>Đang tìm trong học liệu và soạn câu trả lời…</strong><p className="tutor-step">{seconds < 4 ? 'Bước 1/2: đang tìm đoạn liên quan trong học liệu' : 'Bước 2/2: đang soạn câu trả lời'}</p><p>Đã chờ {seconds} giây</p><Button variant="outline" onClick={() => { request.current?.abort(); request.current = null; setPending(false); setQuestion(current => current || (messages.at(-1)?.role === 'user' && !messages.at(-1)?.focus ? messages.at(-1)?.content ?? '' : '')); setNotice('Đã hủy chờ kết quả.'); }}>Hủy chờ</Button></div>}
       <div ref={scrollSpace} className="tutor-scroll-space" aria-hidden="true" />
     </div>
     <div className={pending || notice === 'Trợ giảng đã trả lời.' ? 'sr-only' : 'tutor-status'} aria-live="polite" aria-atomic="true">{pending ? 'Đang tìm trong học liệu và soạn câu trả lời…' : notice}</div>
     {failure && <div role="alert" className="tutor-error"><strong><Icon name="alert" />Chưa thể trả lời</strong><p>{failure.text}</p><p>Giữ câu hỏi này và thử gửi lại.</p><Button variant="outline" disabled={pending} onClick={() => void send(failure.request, true)}>Thử lại</Button></div>}
+    {messages.length > 0 && quick}
     <form onSubmit={e => { e.preventDefault(); void send({ question, mode, page_index: pageIndex }); }}>
       <Label className="sr-only" htmlFor={`${id}-question`}>Câu hỏi cho trợ giảng</Label>
-      <textarea ref={questionInput} id={`${id}-question`} rows={2} value={question} aria-describedby={`${id}-hint ${id}-count`} aria-invalid={length > 2000} onChange={e => setQuestion(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && e.ctrlKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send({ question, mode, page_index: pageIndex }); } }} />
-      <div className="tutor-submit"><p className="tutor-composer-hint"><span id={`${id}-count`} className={length > 2000 ? 'form-error' : undefined}>{length}/2000</span> · <span id={`${id}-hint`}>Mỗi câu được trả lời độc lập · <span className="tutor-hint-key">Ctrl+Enter để gửi</span></span></p><Button type="submit" disabled={pending || history !== 'ready' || !question.trim() || length > 2000}>Hỏi</Button></div>
+      <textarea ref={questionInput} id={`${id}-question`} rows={2} value={question} aria-describedby={`${id}-hint ${id}-count`} aria-invalid={length > 2000} onChange={e => setQuestion(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send({ question, mode, page_index: pageIndex }); } }} />
+      <div className="tutor-submit"><p className="tutor-composer-hint"><span id={`${id}-count`} className={length > 2000 ? 'form-error' : undefined}>{length}/2000</span> · <span id={`${id}-hint`}><span className="tutor-hint-key">Enter để gửi, Shift+Enter để xuống dòng · </span>Mỗi câu được trả lời độc lập</span></p><Button type="submit" disabled={pending || history !== 'ready' || !question.trim() || length > 2000}>Hỏi</Button></div>
     </form>
     <p className="tutor-caution">Trợ giảng có thể sai. Hãy đối chiếu nguồn.</p>
   </section>;
