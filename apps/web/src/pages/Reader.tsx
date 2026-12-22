@@ -165,8 +165,10 @@ export function Reader() {
     window.addEventListener('resize', resize);
     return () => window.removeEventListener('resize', resize);
   }, []);
-  const [mode, setMode] = useState<'pdf' | 'text'>(() => location.search.includes('hl=') || window.innerWidth <= 760 ? 'text' : 'pdf');
   const source = (location.state as { source?: SourceState } | null)?.source;
+  // RV98: a citation opened from the tutor shows the original PDF page; the source bar offers the
+  // highlighted passage. Other links with a passage, and narrow screens, open the text.
+  const [mode, setMode] = useState<'pdf' | 'text'>(() => window.innerWidth <= 760 || (location.search.includes('hl=') && !source) ? 'text' : 'pdf');
   const sourceBar = useRef<HTMLDivElement>(null);
   const textPanel = useRef<HTMLElement>(null);
   const docRoot = useRef<HTMLDivElement>(null);
@@ -227,6 +229,8 @@ export function Reader() {
     return () => window.removeEventListener('keydown', keydown);
   }, [count, page, params, setParams, error, location.state]);
   const highlight = params.get('hl');
+  // Material that is not a PDF is always shown as text, whatever the chosen mode.
+  const textShown = mode === 'text' || (!!query.data && query.data.kind !== 'pdf');
   // Scrolling past the end of a page turns it, as in a slide or PDF viewer.
   const wheel = useRef({ sum: 0, last: 0, turned: 0 });
   const enterAtBottom = useRef(false);
@@ -253,27 +257,27 @@ export function Reader() {
   const shownPage = useRef(`${versionId}:${page}`);
   useEffect(() => {
     const pane = docRoot.current?.closest('.reader-document');
-    if (!pane || highlight) return;
+    if (!pane || (highlight && textShown)) return;
     const place = `${versionId}:${page}`;
     if (enterAtBottom.current) { pane.scrollTop = pane.scrollHeight; if (query.data) enterAtBottom.current = false; }
     else if (shownPage.current !== place) pane.scrollTop = 0;
     shownPage.current = place;
-  }, [versionId, page, highlight, query.data]);
+  }, [versionId, page, highlight, textShown, query.data]);
   useEffect(() => {
-    if (highlight) { setMode('text'); setTab('document'); }
+    if (highlight) { setMode(source && window.innerWidth > 760 ? 'pdf' : 'text'); setTab('document'); }
     else {
       const restored = (location.state as { readerMode?: 'pdf' | 'text' } | null)?.readerMode;
       if (restored) setMode(restored);
     }
-  }, [location.key, location.state, highlight]);
+  }, [location.key, location.state, highlight, source]);
   useEffect(() => {
-    if (!highlight || !query.data || mode !== 'text') return;
+    if (!highlight || !query.data) return;
     const frame = requestAnimationFrame(() => {
       sourceBar.current?.focus({ preventScroll: true });
-      textPanel.current?.querySelector('mark')?.scrollIntoView?.({ block: 'center', behavior: 'auto' });
+      if (textShown) textPanel.current?.querySelector('mark')?.scrollIntoView?.({ block: 'center', behavior: 'auto' });
     });
     return () => cancelAnimationFrame(frame);
-  }, [highlight, query.data, mode, location.key]);
+  }, [highlight, query.data, textShown, location.key]);
   function closeSource() { const search = new URLSearchParams(params); search.delete('hl'); setParams(search, { state: { tutorVersionId, tutorPageIndex } }); }
   async function returnToReading() {
     if (!source) { closeSource(); return; }
@@ -329,7 +333,7 @@ export function Reader() {
     {data && context.isError && <p role="alert" className="reader-notice">Không tải được ngữ cảnh trợ giảng. <Button variant="outline" onClick={() => void context.refetch()}>Thử lại trợ giảng</Button></p>}
     {positionError != null && !isUnauthorized(positionError) && <p role="status" className="reader-notice">Chưa lưu được vị trí đọc gần nhất.</p>}
     <ReaderLayout tab={tab} setTab={setTab} onWheel={turnByWheel} assistant={tutorContext.data && !errorBlocks(tutorContext) ? <SidePanel tutor={<TutorPanel key={tutorContext.data.material_id} context={tutorContext.data} pageIndex={tutorPageIndex} readingMode={viewMode} readingMaterialId={context.data?.material_id} userId={me?.id} versionId={tutorVersionId} canAskLecturer={isStudent} />} notes={context.data?.material_id ? <NotesPanel materialId={context.data.material_id} /> : null} /> : undefined}><div ref={docRoot} className="reader-doc-root">
-      {(highlight || source) && <div ref={sourceBar} tabIndex={-1} className="reader-source-bar" role="region" aria-label="Đang xem nguồn"><strong><Icon name="book" />Đang xem nguồn{source?.ordinal ? ` ${source.ordinal}` : ''} · trang {page}</strong><div><button onClick={() => void returnToReading()}><Icon name="history" />Về chỗ đang đọc</button><button className="source-answer-back" onClick={() => { setTab('assistant'); requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.tutor-panel textarea')?.focus({ preventScroll: true })); }}>Về câu trả lời</button><button aria-label="Đóng nguồn" onClick={closeSource}><Icon name="close" /></button></div></div>}
+      {(highlight || source) && <div ref={sourceBar} tabIndex={-1} className="reader-source-bar" role="region" aria-label="Đang xem nguồn"><strong><Icon name="book" />Đang xem nguồn{source?.ordinal ? ` ${source.ordinal}` : ''} · trang {page}</strong><div>{highlight && isPdf && <button onClick={() => setMode(viewMode === 'pdf' ? 'text' : 'pdf')}><Icon name={viewMode === 'pdf' ? 'search' : 'book'} />{viewMode === 'pdf' ? 'Xem đoạn được trích' : 'Xem trang PDF'}</button>}<button onClick={() => void returnToReading()}><Icon name="history" />Về chỗ đang đọc</button><button className="source-answer-back" onClick={() => { setTab('assistant'); requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('.tutor-panel textarea')?.focus({ preventScroll: true })); }}>Về câu trả lời</button><button aria-label="Đóng nguồn" onClick={closeSource}><Icon name="close" /></button></div></div>}
       {notice && !source && <p role="status" className="reader-notice"><Icon name="alert" />{notice}</p>}
       {error && <div className="state-panel"><p role="alert">Không thể tải học liệu. Vui lòng thử lại.</p><Button onClick={() => { setPdfError(null); void query.refetch(); }}>Thử lại</Button></div>}
       {!error && viewMode === 'pdf' && <PdfPage key={versionId} versionId={versionId} page={page} zoom={zoom} onError={setPdfError} />}
