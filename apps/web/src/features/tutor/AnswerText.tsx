@@ -1,4 +1,6 @@
 import { CodeBlock, fenceLanguage } from '@/components/CodeBlock';
+import katex from 'katex';
+import 'katex/dist/katex.min.css';
 import type { ReactNode } from 'react';
 import type { Citation } from './api';
 
@@ -61,11 +63,24 @@ export function relabelProse(text: string, citations: Citation[]): string {
   });
 }
 
+/**
+ * RV96: formulas the model writes as \( … \) or \[ … \]. KaTeX escapes its input and `trust: false`
+ * refuses links, images and raw attributes; a formula it cannot read stays as written.
+ */
+function Formula({ source }: { source: string }) {
+  const displayMode = source.startsWith('\\[');
+  try {
+    const html = katex.renderToString(source.slice(2, -2).trim(), { displayMode, throwOnError: true, trust: false, strict: 'ignore', maxSize: 10 });
+    return <span className={displayMode ? 'tutor-formula' : undefined} dangerouslySetInnerHTML={{ __html: html }} />;
+  } catch { return <>{source}</>; }
+}
+
 /** Only parse citation markers outside fenced and inline code; React escapes all text. */
 export function AnswerText({ text, citations, open }: { text: string; citations: Citation[]; open: (citation: Citation) => void }) {
   function inline(value: string): ReactNode[] {
-    return value.split(/(`[^`\n]*`)/g).map((part, i) => {
+    return value.split(/(`[^`\n]*`|\\\([\s\S]+?\\\)|\\\[[\s\S]+?\\\])/g).map((part, i) => {
       if (part.startsWith('`')) return <code key={i}>{part.slice(1, -1)}</code>;
+      if (/^\\[([]/.test(part) && /\\[)\]]$/.test(part)) return <Formula key={i} source={part} />;
       part = relabelProse(part, citations);
       const nodes: ReactNode[] = [];
       let cursor = 0;
@@ -88,7 +103,12 @@ export function AnswerText({ text, citations, open }: { text: string; citations:
   const blocks: ReactNode[] = [];
   const lines = text.split('\n');
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
+    let line = lines[i];
+    // A display formula may span lines: read up to its closing \].
+    if (/\\\[(?!.*\\\])/.test(line)) {
+      const end = lines.findIndex((next, k) => k > i && next.includes('\\]'));
+      if (end > 0 && end - i <= 12 && !lines.slice(i, end).some(next => /^\s*```/.test(next))) { line = lines.slice(i, end + 1).join('\n'); i = end; }
+    }
     if (/^\s*```/.test(line)) {
       const start = i;
       const code: string[] = [];
