@@ -24,7 +24,7 @@ def fit_prompt(
     hits = sorted(result.hits, key=lambda hit: hit.rank)
     count = len(hits)
     while hits:
-        messages = build_prompt(hits, question, mode)
+        messages = build_prompt(hits, question, mode, page=result.retriever == "page")
         tokens = estimate_tokens(messages, settings)
         if (
             tokens * (1 + settings.prompt_safety_margin) + settings.llm_max_tokens

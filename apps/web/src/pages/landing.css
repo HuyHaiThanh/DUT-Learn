@@ -88,3 +88,9 @@
 @media (prefers-reduced-motion: reduce) {
   .landing-page *, .landing-page *::before, .landing-page *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* RV92: Full HD screens. */
+@media (min-width: 1600px) {
+  .landing-page { font-size: 17px; }
+  .landing-container { width: 1480px; }
+}

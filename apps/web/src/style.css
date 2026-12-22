@@ -622,3 +622,15 @@ kbd { font-family: var(--font-sans); font-size: 12px; padding: 1px 6px; border: 
   .lesson-page .class-tabs { margin-top: 12px; }
   .lesson-page > .page-body { padding-top: 24px; }
 }
+
+/* RV92: Full HD screens. Wider content and slightly larger type; laptops are unchanged. */
+@media (min-width: 1600px) {
+  body { font-size: 17px; }
+  .topbar { padding-inline: max(32px, calc((100% - 1560px) / 2)); }
+  .band-inner { max-width: 1560px; }
+  .page-body { max-width: 1624px; }
+  .page-content > .state-panel, .page-content > .form-error { max-width: 1496px; }
+  .section-title { font-size: 24px; }
+  .row-title { font-size: 18px; }
+  .metadata { font-size: 15px; }
+}

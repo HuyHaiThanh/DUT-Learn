@@ -235,6 +235,18 @@ it('lịch sử chọn session mới nhất đúng material, source_withdrawn �
   expect(JSON.parse(call[1]!.body as string).session_id).toBeNull();
 });
 
+it('cuộc hỏi đáp mới xóa câu vừa bị từ chối nhưng giữ bản nháp chưa gửi', async () => {
+  setup({ ask: async () => response({ ...answer, status: 'insufficient_evidence', answer: 'Chưa đủ căn cứ.', citations: [] }) }); await ready(); type(); submit();
+  await screen.findByText('Chưa đủ căn cứ.');
+  const box = screen.getByLabelText('Câu hỏi cho trợ giảng');
+  expect(box).not.toHaveValue('');
+  fireEvent.click(screen.getByRole('button', { name: 'Cuộc hỏi đáp mới' }));
+  expect(box).toHaveValue('');
+  fireEvent.change(box, { target: { value: 'Bản nháp chưa gửi' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Cuộc hỏi đáp mới' }));
+  expect(box).toHaveValue('Bản nháp chưa gửi');
+});
+
 it('chặn câu hỏi rỗng hoặc quá 2000 ký tự cả nút và Ctrl+Enter', async () => {
   const { fetchMock } = setup(); await ready();
   expect(screen.getByRole('button', { name: 'Hỏi' })).toBeDisabled();
