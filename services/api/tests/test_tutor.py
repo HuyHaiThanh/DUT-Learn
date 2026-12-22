@@ -17,7 +17,7 @@ from app.materials.models import Chunk, Material, MaterialVersion
 from app.rag.embedder import FakeEmbedder
 from app.rag.fake_llm import FakeLLMClient
 from app.rag.llm import LLMBusy, LLMTimeout, LLMUnavailable, get_llm_client
-from app.rag.retriever import DenseRetriever, Hit, RetrievalResult
+from app.rag.retriever import DenseRetriever, Hit, RetrievalResult, retrieve_page
 from app.tutor.budget import estimate_tokens, fit_prompt
 from app.tutor.citations import LIMITATION, parse_citations
 from app.tutor.models import ChatMessage, ChatSession, Citation
@@ -275,6 +275,126 @@ def test_evidence_gate_does_not_call_llm(tutor, empty):
     assert response.json()["answer"] == INSUFFICIENT
     assert response.json()["citations"] == [] and tutor.fake.messages == []
     assert tutor.db.get(ChatMessage, UUID(response.json()["message_id"])).source_version_ids == []
+
+
+def page_ask(tutor, material=0, page=0, **kwargs):
+    return tutor.post(
+        material_id=str(tutor.materials[material].id), page_index=page, focus="page", **kwargs
+    )
+
+
+@pytest.mark.parametrize("mode", ["answer", "hint"])
+def test_page_focus_uses_only_that_page_and_skips_the_score_gate(tutor, mode):
+    tutor.settings.min_score_dense = 1.01  # A typed question would be refused.
+    first = tutor.chunks[0]
+    common = dict(version_id=first.version_id, kind="text", char_start=0, char_end=5)
+    common |= dict(token_count=1, embedding=list(first.embedding))
+    tutor.db.add_all(
+        [
+            Chunk(ordinal=1, page_index=0, page_index_end=1, text="SPANS PAGES", **common),
+            Chunk(ordinal=2, page_index=1, page_index_end=1, text="NEXT PAGE", **common),
+        ]
+    )
+    tutor.db.commit()
+    data = page_ask(tutor, mode=mode).json()
+    assert data["status"] == "ok" and data["retriever"] == "page"
+    assert {c["material_id"] for c in data["citations"]} == {str(tutor.materials[0].id)}
+    prompt = tutor.fake.messages[-1][-1]["content"]
+    assert prompt.index("Synthetic source 0") < prompt.index("SPANS PAGES")
+    assert "NEXT PAGE" not in prompt and "Synthetic source 1" not in prompt
+    assert page_ask(tutor, page=1, mode=mode).json()["status"] == "ok"
+    prompt = tutor.fake.messages[-1][-1]["content"]
+    assert "SPANS PAGES" in prompt and "NEXT PAGE" in prompt
+    assert "Synthetic source 0" not in prompt
+
+
+def test_page_focus_on_an_empty_page_refuses_without_llm(tutor):
+    data = page_ask(tutor, page=7).json()
+    assert data["status"] == "insufficient_evidence" and data["citations"] == []
+    assert tutor.fake.messages == []
+
+
+@pytest.mark.parametrize("missing", ["material_id", "page_index"])
+def test_page_focus_needs_material_and_page(tutor, missing):
+    body = {"material_id": str(tutor.materials[0].id), "page_index": 0}
+    del body[missing]
+    assert tutor.post(focus="page", **body).status_code == 422
+
+
+@pytest.mark.parametrize("scenario", ["revoked", "hidden", "other_class", "outsider", "closed"])
+def test_page_focus_keeps_the_permission_boundary(tutor, scenario):
+    if scenario == "revoked":
+        tutor.versions[0].status = "revoked"
+    elif scenario == "hidden":
+        tutor.materials[0].visibility = "lecturers"
+    elif scenario == "other_class":
+        tutor.materials[0].class_id = tutor.classes[1].id
+    elif scenario == "outsider":
+        tutor.actor[0] = 2
+    else:
+        tutor.classes[0].status = "closed"
+    tutor.db.commit()
+    assert page_ask(tutor).status_code == 404
+    assert tutor.fake.messages == []
+
+
+def test_page_focus_rechecks_the_source_after_generation(tutor, test_engine):
+    def generate(messages):
+        with Session(test_engine) as concurrent:
+            concurrent.get(MaterialVersion, tutor.versions[0].id).status = "revoked"
+            concurrent.commit()
+        return "Synthetic [1]"
+
+    tutor.fake.response = generate
+    response = page_ask(tutor)
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "source_changed"
+    stored = tutor.db.scalar(
+        select(ChatMessage)
+        .join(ChatSession)
+        .where(ChatSession.user_id == tutor.users[0].id, ChatMessage.role == "assistant")
+    )
+    assert stored.content is None
+
+
+@pytest.mark.parametrize("cited", [False, True])
+def test_page_answer_is_withdrawn_with_its_source(tutor, cited):
+    tutor.fake.response = "Synthetic" + (" [1]" if cited else "")
+    data = page_ask(tutor).json()
+    assert tutor.messages(data["session_id"]).json()[1]["content"] == data["answer"]
+    tutor.versions[0].status = "revoked"
+    tutor.db.commit()
+    hidden = tutor.messages(data["session_id"]).json()[1]
+    assert hidden["status"] == "source_withdrawn" and hidden["content"] is None
+
+
+@pytest.mark.parametrize("scenario", ["revoked", "hidden", "superseded", "demoted", "other_class"])
+def test_page_retrieval_is_scoped_by_itself(tutor, scenario):
+    """The query must not lean on the checks ask() makes before it (they can race)."""
+
+    def texts():
+        result = retrieve_page(
+            tutor.db,
+            user=tutor.users[0],
+            class_id=tutor.classes[0].id,
+            material_id=tutor.materials[0].id,
+            page_index=0,
+            asker_role="lecturer" if scenario == "demoted" else "student",
+        )
+        return [h.text for h in result.hits]
+
+    if scenario != "demoted":
+        assert texts() == ["Synthetic source 0"]
+    if scenario == "revoked":
+        tutor.versions[0].status = "revoked"
+    elif scenario == "hidden":
+        tutor.materials[0].visibility = "lecturers"
+    elif scenario == "superseded":
+        tutor.materials[0].active_version_id = None
+    elif scenario == "other_class":
+        tutor.materials[0].class_id = tutor.classes[1].id
+    tutor.db.commit()
+    assert texts() == []
 
 
 @pytest.mark.parametrize(

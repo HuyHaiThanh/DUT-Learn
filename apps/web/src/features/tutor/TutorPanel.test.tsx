@@ -38,6 +38,17 @@ it('labels a new hint using the submitted mode while the selected mode changes',
   expect(screen.getByRole('button', { name: 'Trả lời' })).toHaveAttribute('aria-pressed', 'true');
 });
 
+it('sends quick questions about the open page only, and typed questions without a focus', async () => {
+  const { fetchMock } = setup(); await ready();
+  fireEvent.click(screen.getByRole('button', { name: 'Tóm tắt ý chính' }));
+  await screen.findByText('Trợ giảng');
+  type(); submit();
+  await waitFor(() => expect(fetchMock.mock.calls.filter(([path]) => path === '/api/tutor/ask')).toHaveLength(2));
+  const [quick, typed] = fetchMock.mock.calls.filter(([path]) => path === '/api/tutor/ask').map(([, init]) => JSON.parse(init!.body as string) as Record<string, unknown>);
+  expect(quick).toMatchObject({ focus: 'page', page_index: 2, material_id: 'm1' });
+  expect(typed).not.toHaveProperty('focus');
+});
+
 it('labels saved hints and defaults the local mode to answer', async () => {
   setup({ sessions: [{ id: 's1', material_id: 'm1', created_at: '2026-12-01' }], messages: [{ id: 'a0', role: 'assistant', mode: 'hint', content: 'Gợi ý cũ', status: 'ok', citations: [] }] });
   expect(await screen.findByText('Trợ giảng · Gợi ý')).toBeInTheDocument();
@@ -403,7 +414,7 @@ it('UX4: nút hỏi nhanh gửi câu mẫu theo trang đang đọc, rồi hiện
   fireEvent.click(screen.getByRole('button', { name: 'Tóm tắt ý chính' }));
   await screen.findByText('Trợ giảng đã trả lời.');
   const ask = fetchMock.mock.calls.find(([path]) => path === '/api/tutor/ask');
-  expect(JSON.parse(String(ask?.[1]?.body))).toMatchObject({ question: 'Tóm tắt ý chính của trang 3.', page_index: 2, mode: 'answer', material_id: 'm1' });
+  expect(JSON.parse(String(ask?.[1]?.body))).toMatchObject({ question: 'Trang 3 nói về những ý chính nào?', page_index: 2, mode: 'answer', material_id: 'm1' });
   expect(screen.getByRole('group', { name: 'Thao tác với câu trả lời' })).toBeInTheDocument();
   expect(screen.queryByRole('group', { name: 'Hỏi nhanh về trang đang đọc' })).not.toBeInTheDocument();
 });

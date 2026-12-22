@@ -19,7 +19,7 @@ from app.progress.events import record_event
 from app.rag.embedder import EmbeddingUnavailable
 from app.rag.llm import LLMClient, LLMError, LLMUnavailable
 from app.rag.rerank import RerankerUnavailable
-from app.rag.retriever import RetrievalResult, Retriever, config_label
+from app.rag.retriever import RetrievalResult, Retriever, config_label, retrieve_page
 from app.rag.scope import versions_still_valid
 from app.rag.threshold import gate_score, gate_threshold, passes_evidence_gate
 from app.tutor.budget import fit_prompt
@@ -154,16 +154,26 @@ def ask(
     user_created = datetime.now(UTC)
     retrieved_at = perf_counter()
     try:
-        retrieval = retriever.retrieve(
-            db,
-            user=user,
-            class_id=data.class_id,
-            query=data.question,
-            k=settings.top_k,
-            asker_role=asker_role,
-            prefer_material_id=data.material_id,
-            prefer_page_index=data.page_index,
-        )
+        if data.focus == "page" and data.material_id is not None and data.page_index is not None:
+            retrieval = retrieve_page(
+                db,
+                user=user,
+                class_id=data.class_id,
+                material_id=data.material_id,
+                page_index=data.page_index,
+                asker_role=asker_role,
+            )
+        else:
+            retrieval = retriever.retrieve(
+                db,
+                user=user,
+                class_id=data.class_id,
+                query=data.question,
+                k=settings.top_k,
+                asker_role=asker_role,
+                prefer_material_id=data.material_id,
+                prefer_page_index=data.page_index,
+            )
     except EmbeddingUnavailable as exc:
         raise APIError(
             503, "embedding_unavailable", "Mô hình tìm kiếm chưa sẵn sàng. Vui lòng thử lại sau."

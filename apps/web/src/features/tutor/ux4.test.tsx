@@ -14,8 +14,8 @@ describe('UX4 tutor helpers', () => {
   it('builds quick questions about the current page', () => {
     expect(quickQuestions('Giáo trình KTLT', '12').map(q => q.question)).toEqual([
       'Giải thích nội dung trang 12 của “Giáo trình KTLT”.',
-      'Cho một ví dụ minh họa nội dung trang 12 của “Giáo trình KTLT”.',
-      'Tóm tắt ý chính của trang 12 của “Giáo trình KTLT”.',
+      'Nêu một ví dụ có trong trang 12 của “Giáo trình KTLT” và giải thích ví dụ đó.',
+      'Trang 12 của “Giáo trình KTLT” nói về những ý chính nào?',
     ]);
   });
   it('copies the answer with its sources and finds by keywords', () => {

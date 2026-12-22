@@ -13,7 +13,7 @@ import { AnswerText, CitationButton, numberByAppearance, readableExcerpt } from 
 import type { Answer, Citation, Context, Message } from './api';
 import './tutor.css';
 
-type Question = { question: string; mode: 'answer' | 'hint'; page_index: number };
+type Question = { question: string; mode: 'answer' | 'hint'; page_index: number; focus?: 'page' };
 function resizeQuestionInput(input: HTMLTextAreaElement) {
   const style = getComputedStyle(input);
   const lineHeight = parseFloat(style.lineHeight) || 21;
@@ -205,7 +205,7 @@ export function TutorPanel({ context, pageIndex, readingMode = 'pdf', readingMat
       {history === 'loading' && <p role="status" className="state-panel loading-state"><span className="spinner" aria-hidden="true" />Đang tải lịch sử…</p>}
       {history === 'error' && <div role="alert">Không tải được lịch sử. <Button variant="outline" onClick={() => { setHistory('loading'); setHistoryAttempt(n => n + 1); }}>Thử lại lịch sử</Button></div>}
       {history === 'ready' && messages.length === 0 && <div className="tutor-welcome"><p className="tutor-welcome-line">Mình chỉ trả lời từ học liệu của lớp và luôn dẫn nguồn.</p>
-        <div className="tutor-quick" role="group" aria-label="Hỏi nhanh về trang đang đọc">{quickQuestions(context.material_title, String(pageIndex + 1)).map(item => <button key={item.label} type="button" disabled={pending} onClick={() => void send({ question: item.question, mode, page_index: pageIndex })}>{item.label}</button>)}</div></div>}
+        <div className="tutor-quick" role="group" aria-label="Hỏi nhanh về trang đang đọc">{quickQuestions(context.material_title, String(pageIndex + 1)).map(item => <button key={item.label} type="button" disabled={pending} onClick={() => void send({ question: item.question, mode, page_index: pageIndex, focus: 'page' })}>{item.label}</button>)}</div></div>}
       {messages.map((message, index) => { const cited = numberByAppearance(message.content ?? '', message.citations); return <article key={message.id} data-last-answer={message.role === 'assistant' && index === messages.length - 1 ? 'true' : undefined} className={`tutor-message ${message.role === 'user' ? 'tutor-question' : ''}`}>
         <p className="metadata">{message.role === 'user' ? message.mode ? message.mode === 'hint' ? 'Dẫn dắt' : 'Trả lời' : 'Bạn' : message.mode === 'hint' ? 'Trợ giảng · Gợi ý' : 'Trợ giảng'}</p>
         {message.status === 'source_withdrawn' ? <p className="tutor-neutral"><Icon name="alert" />{message.notice ?? 'Nguồn này đã bị thu hồi hoặc thay thế.'}</p> : <>

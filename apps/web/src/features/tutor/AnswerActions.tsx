@@ -15,13 +15,13 @@ export function answerCopy(content: string, cited: Citation[]) {
   return `${content.trim()}\n\nNguồn:\n${sources.join('\n')}`;
 }
 
-/** Quick questions about the page being read (sent as ordinary questions). */
+/** Quick questions about the page being read (sent with `focus: 'page'`: answered from that page only). */
 export function quickQuestions(title: string | undefined, pageLabel: string) {
   const where = title ? `trang ${pageLabel} của “${title}”` : `trang ${pageLabel}`;
   return [
     { label: 'Giải thích trang này', question: `Giải thích nội dung ${where}.` },
-    { label: 'Cho một ví dụ', question: `Cho một ví dụ minh họa nội dung ${where}.` },
-    { label: 'Tóm tắt ý chính', question: `Tóm tắt ý chính của ${where}.` },
+    { label: 'Cho một ví dụ', question: `Nêu một ví dụ có trong ${where} và giải thích ví dụ đó.` },
+    { label: 'Tóm tắt ý chính', question: `${where[0].toUpperCase()}${where.slice(1)} nói về những ý chính nào?` },
   ];
 }
 
