@@ -102,7 +102,7 @@ function GradeForm({ version, refresh, onDirty }: { version: Version & { revisio
     <div className="assignment-grade-actions"><Button variant="outline" type="submit" form={formId} disabled={mutation.isPending || invalid || (grade.trim() === '' && !comment.trim())}>{mutation.isPending ? 'Đang gửi…' : 'Lưu nháp'}</Button>
     <Confirm primary label="Công bố điểm" description="Sinh viên sẽ thấy điểm và nhận xét này. Sau khi công bố, muốn sửa phải tạo bản chấm mới." disabled={!latest || latest.status !== 'draft' || changed || invalid || mutation.isPending} action={() => request(`/grade-revisions/${latest!.revision_id}/publish`, { grade: latest!.grade, comment: latest!.comment })} />
     </div>
-    {mutation.isSuccess && <p role="status">Đã lưu nháp.</p>}
+    {mutation.isSuccess && latest?.status === 'draft' && <p role="status">Đã lưu nháp.</p>}
     </section><section><h3 className="section-title">Lịch sử bản chấm</h3><ul className="submission-list">{version.revisions.map(r => <li className="submission-card" key={r.revision_id}><p>Bản {r.revision_no} · {r.status === 'draft' ? 'Nháp' : 'Đã công bố'}: {r.grade == null ? '—' : formatScore(r.grade)}{r.published_at && ` · ${date(r.published_at)}`}</p><p className="assignment-content">{r.comment}</p><p className="assignment-content">Tiêu chí chấm: {r.criteria_snapshot}</p></li>)}</ul></section>
   </div></section>;
 }

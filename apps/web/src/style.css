@@ -604,3 +604,12 @@ kbd { font-family: var(--font-sans); font-size: 12px; padding: 1px 6px; border: 
 .tour-card .practice-actions { margin-bottom: 0; }
 .tour-target { position: relative; z-index: 50; outline: 3px solid var(--hl); outline-offset: 4px; border-radius: 8px; background: var(--surface); }
 .tour-card.is-docked { top: auto; bottom: 12px; left: 12px; right: 12px; width: auto; }
+/* Wide top bar stays on one line: the breadcrumb gives way first, never the role link or the name. */
+@media (min-width: 1101px) {
+  .topbar .main-nav, .topbar .nav-link, .topbar .user-menu { flex-shrink: 0; white-space: nowrap; }
+  .topbar .user-name { white-space: nowrap; max-width: 220px; overflow: hidden; text-overflow: ellipsis; }
+  .topbar .shell-search { min-width: 180px; }
+  .topbar .breadcrumb { min-width: 0; }
+  .topbar .breadcrumb ol { flex-wrap: nowrap; white-space: nowrap; }
+  .topbar .breadcrumb li { min-width: 0; overflow: hidden; text-overflow: ellipsis; padding-block: 4px; }
+}
