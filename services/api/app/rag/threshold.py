@@ -33,11 +33,15 @@ def passes_evidence_gate(result: "RetrievalResult", threshold: float) -> bool:
 
 def gate_score(hit: "Hit", kind: str) -> float | None:
     """The score the evidence gate reads for one hit (cosine, or rerank under RG2)."""
+    if kind == "page":
+        return 1.0
     return hit.rerank_score if kind == "rerank" else hit.cosine
 
 
 def gate_threshold(result: "RetrievalResult", settings: "Settings") -> float:
     """Threshold calibrated for the configuration that produced the result."""
+    if result.gate_kind == "page":
+        return 0.0  # Any text on the named page is evidence; an empty page still refuses.
     if result.gate_kind == "rerank":
         return settings.min_score_rerank
     dense = result.retriever == "dense"

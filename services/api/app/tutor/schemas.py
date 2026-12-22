@@ -1,8 +1,8 @@
 from datetime import datetime
-from typing import Literal
+from typing import Literal, Self
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class AskRequest(BaseModel):
@@ -12,6 +12,8 @@ class AskRequest(BaseModel):
     page_index: int | None = Field(default=None, ge=0)
     session_id: UUID | None = None
     mode: Literal["answer", "hint"] = "answer"
+    # RV90: answer from the open page only (quick questions); needs material and page.
+    focus: Literal["page"] | None = None
     question: str
 
     @field_validator("question")
@@ -21,6 +23,12 @@ class AskRequest(BaseModel):
         if not 1 <= len(value) <= 2000:
             raise ValueError("Câu hỏi phải có từ 1 đến 2000 ký tự.")
         return value
+
+    @model_validator(mode="after")
+    def page_focus_needs_a_page(self) -> Self:
+        if self.focus == "page" and (self.material_id is None or self.page_index is None):
+            raise ValueError("Hỏi về một trang cần có học liệu và số trang.")
+        return self
 
 
 class CitationResponse(BaseModel):

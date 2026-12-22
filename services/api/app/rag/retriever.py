@@ -67,14 +67,15 @@ class Timings(TypedDict, total=False):
 @dataclass(frozen=True)
 class RetrievalResult:
     hits: list[Hit]
-    retriever: Literal["dense", "hybrid"]
+    retriever: Literal["dense", "hybrid", "page"]
     top_cosine: float | None
     timings_ms: Timings
     # RG1: retrieval used the outline-header embedding and BM25 text.
     chunk_context: bool = False
     # RG2: reranking model name, and which score the evidence gate reads.
     reranker: str | None = None
-    gate_kind: Literal["cosine", "rerank"] = "cosine"
+    # "page" (RV90): the asker named the page, so nothing was scored for relevance.
+    gate_kind: Literal["cosine", "rerank", "page"] = "cosine"
     # RG2 evaluation: page spans of all reranked candidates in retrieval order, so a
     # relevant candidate the reranker dropped below k is visible in the trace.
     candidate_spans: list[tuple[int, int]] | None = None
@@ -82,6 +83,8 @@ class RetrievalResult:
     @property
     def top_score(self) -> float | None:
         """Best gate score over the hits: rerank score when reranked, else top cosine."""
+        if self.gate_kind == "page":
+            return 1.0 if self.hits else None
         if self.gate_kind == "rerank":
             return max(
                 (h.rerank_score for h in self.hits if h.rerank_score is not None), default=None
@@ -448,6 +451,52 @@ class RerankingRetriever:
             gate_kind="rerank",
             candidate_spans=[(h.page_index, h.page_index_end) for h in base.hits],
         )
+
+
+def retrieve_page(
+    db: Session,
+    *,
+    user: User,
+    class_id: UUID,
+    material_id: UUID,
+    page_index: int,
+    asker_role: str,
+) -> RetrievalResult:
+    """RV90: every in-scope chunk touching one page, in reading order (no ranking)."""
+    start = perf_counter()
+    rows = db.execute(
+        scoped_chunks(db, user=user, class_id=class_id, asker_role=asker_role)
+        .add_columns(Material.title)
+        .where(
+            Material.id == material_id,
+            Chunk.page_index <= page_index,
+            Chunk.page_index_end >= page_index,
+        )
+        .order_by(Chunk.ordinal)
+    ).all()
+    pairs: list[tuple[Chunk, str]] = [(row[0], row[1]) for row in rows]
+    hits = [
+        Hit(
+            chunk_id=chunk.id,
+            version_id=chunk.version_id,
+            material_id=material_id,
+            material_title=title,
+            kind=chunk.kind,
+            page_index=chunk.page_index,
+            page_index_end=chunk.page_index_end,
+            page_label=chunk.page_label,
+            char_start=chunk.char_start,
+            char_end=chunk.char_end,
+            text=chunk.text,
+            rank=rank,
+            cosine=0.0,
+            section_path=chunk.section_path,
+        )
+        for rank, (chunk, title) in enumerate(pairs, 1)
+    ]
+    return RetrievalResult(
+        hits, "page", None, {"search": (perf_counter() - start) * 1000}, gate_kind="page"
+    )
 
 
 def get_retriever(settings: Settings) -> Retriever:
