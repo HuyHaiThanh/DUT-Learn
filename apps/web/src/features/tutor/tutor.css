@@ -26,6 +26,9 @@
 .tutor-answer :not(pre) > code { background: var(--sky-2); color: var(--ink); border-radius: 4px; padding: 1px 4px; }
 .tutor-answer ul { padding-left: 20px; margin: 4px 0; }
 .tutor-line { white-space: pre-wrap; min-height: 1em; }
+.tutor-formula { display: block; max-width: 100%; overflow-x: auto; overflow-y: hidden; white-space: normal; }
+.tutor-formula .katex-display { margin: 6px 0; text-align: left; }
+.tutor-formula .katex-display > .katex { text-align: left; }
 .tutor-citation { background: var(--hl); color: var(--deep); border: 0; border-radius: 999px; min-height: 36px; padding: 4px 9px; font-size: 12px; font-weight: 800; cursor: pointer; margin: 2px; }
 .tutor-sources { list-style: none; margin: 12px 0 0; padding: 0; font-size: 12px; display: grid; gap: 8px; }
 .tutor-sources li { background: var(--sky-2); border-radius: var(--r-sm); padding: 10px; }
