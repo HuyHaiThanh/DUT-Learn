@@ -1118,3 +1118,43 @@ def test_pure_fit_prompt_budget_and_ordinals(mode):
             settings,
         )
     assert exc.value.code == "context_overflow"
+
+
+def test_unaccented_question_is_read_with_diacritics_but_stored_as_typed(tutor):
+    def reply(messages):
+        return "Hàm đệ quy là gì?" if "Thêm dấu" in messages[0]["content"] else "Synthetic [1]"
+
+    tutor.fake.response = reply
+    data = tutor.post(question="ham de quy la gi?").json()
+    assert data["status"] == "ok" and data["understood_as"] == "hàm đệ quy là gì?"
+    assert "<cau_hoi>hàm đệ quy là gì?</cau_hoi>" in tutor.fake.messages[-1][-1]["content"]
+    assert tutor.messages(data["session_id"]).json()[0]["content"] == "ham de quy la gi?"
+    assert tutor.post().json()["understood_as"] is None
+
+
+def test_unaccented_question_is_restored_only_after_the_permission_checks(tutor):
+    tutor.actor[0] = 2
+    assert tutor.post(question="ham de quy la gi?").status_code == 404
+    assert tutor.fake.messages == []
+
+
+def test_unaccented_question_below_the_gate_gets_no_answer_call(tutor):
+    tutor.settings.min_score_dense = 1.01
+    tutor.fake.response = "Hàm đệ quy là gì?"
+    data = tutor.post(question="ham de quy la gi?").json()
+    assert data["status"] == "insufficient_evidence"
+    assert len(tutor.fake.messages) == 1  # the restoration only
+
+
+def test_source_revoked_during_restoration_is_not_used(tutor, test_engine):
+    def reply(messages):
+        with Session(test_engine) as concurrent:
+            for version in tutor.versions:
+                concurrent.get(MaterialVersion, version.id).status = "revoked"
+            concurrent.commit()
+        return "Hàm đệ quy là gì?"
+
+    tutor.fake.response = reply
+    data = tutor.post(question="ham de quy la gi?").json()
+    assert data["status"] == "insufficient_evidence" and data["citations"] == []
+    assert len(tutor.fake.messages) == 1

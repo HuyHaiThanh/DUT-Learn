@@ -5,6 +5,11 @@ import { readableExcerpt, relabelProse } from './AnswerText';
 const cutAt300 = (end: string) => `${'Mảng một chiều. '.repeat(30)}`.slice(0, 300 - end.length) + end;
 
 describe('readableExcerpt', () => {
+  it('ends a cut excerpt at a whole word, without a lone bullet', () => {
+    expect(readableExcerpt(`${'x'.repeat(290)} n!\n- Sử d`.padEnd(300, 'ụ'))).toBe(`${'x'.repeat(290)} n!\n- Sử …`);
+    expect(readableExcerpt(`${'x'.repeat(292)} (n)\n- S`)).toBe(`${'x'.repeat(292)} (n) …`);
+    expect(readableExcerpt('Đoạn ngắn - S')).toBe('Đoạn ngắn - S');
+  });
   const placeholder = '***SORRY, THIS MEDIA TYPE IS NOT SUPPORTED.***';
 
   it('names a whole placeholder and keeps the text around it', () => {
@@ -33,8 +38,10 @@ describe('readableExcerpt', () => {
     // Cut at 300 characters, but the "***" closes bold text.
     const bold = cutAt300('***S');
     const closing = `***${bold.slice(3)}`;
-    expect(readableExcerpt(closing)).toBe(closing);
-    expect(readableExcerpt(cutAt300('***s'))).toBe(cutAt300('***s'));
+    const shown = readableExcerpt(closing);
+    expect(shown).not.toContain('[hình minh họa]');
+    expect(closing.startsWith(shown.replace(/ …$/, ''))).toBe(true);
+    expect(readableExcerpt(cutAt300('***s'))).not.toContain('[hình minh họa]');
   });
 });
 

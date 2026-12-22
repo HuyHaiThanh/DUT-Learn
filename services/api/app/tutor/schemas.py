@@ -49,6 +49,8 @@ class AskResponse(BaseModel):
     answer: str
     citations: list[CitationResponse]
     limitation: str | None
+    # RV91: the question as read, when diacritics were restored; not stored.
+    understood_as: str | None = None
     retriever: str
     model: str
     latency_ms: int

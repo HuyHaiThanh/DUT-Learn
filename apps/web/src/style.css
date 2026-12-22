@@ -613,3 +613,12 @@ kbd { font-family: var(--font-sans); font-size: 12px; padding: 1px 6px; border: 
   .topbar .breadcrumb ol { flex-wrap: nowrap; white-space: nowrap; }
   .topbar .breadcrumb li { min-width: 0; overflow: hidden; text-overflow: ellipsis; padding-block: 4px; }
 }
+
+/* RV91: a compact class header, so the tab content starts in the upper half of a laptop screen. */
+@media (min-width: 961px) {
+  .lesson-page > .page-band { padding: 8px 32px 20px; border-radius: 0 0 24px 24px; }
+  .lesson-page > .page-band h1 { font-size: 30px; margin-block: 2px; }
+  .lesson-page > .page-band .band-meta { margin-top: 2px; }
+  .lesson-page .class-tabs { margin-top: 12px; }
+  .lesson-page > .page-body { padding-top: 24px; }
+}

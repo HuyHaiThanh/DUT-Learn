@@ -65,7 +65,7 @@
 .answer-action-row, .answer-reasons { display: flex; flex-wrap: wrap; gap: 6px; }
 .answer-reasons button { font-size: 12px; min-height: 32px; }
 .answer-status { margin: 0; }
-.tutor-next { margin-top: 8px; }
+.tutor-next { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 8px; }
 .tutor-step { margin: 4px 0 0; font-size: 13px; opacity: .85; }
 .tutor-mode-note { margin: 6px 0 0; font-size: 12px; opacity: .8; }
 .tutor-caution { margin: 6px 0 0; font-size: 12px; opacity: .75; text-align: center; }
@@ -73,3 +73,13 @@
 .answer-action-row button, .answer-reasons button, .tutor-next button { border-color: var(--line); background: var(--surface); color: var(--ink); }
 .answer-action-row button:hover, .answer-reasons button:hover, .tutor-next button:hover { background: var(--sky-2); }
 .answer-action-row button[aria-pressed="true"], .answer-reasons button[aria-pressed="true"] { background: var(--brand); color: #fff; border-color: var(--brand); }
+
+/* RV91: once a conversation has started, give its height to the answers. */
+.tutor-panel.has-messages .tutor-scope, .tutor-panel.has-messages .tutor-mode-note { display: none; }
+@media (min-width: 961px) and (max-height: 850px) {
+  .tutor-panel.has-messages .tutor-modes button { min-height: 32px; padding-block: 2px; }
+  .tutor-panel.has-messages form { margin: 6px 10px; padding: 8px; }
+  .tutor-panel.has-messages .tutor-messages { padding-block: 6px; gap: 10px; }
+  .tutor-panel.has-messages .tutor-caution { margin: 0 0 4px; }
+  .tutor-message { padding: 12px 14px; line-height: 1.6; }
+}

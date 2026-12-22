@@ -19,7 +19,9 @@ const EXCERPT_LENGTH = 300;
 export function readableExcerpt(text: string) {
   const named = text.replace(MEDIA_PLACEHOLDER, '[hình minh họa]');
   const cut = CUT_PLACEHOLDER.exec(named);
-  if (!cut || [...text].length < EXCERPT_LENGTH) return named;
+  if ([...text].length < EXCERPT_LENGTH) return named;
+  // The server cuts at a fixed length: drop the broken last word (and a bullet left alone).
+  if (!cut) return /\s/.test(named) ? `${named.replace(/\s+\S*$/, '').replace(/[\s•*-]+$/, '')} …` : named;
   const before = named.slice(0, cut.index);
   return (before.match(/\*{3}/g)?.length ?? 0) % 2 === 0 ? `${before}[hình minh họa]` : named;
 }
